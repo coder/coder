@@ -18341,6 +18341,49 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 |-------------------------------------------------------------------------------------|
 | ``, `fira-code`, `geist-mono`, `ibm-plex-mono`, `jetbrains-mono`, `source-code-pro` |
 
+## codersdk.TestAIProviderRequest
+
+```json
+{
+  "api_keys": [
+    {
+      "api_key": "string",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+    }
+  ],
+  "base_url": "string",
+  "provider_id": "fe3d49af-4061-436b-ae60-f7044f252a44",
+  "settings": {},
+  "type": "openai"
+}
+```
+
+### Properties
+
+| Name          | Type                                                                      | Required | Restrictions | Description |
+|---------------|---------------------------------------------------------------------------|----------|--------------|-------------|
+| `api_keys`    | array of [codersdk.AIProviderKeyMutation](#codersdkaiproviderkeymutation) | false    |              |             |
+| `base_url`    | string                                                                    | false    |              |             |
+| `provider_id` | string                                                                    | false    |              |             |
+| `settings`    | [codersdk.AIProviderSettings](#codersdkaiprovidersettings)                | false    |              |             |
+| `type`        | [codersdk.AIProviderType](#codersdkaiprovidertype)                        | false    |              |             |
+
+## codersdk.TestAIProviderResponse
+
+```json
+{
+  "message": "string",
+  "ok": true
+}
+```
+
+### Properties
+
+| Name      | Type    | Required | Restrictions | Description |
+|-----------|---------|----------|--------------|-------------|
+| `message` | string  | false    |              |             |
+| `ok`      | boolean | false    |              |             |
+
 ## codersdk.ThemeMode
 
 ```json

@@ -11993,6 +11993,30 @@ export const TerminalFontNames: TerminalFontName[] = [
 	"",
 ];
 
+// From codersdk/aiproviders.go
+/**
+ * TestAIProviderRequest carries the AI provider configuration to test, which
+ * may differ from what is saved or not be saved at all. To test keys of a saved
+ * provider, set ProviderID and reference them by ID in APIKeys.
+ */
+export interface TestAIProviderRequest {
+	readonly provider_id?: string;
+	readonly type: AIProviderType;
+	readonly base_url: string;
+	readonly api_keys?: readonly AIProviderKeyMutation[];
+	readonly settings?: AIProviderSettings;
+}
+
+// From codersdk/aiproviders.go
+/**
+ * TestAIProviderResponse reports whether the provider accepted a test request
+ * from an AI Gateway. Message says why when it did not.
+ */
+export interface TestAIProviderResponse {
+	readonly ok: boolean;
+	readonly message?: string;
+}
+
 // From codersdk/users.go
 export type ThemeMode = "single" | "sync" | "";
 

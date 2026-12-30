@@ -184,6 +184,70 @@ Requires permission to create AI providers.
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Test an AI provider connection
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/ai/providers/test \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/v2/ai/providers/test`
+
+Sends one request from an AI Gateway to the provider's API, using the configuration in the request, and reports whether the provider accepted it.
+When the provider didn't accept it, `ok` is `false` and `message` says why.
+Nothing is saved, so you can test changes before you save them.
+To test API keys of a saved provider, set `provider_id` and reference each key by `id` in `api_keys`.
+Providers of type `bedrock` and `copilot` can't be tested.
+Returns `503` when no AI Gateway is available to run the test, and `504` when the AI Gateway doesn't report a result in time.
+Requires permission to update AI providers.
+
+> Body parameter
+
+```json
+{
+  "api_keys": [
+    {
+      "api_key": "string",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+    }
+  ],
+  "base_url": "string",
+  "provider_id": "fe3d49af-4061-436b-ae60-f7044f252a44",
+  "settings": {},
+  "type": "openai"
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                       | Required | Description                        |
+|--------|------|----------------------------------------------------------------------------|----------|------------------------------------|
+| `body` | body | [codersdk.TestAIProviderRequest](schemas.md#codersdktestaiproviderrequest) | true     | AI provider configuration to test. |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "message": "string",
+  "ok": true
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                       |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TestAIProviderResponse](schemas.md#codersdktestaiproviderresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Get an AI provider
 
 ### Code samples
