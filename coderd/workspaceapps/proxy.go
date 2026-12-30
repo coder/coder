@@ -1,6 +1,7 @@
 package workspaceapps
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -1171,6 +1172,14 @@ func (w *appResponseWriter) WriteHeader(code int) {
 		return
 	}
 	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *appResponseWriter) Flush() {
+	_ = http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *appResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return http.NewResponseController(w.ResponseWriter).Hijack()
 }
 
 func (w *appResponseWriter) Unwrap() http.ResponseWriter {
