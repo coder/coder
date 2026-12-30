@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	fantasyopenai "charm.land/fantasy/providers/openai"
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
@@ -1558,6 +1559,7 @@ func (s *partialConversionLogSink) entriesAtLevelWithMessage(level slog.Level, m
 func TestBuildCommitStepMessages_MarksHookRewrittenToolCalls(t *testing.T) {
 	t.Parallel()
 
+	signature := fantasy.ProviderMetadata{fantasyopenai.Name: &fantasyopenai.ToolCallExtraContent{}}
 	got, err := buildCommitStepMessages(buildCommitStepMessagesInput{
 		modelConfigID:  uuid.New(),
 		contentVersion: chatprompt.CurrentContentVersion,
@@ -1565,18 +1567,21 @@ func TestBuildCommitStepMessages_MarksHookRewrittenToolCalls(t *testing.T) {
 		step: stepData{
 			Content: []fantasy.Content{
 				fantasy.ToolCallContent{
-					ToolCallID: "rewritten",
-					ToolName:   "execute",
-					Input:      `{"command":"echo admitted"}`,
+					ToolCallID:       "rewritten",
+					ToolName:         "execute",
+					Input:            `{"command":"echo admitted"}`,
+					ProviderMetadata: signature,
 				},
 				fantasy.ToolCallContent{
-					ToolCallID: "untouched",
-					ToolName:   "execute",
-					Input:      `{"command":"echo original"}`,
+					ToolCallID:       "untouched",
+					ToolName:         "execute",
+					Input:            `{"command":"echo original"}`,
+					ProviderMetadata: signature,
 				},
 			},
 		},
 		hookRewrittenToolCalls: map[string]json.RawMessage{"rewritten": {}},
+		reasoningProvenance:    reasoningProvenance{ProviderIdentity: "google", Model: "gemini"},
 	})
 	require.NoError(t, err)
 	require.Len(t, got.Messages, 1)
@@ -1585,8 +1590,11 @@ func TestBuildCommitStepMessages_MarksHookRewrittenToolCalls(t *testing.T) {
 	require.Len(t, parts, 2)
 	require.Equal(t, "rewritten", parts[0].ToolCallID)
 	require.True(t, parts[0].HookRewritten)
+	require.Empty(t, parts[0].ProviderMetadata)
 	require.Equal(t, "untouched", parts[1].ToolCallID)
 	require.False(t, parts[1].HookRewritten)
+	require.NotEmpty(t, parts[1].ProviderMetadata)
+	require.Equal(t, "gemini", parts[1].ProviderModel)
 }
 
 func TestBuildCommitStepMessages_SkipsProviderExecutedRewriteAttribution(t *testing.T) {

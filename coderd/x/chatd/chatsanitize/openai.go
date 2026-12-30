@@ -14,9 +14,12 @@ func HasOpenAIReasoningOptions(options fantasy.ProviderOptions) bool {
 }
 
 // HasOpenAIReasoningState reports whether options carry an OpenAI reasoning
-// item. Its item ID and encrypted content only resolve on the provider
-// instance that issued them.
+// item or, on a tool call, a Gemini thought signature. Both are only valid for
+// the provider instance and model that issued them.
 func HasOpenAIReasoningState(options fantasy.ProviderOptions) bool {
+	if _, ok := options[fantasyopenai.Name].(*fantasyopenai.ToolCallExtraContent); ok {
+		return true
+	}
 	metadata := fantasyopenai.GetReasoningMetadata(options)
 	return metadata != nil && metadata.ItemID != ""
 }

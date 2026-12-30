@@ -105,9 +105,12 @@ func TestSanitizeCompactionPrompt_OpenAIReasoning(t *testing.T) {
 	legacy := fantasy.ReasoningPart{Text: "summary", ProviderOptions: fantasy.ProviderOptions{
 		fantasyopenai.Name: &fantasyopenai.ResponsesReasoningMetadata{ItemID: "rs_legacy", Summary: []string{"summary"}},
 	}}
+	call := fantasy.ToolCallPart{ToolCallID: "call"}
+	signedCall := call
+	signedCall.ProviderOptions = fantasy.ProviderOptions{fantasyopenai.Name: &fantasyopenai.ToolCallExtraContent{}}
 	prompt := []fantasy.Message{
 		{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{fantasy.TextPart{Text: "hi"}}},
-		{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{finalized, fantasy.TextPart{Text: "answer"}}},
+		{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{finalized, fantasy.TextPart{Text: "answer"}, signedCall}},
 		{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{legacy}},
 	}
 	compactionModel := chatprovider.NewModel(&chattest.FakeModel{ProviderName: "openai", ModelName: "gpt-5-mini"}, nil)
@@ -122,7 +125,7 @@ func TestSanitizeCompactionPrompt_OpenAIReasoning(t *testing.T) {
 		sanitized := sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(uuid.New()), configWithProvider(uuid.New()), compactionModel.ModelID())
 
 		require.Len(t, sanitized, 2)
-		require.Equal(t, []fantasy.MessagePart{fantasy.TextPart{Text: "answer"}}, sanitized[1].Content)
+		require.Equal(t, []fantasy.MessagePart{fantasy.TextPart{Text: "answer"}, call}, sanitized[1].Content)
 		require.Equal(t, finalized, prompt[1].Content[0])
 	})
 
@@ -146,7 +149,7 @@ func TestSanitizeCompactionPrompt_OpenAIReasoning(t *testing.T) {
 		sanitized := sanitizeCompactionPrompt(ctx, logger, prompt, compactionModel, configWithProvider(sharedProviderID), configWithProvider(sharedProviderID), "gpt-5.4")
 
 		require.Len(t, sanitized, 2)
-		require.Equal(t, []fantasy.MessagePart{fantasy.TextPart{Text: "answer"}}, sanitized[1].Content)
+		require.Equal(t, []fantasy.MessagePart{fantasy.TextPart{Text: "answer"}, call}, sanitized[1].Content)
 	})
 }
 

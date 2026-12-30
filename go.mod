@@ -155,8 +155,11 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    continue the latest call on a nameless entry, and start a new call
 //    on a named entry, so parallel calls stay separate. Indexed streams
 //    are unchanged.
-// See: https://github.com/coder/fantasy/commits/c1365b03e92e
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261204142610-c1365b03e92e
+// 24) coder/fantasy#91, keep tool_calls[].extra_content on Chat Completions
+//    and send it back with the same call, so Gemini gets its thought
+//    signatures back. Upstream as charmbracelet/fantasy#452.
+// See: https://github.com/coder/fantasy/commits/c1d9071ac947
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261229173553-c1d9071ac947
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.

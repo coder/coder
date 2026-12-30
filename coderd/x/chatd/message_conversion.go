@@ -71,7 +71,7 @@ func buildCommitStepMessages(input buildCommitStepMessagesInput) (stepMessagesFo
 	assistantParts := buildAssistantParts(input.logger, assistantBlocks, toolResults, input.step, input.toolNameToConfigID, input.hookRewrittenToolCalls)
 	stamped := false
 	for i := range assistantParts {
-		if assistantParts[i].Type == codersdk.ChatMessagePartTypeReasoning {
+		if assistantParts[i].Type == codersdk.ChatMessagePartTypeReasoning || hasOpenAIReasoningState(assistantParts[i]) {
 			stampReasoningProvenance(&assistantParts[i], input.reasoningProvenance)
 			stamped = true
 		}
@@ -184,6 +184,10 @@ func buildAssistantParts(
 			// inherit attribution from an ordinary call that reused its ID.
 			if part.ToolCallID != "" && !part.ProviderExecuted {
 				_, part.HookRewritten = hookRewrittenToolCalls[part.ToolCallID]
+			}
+			// A thought signature does not cover arguments a hook replaced.
+			if part.HookRewritten && hasOpenAIReasoningState(part) {
+				part.ProviderMetadata = nil
 			}
 		case codersdk.ChatMessagePartTypeToolResult:
 			if part.ToolCallID != "" && step.ToolResultCreatedAt != nil {
