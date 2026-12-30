@@ -28,6 +28,7 @@ import {
 	chatPromptsKey,
 	chatStoreKey,
 	organizationChatModelsKey,
+	userChatPersonalModelOverridesKey,
 } from "#/api/queries/chats";
 import { permittedOrganizationsKey } from "#/api/queries/organizations";
 import {
@@ -1513,6 +1514,42 @@ export const OpensAISettingsFromManageAgentsOnMobile: Story = {
 		await userEvent.click(manageAgentsLink);
 
 		await screen.findByRole("heading", { name: "Coder Agents" });
+	},
+};
+
+export const AgentSettingsMobileBreadcrumbOpen: Story = {
+	parameters: {
+		viewport: {
+			defaultViewport: "settings320",
+			options: {
+				settings320: {
+					name: "Settings at 320 pixels",
+					styles: { width: "320px", height: "568px" },
+					type: "mobile",
+				},
+			},
+		},
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents/settings/general" },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+		queries: [
+			{
+				key: userChatPersonalModelOverridesKey(
+					MockDefaultOrganization.id,
+					"me",
+				),
+				data: {
+					...MockUnsetUserChatPersonalModelOverrides,
+					enabled: true,
+				},
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			await within(canvasElement).findByRole("button", { name: "General" }),
+		);
 	},
 };
 
