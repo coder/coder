@@ -1660,7 +1660,6 @@ func TestSSH(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 
-				logger := testutil.Logger(t)
 				dv := coderdtest.DeploymentValues(t)
 				if tc.experiment {
 					dv.Experiments = []string{string(codersdk.ExperimentWorkspaceUsage)}
@@ -1681,10 +1680,9 @@ func TestSSH(t *testing.T) {
 				}).WithAgent().Do()
 				workspace := r.Workspace
 				agentToken := r.AgentToken
-				inv, root := clitest.New(t, "ssh", workspace.Name, fmt.Sprintf("--usage-app=%s", tc.usageAppName))
+				inv, root := clitest.New(t, "ssh", workspace.Name, fmt.Sprintf("--usage-app=%s", tc.usageAppName), "exit 0")
 				clitest.SetupConfig(t, client, root)
 				stdout := expecter.NewAttachedToInvocation(t, inv)
-				stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
 
 				ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 				defer cancel()
@@ -1697,9 +1695,6 @@ func TestSSH(t *testing.T) {
 
 				_ = agenttest.New(t, client.URL, agentToken)
 				coderdtest.AwaitWorkspaceAgents(t, client, workspace.ID)
-
-				// Shells on Mac, Windows, and Linux all exit shells with the "exit" command.
-				stdin.WriteLine("exit 0")
 				<-cmdDone
 
 				// The agent may still be reporting stats concurrently, so
