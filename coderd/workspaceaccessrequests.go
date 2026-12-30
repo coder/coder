@@ -83,6 +83,10 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 	switch {
 	case reason == "":
 		validErrs = append(validErrs, codersdk.ValidationError{Field: "reason", Detail: "A reason is required."})
+	case strings.ContainsAny(reason, "\r\n"):
+		// A reason on several lines can look like a separate part of the
+		// notification the owner reads.
+		validErrs = append(validErrs, codersdk.ValidationError{Field: "reason", Detail: "The reason must be on one line."})
 	case len(reason) > workspaceAccessRequestReasonMaxLength:
 		validErrs = append(validErrs, codersdk.ValidationError{Field: "reason", Detail: fmt.Sprintf("The reason must be at most %d characters.", workspaceAccessRequestReasonMaxLength)})
 	}
