@@ -17,6 +17,7 @@ import (
 	"github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -907,6 +908,40 @@ func TestChatTools(t *testing.T) {
 		coderdtest.WaitForChatSettled(ctx, t, api, chatID)
 	})
 
+	t.Run("CreateChatWithWorkspace", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+		memberClient, member := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+		memberDeps, err := toolsdk.NewDeps(memberClient)
+		require.NoError(t, err)
+		memberWorkspace := dbfake.WorkspaceBuild(t, api.Database, database.WorkspaceTable{
+			OrganizationID: firstUser.OrganizationID,
+			OwnerID:        member.ID,
+		}).Do().Workspace
+		ownerWorkspace := dbfake.WorkspaceBuild(t, api.Database, database.WorkspaceTable{
+			OrganizationID: firstUser.OrganizationID,
+			OwnerID:        firstUser.UserID,
+		}).Do().Workspace
+
+		created, err := testTool(t, toolsdk.CreateChat, memberDeps, toolsdk.CreateChatArgs{
+			Prompt:         "Work in my workspace.",
+			OrganizationID: firstUser.OrganizationID.String(),
+			ModelConfigID:  defaultModelConfig.ID.String(),
+			WorkspaceID:    memberWorkspace.ID.String(),
+		})
+		require.NoError(t, err)
+		require.Equal(t, memberWorkspace.ID.String(), created.WorkspaceID)
+
+		_, err = testTool(t, toolsdk.CreateChat, memberDeps, toolsdk.CreateChatArgs{
+			Prompt:         "Work in someone else's workspace.",
+			OrganizationID: firstUser.OrganizationID.String(),
+			ModelConfigID:  defaultModelConfig.ID.String(),
+			WorkspaceID:    ownerWorkspace.ID.String(),
+		})
+		require.ErrorContains(t, err, "Workspace not found or you do not have access")
+
+		coderdtest.WaitForChatSettled(ctx, t, api, uuid.MustParse(created.ID))
+	})
+
 	t.Run("Validation", func(t *testing.T) {
 		_, err := testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{})
 		require.ErrorContains(t, err, "prompt is required")
@@ -919,6 +954,18 @@ func TestChatTools(t *testing.T) {
 				Prompt:         "hi",
 				OrganizationID: firstUser.OrganizationID.String(),
 				OwnerID:        ownerID,
+			})
+			require.ErrorContains(t, err, expected)
+		}
+
+		for workspaceID, expected := range map[string]string{
+			"not-a-uuid":      "workspace_id must be a valid UUID",
+			uuid.Nil.String(): "workspace_id must be a valid nonzero UUID",
+		} {
+			_, err = testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{
+				Prompt:         "hi",
+				OrganizationID: firstUser.OrganizationID.String(),
+				WorkspaceID:    workspaceID,
 			})
 			require.ErrorContains(t, err, expected)
 		}

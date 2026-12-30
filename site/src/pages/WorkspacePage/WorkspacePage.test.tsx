@@ -17,12 +17,14 @@ import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
+	MockCancelingWorkspace,
 	MockDeploymentConfig,
 	MockEntitlements,
 	MockFailedWorkspace,
 	MockOrganization,
 	MockOutdatedWorkspace,
 	MockPendingWorkspace,
+	MockPreviewParameter,
 	MockStartingWorkspace,
 	MockStoppedWorkspace,
 	MockTemplate,
@@ -44,6 +46,22 @@ import { mockBrowserStreams } from "#/testHelpers/websockets";
 import WorkspacePage from "./WorkspacePage";
 
 const { API } = apiModule;
+
+// Same workspace IDs as their base fixtures, so the page updates in place
+// instead of reloading.
+const mockCancelingStartedWorkspace: Workspace = {
+	...MockStartingWorkspace,
+	latest_build: MockCancelingWorkspace.latest_build,
+};
+const mockStartingStoppedWorkspace: Workspace = {
+	...MockStoppedWorkspace,
+	latest_build: MockStartingWorkspace.latest_build,
+};
+const mockEphemeralParametersResponse = {
+	id: 1,
+	diagnostics: [],
+	parameters: [{ ...MockPreviewParameter, ephemeral: true }],
+};
 
 type RenderWorkspacePageOptions = Omit<RenderWithAuthOptions, "route" | "path">;
 
@@ -316,6 +334,75 @@ describe("WorkspacePage", () => {
 		});
 	});
 
+	it("moves focus to the workspace actions menu once Restart is confirmed", async () => {
+		vi.spyOn(API, "stopWorkspace").mockReturnValueOnce(new Promise(() => {}));
+		await renderWorkspacePage(MockWorkspace);
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Restart…" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Workspace actions" }),
+			).toHaveFocus(),
+		);
+	});
+
+	it("moves focus to the workspace actions menu once Cancel is confirmed", async () => {
+		vi.spyOn(API, "cancelWorkspaceBuild").mockResolvedValue({ message: "ok" });
+		const { queryClient } = await renderWorkspacePage(MockStartingWorkspace);
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
+		act(() => {
+			queryClient.setQueryData(
+				workspaceByOwnerAndNameKey(
+					MockStartingWorkspace.owner_name,
+					MockStartingWorkspace.name,
+				),
+				mockCancelingStartedWorkspace,
+			);
+		});
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Workspace actions" }),
+			).toHaveFocus(),
+		);
+	});
+
+	it("moves focus to the workspace actions menu once a start with ephemeral parameters is confirmed", async () => {
+		vi.spyOn(API, "getTemplateVersionDynamicParameters").mockResolvedValueOnce(
+			mockEphemeralParametersResponse,
+		);
+		vi.spyOn(API, "startWorkspace").mockResolvedValue(MockWorkspaceBuild);
+		const { queryClient } = await renderWorkspacePage(MockStoppedWorkspace);
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Start" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+		act(() => {
+			queryClient.setQueryData(
+				workspaceByOwnerAndNameKey(
+					MockStoppedWorkspace.owner_name,
+					MockStoppedWorkspace.name,
+				),
+				mockStartingStoppedWorkspace,
+			);
+		});
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Workspace actions" }),
+			).toHaveFocus(),
+		);
+	});
+
 	it("requests cancellation when the user presses Cancel", async () => {
 		server.use(
 			http.get("/api/v2/users/:userId/workspace/:workspaceName", () => {
@@ -345,6 +432,24 @@ describe("WorkspacePage", () => {
 			MockStartingWorkspace.latest_build.id,
 			undefined,
 		);
+	});
+
+	it("returns focus to Cancel when its dialog is dismissed", async () => {
+		server.use(
+			http.get("/api/v2/users/:userId/workspace/:workspaceName", () => {
+				return HttpResponse.json(MockStartingWorkspace);
+			}),
+		);
+
+		const user = userEvent.setup({ delay: 0 });
+		await renderWorkspacePage(MockStartingWorkspace);
+
+		const cancelButton = await screen.findByRole("button", { name: "Cancel" });
+		await user.click(cancelButton);
+		await screen.findByTestId("dialog");
+		await user.keyboard("{Escape}");
+
+		await waitFor(() => expect(cancelButton).toHaveFocus());
 	});
 
 	it("requests cancellation when the user presses Cancel and the workspace is pending", async () => {
@@ -401,6 +506,25 @@ describe("WorkspacePage", () => {
 		await waitFor(() => {
 			expect(updateWorkspaceMock).toBeCalled();
 		});
+	});
+
+	it("moves focus to the workspace actions menu once Update is confirmed", async () => {
+		vi.spyOn(API, "getWorkspaceByOwnerAndName").mockResolvedValueOnce(
+			MockOutdatedWorkspace,
+		);
+		vi.spyOn(API, "updateWorkspace").mockReturnValueOnce(new Promise(() => {}));
+		await renderWorkspacePage(MockWorkspace);
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: /^Update and/ }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Update" }));
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Workspace actions" }),
+			).toHaveFocus(),
+		);
 	});
 
 	describe("Retrying failed workspaces", () => {

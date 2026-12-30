@@ -194,7 +194,10 @@ export const WorkspaceActions: React.FC<WorkspaceActionsProps> = ({
 				/>
 			)}
 
-			<WorkspaceMoreActions workspace={workspace} disabled={!canAcceptJobs} />
+			<WorkspaceMoreActions
+				workspace={workspace}
+				canAcceptJobs={canAcceptJobs}
+			/>
 		</div>
 	);
 };

@@ -26,7 +26,9 @@ export const Loaded: Story = {};
 export const KeyboardHighlight: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const chart = await canvas.findByRole("group", { name: "User engagement" });
+		const chart = await canvas.findByRole("group", {
+			name: /^User engagement chart\./,
+		});
 		chart.focus();
 		await userEvent.keyboard("{ArrowRight}");
 		await canvas.findByRole("img", { name: /^175 users, / });

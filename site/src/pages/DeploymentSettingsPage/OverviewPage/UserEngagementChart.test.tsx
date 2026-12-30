@@ -7,20 +7,47 @@ import * as stories from "./UserEngagementChart.stories";
 const { Loaded } = composeStories(stories);
 
 describe("UserEngagementChart", () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
-	it("moves focus to the highlighted day and follows arrow navigation", async () => {
-		// Recharts needs nonzero dimensions to map keyboard focus to data points in jsdom.
+	beforeEach(() => {
+		// Recharts renders nothing, and maps no keyboard focus to data points,
+		// without nonzero dimensions in jsdom.
 		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
 			new DOMRect(0, 0, 800, 256),
 		);
 		vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("names the chart with its date range and a keyboard hint", async () => {
+		render(<Loaded />);
+
+		await screen.findByRole("group", {
+			name: "User engagement chart. Daily engaged users from Jan 1 to Jan 7, 2024. Use the left and right arrow keys to view each day. A data table is below the chart.",
+		});
+	});
+
+	it("names the year of both dates when the range crosses years", async () => {
+		render(
+			<Loaded
+				data={[
+					{ date: "12/31/2023", users: 100 },
+					{ date: "1/1/2024", users: 120 },
+				]}
+			/>,
+		);
+
+		await screen.findByRole("group", {
+			name: /^User engagement chart\. Daily engaged users from Dec 31, 2023 to Jan 1, 2024\./,
+		});
+	});
+
+	it("moves focus to the highlighted day and follows arrow navigation", async () => {
 		const user = userEvent.setup();
 		render(<Loaded />);
 
-		await screen.findByRole("group", { name: "User engagement" });
+		await screen.findByRole("group", { name: /^User engagement chart\./ });
 		screen
 			.getByRole("button", { name: "How we calculate engaged users" })
 			.focus();

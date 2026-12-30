@@ -158,7 +158,14 @@ export const ResizableChatsSidebarFrame = ({
 						onPointerCancel={handlePointerEnd}
 						onLostPointerCapture={handlePointerEnd}
 						onKeyDown={handleKeyDown}
-						className="absolute top-0 right-0 z-20 hidden h-full w-1 touch-none cursor-col-resize select-none transition-colors hover:bg-content-link focus-visible:bg-content-link focus-visible:outline-hidden sm:block"
+						// The hit area stays clear of the sidebar row controls and the main
+						// panel's padding (WCAG 2.5.8). The line redraws the sidebar border
+						// at 3:1 contrast (WCAG 1.4.11).
+						className={cn(
+							"absolute top-0 -right-4 z-20 hidden h-full w-6 touch-none cursor-col-resize select-none focus-visible:outline-hidden sm:block",
+							"before:absolute before:inset-y-0 before:right-4 before:w-px before:bg-[#94949C] before:transition-colors dark:before:bg-[#5D5D65]",
+							"hover:before:w-0.5 hover:before:bg-content-link focus-visible:before:w-0.5 focus-visible:before:bg-content-link",
+						)}
 					/>
 				</ContextMenuTrigger>
 				<ContextMenuContent aria-label="Sidebar width">
