@@ -7,6 +7,7 @@ import {
 	useSearchParams,
 } from "react-router";
 import type { Organization } from "#/api/typesGenerated";
+import type { MobileSettingsBreadcrumbMenuItem } from "#/components/MobileSettingsBreadcrumb/MobileSettingsBreadcrumb";
 import {
 	Sidebar as BaseSidebar,
 	SettingsSidebarNavItem as SidebarNavItem,
@@ -69,6 +70,188 @@ const organizationScopedPath = (
 		: "",
 });
 
+type AISettingsSidebarNavigationItem = Readonly<{
+	label: string;
+	to: To;
+	models?: boolean;
+}>;
+
+type AISettingsSidebarNavigation = Readonly<{
+	primary: AISettingsSidebarNavigationItem[];
+	groups: AISettingsSidebarNavigationItem[][];
+}>;
+
+type AISettingsNavigationPaths = Readonly<{
+	models: To;
+	spend: To;
+	coderAgents: To;
+	mcpServers: To;
+	addMCPServer: To;
+	instructions: To;
+	skills: To;
+}>;
+
+const getAISettingsNavigationPaths = (
+	organizationName: string | null,
+	skillOrganizations: readonly Organization[],
+): AISettingsNavigationPaths => ({
+	models: organizationScopedPath("/ai/settings/models", organizationName),
+	spend: organizationScopedPath("/ai/settings/spend", organizationName),
+	coderAgents: organizationScopedPath(
+		"/ai/settings/coder-agents",
+		organizationName,
+	),
+	mcpServers: organizationScopedPath(
+		"/ai/settings/mcp-servers",
+		organizationName,
+	),
+	addMCPServer: organizationScopedPath(
+		"/ai/settings/mcp-servers/add",
+		organizationName,
+	),
+	instructions: organizationScopedPath(
+		"/ai/settings/instructions",
+		organizationName,
+	),
+	// Skills only keeps the organization when the user can read its page.
+	skills: organizationScopedPath(
+		"/ai/settings/skills",
+		skillOrganizations.some(
+			(organization) => organization.name === organizationName,
+		)
+			? organizationName
+			: null,
+	),
+});
+
+const getPrimaryAISettingsNavigation = (
+	{
+		permissions,
+		canViewAISpend = false,
+		canAccessOrganizationModels = false,
+		canAccessCoderAgents = false,
+	}: AISettingsSidebarViewProps,
+	paths: AISettingsNavigationPaths,
+): AISettingsSidebarNavigationItem[] => [
+	...(permissions.viewDeploymentConfig
+		? [{ label: "AI Governance", to: "/ai/settings/governance" }]
+		: []),
+	...(canViewAISpend ? [{ label: "Spend", to: paths.spend }] : []),
+	...(permissions.viewAIGatewayKeys
+		? [{ label: "AI Gateway keys", to: "/ai/settings/gateway-keys" }]
+		: []),
+	...(permissions.viewAnyAIProviderConfig
+		? [{ label: "Providers", to: "/ai/settings/providers" }]
+		: []),
+	...(canAccessAnyChatModelConfig(permissions) || canAccessOrganizationModels
+		? [{ label: "Models", to: paths.models, models: true }]
+		: []),
+	// The models pages also open to users who can only read AI Governance
+	// models, and the Coder Agents page doesn't.
+	...(permissions.editDeploymentConfig || canAccessCoderAgents
+		? [{ label: "Coder Agents", to: paths.coderAgents }]
+		: []),
+];
+
+const getDeploymentAISettingsNavigationGroup = (
+	permissions: AISettingsSidebarViewProps["permissions"],
+	paths: AISettingsNavigationPaths,
+): AISettingsSidebarNavigationItem[] => [
+	{ label: "MCP servers", to: paths.mcpServers },
+	...(permissions.updateAnyTemplate
+		? [{ label: "Templates", to: "/ai/settings/templates" }]
+		: []),
+	{ label: "Instructions", to: paths.instructions },
+	...(permissions.viewAnyOrganizationSkills
+		? [{ label: "Skills", to: paths.skills }]
+		: []),
+	{ label: "Lifecycle", to: "/ai/settings/lifecycle" },
+];
+
+const getOrganizationMCPServerNavigationGroup = (
+	permissions: Permissions,
+	canShareOrganizationMCPServers: boolean,
+	paths: AISettingsNavigationPaths,
+): AISettingsSidebarNavigationItem[] => {
+	const canManageMCPServers =
+		permissions.viewAnyMCPServerConfigs ||
+		permissions.updateAnyMCPServerConfig ||
+		permissions.deleteAnyMCPServerConfig;
+	if (
+		!canManageMCPServers &&
+		!permissions.createAnyMCPServerConfig &&
+		!canShareOrganizationMCPServers
+	) {
+		return [];
+	}
+
+	return [
+		{
+			label: "MCP servers",
+			to:
+				canManageMCPServers || canShareOrganizationMCPServers
+					? paths.mcpServers
+					: paths.addMCPServer,
+		},
+	];
+};
+
+const getOrganizationAISettingsNavigationGroups = (
+	{
+		permissions,
+		canShareOrganizationMCPServers = false,
+		canViewOrganizationInstructions,
+	}: AISettingsSidebarViewProps,
+	paths: AISettingsNavigationPaths,
+): AISettingsSidebarNavigationItem[][] =>
+	[
+		getOrganizationMCPServerNavigationGroup(
+			permissions,
+			canShareOrganizationMCPServers,
+			paths,
+		),
+		...(permissions.updateAnyTemplate
+			? [[{ label: "Templates", to: "/ai/settings/templates" }]]
+			: []),
+		...(permissions.viewDeploymentConfig || canViewOrganizationInstructions
+			? [[{ label: "Instructions", to: paths.instructions }]]
+			: []),
+		...(permissions.viewAnyOrganizationSkills
+			? [[{ label: "Skills", to: paths.skills }]]
+			: []),
+	].filter((group) => group.length > 0);
+
+const getAISettingsNavigationGroups = (
+	props: AISettingsSidebarViewProps,
+	paths: AISettingsNavigationPaths,
+): AISettingsSidebarNavigationItem[][] =>
+	props.permissions.editDeploymentConfig
+		? [getDeploymentAISettingsNavigationGroup(props.permissions, paths)]
+		: getOrganizationAISettingsNavigationGroups(props, paths);
+
+const getAISettingsNavigation = (
+	props: AISettingsSidebarViewProps,
+	organizationName: string | null,
+): AISettingsSidebarNavigation => {
+	const paths = getAISettingsNavigationPaths(
+		organizationName,
+		props.skillOrganizations ?? [],
+	);
+	return {
+		primary: getPrimaryAISettingsNavigation(props, paths),
+		groups: getAISettingsNavigationGroups(props, paths),
+	};
+};
+
+/** Returns the AI settings links currently available in the sidebar. */
+export const getAISettingsNavigationItems = (
+	props: AISettingsSidebarViewProps,
+	organizationName: string | null,
+): MobileSettingsBreadcrumbMenuItem[] => {
+	const navigation = getAISettingsNavigation(props, organizationName);
+	return [...navigation.primary, ...navigation.groups.flat()];
+};
+
 const ModelsSidebarNavItem: React.FC<{ href: To }> = ({ href }) => {
 	const legacyMatch = useMatch("/ai/settings/models/*");
 	const organizationMatch = useMatch(
@@ -90,41 +273,6 @@ const ModelsSidebarNavItem: React.FC<{ href: To }> = ({ href }) => {
 	);
 };
 
-/**
- * The Models and Coder Agents items. The models pages also open to users
- * who can only read AI Governance models, and the Coder Agents page doesn't.
- */
-const ModelNavItems: React.FC<{
-	permissions: Permissions;
-	organizationName: string | null;
-	canAccessOrganizationModels: boolean;
-	canAccessCoderAgents?: boolean;
-}> = ({
-	permissions,
-	organizationName,
-	canAccessOrganizationModels,
-	canAccessCoderAgents,
-}) => (
-	<>
-		{(canAccessAnyChatModelConfig(permissions) ||
-			canAccessOrganizationModels) && (
-			<ModelsSidebarNavItem
-				href={organizationScopedPath("/ai/settings/models", organizationName)}
-			/>
-		)}
-		{(permissions.editDeploymentConfig || canAccessCoderAgents) && (
-			<SidebarNavItem
-				href={organizationScopedPath(
-					"/ai/settings/coder-agents",
-					organizationName,
-				)}
-			>
-				Coder Agents
-			</SidebarNavItem>
-		)}
-	</>
-);
-
 const SidebarSkeleton: React.FC = () => (
 	<BaseSidebar>
 		<div className="flex flex-col gap-1">
@@ -142,38 +290,24 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 	permissions,
 	canViewAISpend = false,
 	canAccessOrganizationModels = false,
-	canAccessCoderAgents,
+	canAccessCoderAgents = false,
 	canShareOrganizationMCPServers = false,
 	canViewOrganizationInstructions,
 	skillOrganizations = [],
 }) => {
 	const [searchParams] = useSearchParams();
 	const organizationName = searchParams.get(modelOrganizationSearchParam);
-	const spendPath = organizationScopedPath(
-		"/ai/settings/spend",
+	const navigation = getAISettingsNavigation(
+		{
+			permissions,
+			canViewAISpend,
+			canAccessOrganizationModels,
+			canAccessCoderAgents,
+			canShareOrganizationMCPServers,
+			canViewOrganizationInstructions,
+			skillOrganizations,
+		},
 		organizationName,
-	);
-	const mcpServersPath = organizationScopedPath(
-		"/ai/settings/mcp-servers",
-		organizationName,
-	);
-	const addMCPServerPath = organizationScopedPath(
-		"/ai/settings/mcp-servers/add",
-		organizationName,
-	);
-	const instructionsPath = organizationScopedPath(
-		"/ai/settings/instructions",
-		organizationName,
-	);
-	// The Skills page denies an organization the user cannot read rather than
-	// replacing it, so only carry over an organization it will show.
-	const skillsPath = organizationScopedPath(
-		"/ai/settings/skills",
-		skillOrganizations.some(
-			(organization) => organization.name === organizationName,
-		)
-			? organizationName
-			: null,
 	);
 
 	if (isLoading) {
@@ -183,82 +317,24 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 	return (
 		<BaseSidebar>
 			<div className="flex flex-col gap-1">
-				{permissions.viewDeploymentConfig && (
-					<SidebarNavItem href="/ai/settings/governance">
-						AI Governance
-					</SidebarNavItem>
+				{navigation.primary.map((item) =>
+					item.models ? (
+						<ModelsSidebarNavItem href={item.to} key={item.label} />
+					) : (
+						<SidebarNavItem href={item.to} key={item.label}>
+							{item.label}
+						</SidebarNavItem>
+					),
 				)}
-				{canViewAISpend && (
-					<SidebarNavItem href={spendPath}>Spend</SidebarNavItem>
-				)}
-				{permissions.viewAIGatewayKeys && (
-					<SidebarNavItem href="/ai/settings/gateway-keys">
-						AI Gateway keys
-					</SidebarNavItem>
-				)}
-				{permissions.viewAnyAIProviderConfig && (
-					<SidebarNavItem href="/ai/settings/providers">
-						Providers
-					</SidebarNavItem>
-				)}
-				<ModelNavItems
-					permissions={permissions}
-					organizationName={organizationName}
-					canAccessOrganizationModels={canAccessOrganizationModels}
-					canAccessCoderAgents={canAccessCoderAgents}
-				/>
-				{permissions.editDeploymentConfig && (
-					<SubNavGroup>
-						<SubNavItem href={mcpServersPath}>MCP servers</SubNavItem>
-						{permissions.updateAnyTemplate && (
-							<SubNavItem href="/ai/settings/templates">Templates</SubNavItem>
-						)}
-						<SubNavItem href={instructionsPath}>Instructions</SubNavItem>
-						{permissions.viewAnyOrganizationSkills && (
-							<SubNavItem href={skillsPath}>Skills</SubNavItem>
-						)}
-						<SubNavItem href="/ai/settings/lifecycle">Lifecycle</SubNavItem>
-					</SubNavGroup>
-				)}
-				{!permissions.editDeploymentConfig &&
-					(permissions.viewAnyMCPServerConfigs ||
-						permissions.createAnyMCPServerConfig ||
-						permissions.updateAnyMCPServerConfig ||
-						permissions.deleteAnyMCPServerConfig ||
-						canShareOrganizationMCPServers) && (
-						<SubNavGroup>
-							<SubNavItem
-								href={
-									permissions.viewAnyMCPServerConfigs ||
-									permissions.updateAnyMCPServerConfig ||
-									permissions.deleteAnyMCPServerConfig ||
-									canShareOrganizationMCPServers
-										? mcpServersPath
-										: addMCPServerPath
-								}
-							>
-								MCP servers
+				{navigation.groups.map((group) => (
+					<SubNavGroup key={group[0].label}>
+						{group.map((item) => (
+							<SubNavItem href={item.to} key={item.label}>
+								{item.label}
 							</SubNavItem>
-						</SubNavGroup>
-					)}
-				{!permissions.editDeploymentConfig && permissions.updateAnyTemplate && (
-					<SubNavGroup>
-						<SubNavItem href="/ai/settings/templates">Templates</SubNavItem>
+						))}
 					</SubNavGroup>
-				)}
-				{!permissions.editDeploymentConfig &&
-					(permissions.viewDeploymentConfig ||
-						canViewOrganizationInstructions) && (
-						<SubNavGroup>
-							<SubNavItem href={instructionsPath}>Instructions</SubNavItem>
-						</SubNavGroup>
-					)}
-				{!permissions.editDeploymentConfig &&
-					permissions.viewAnyOrganizationSkills && (
-						<SubNavGroup>
-							<SubNavItem href={skillsPath}>Skills</SubNavItem>
-						</SubNavGroup>
-					)}
+				))}
 			</div>
 		</BaseSidebar>
 	);
