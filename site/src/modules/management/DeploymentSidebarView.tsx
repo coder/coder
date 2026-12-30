@@ -1,4 +1,5 @@
 import type { BuildInfoResponse } from "#/api/typesGenerated";
+import type { MobileSettingsBreadcrumbMenuItem } from "#/components/MobileSettingsBreadcrumb/MobileSettingsBreadcrumb";
 import { PREMIUM_PAGE_PATH } from "#/components/Paywall/Paywall";
 import {
 	Sidebar as BaseSidebar,
@@ -14,90 +15,104 @@ type DeploymentSidebarViewProps = {
 	buildInfo: BuildInfoResponse;
 };
 
-/**
- * Displays navigation for deployment settings.  If active, highlight the main
- * menu heading.
- */
-export const DeploymentSidebarView: React.FC<DeploymentSidebarViewProps> = ({
+const getDeploymentGeneralNavigationItems = (
+	permissions: Permissions,
+	buildInfo: BuildInfoResponse,
+): MobileSettingsBreadcrumbMenuItem[] => [
+	...(permissions.viewDeploymentConfig
+		? [{ label: "Overview", to: "/deployment/overview" }]
+		: []),
+	...(permissions.viewAllLicenses
+		? [{ label: "Licenses", to: "/deployment/licenses" }]
+		: []),
+	...(permissions.editDeploymentConfig
+		? [{ label: "Appearance", to: "/deployment/appearance" }]
+		: []),
+	...(permissions.viewDeploymentConfig
+		? [
+				{ label: "User authentication", to: "/deployment/userauth" },
+				{ label: "External authentication", to: "/deployment/external-auth" },
+			]
+		: []),
+	...(permissions.viewDeploymentConfig && buildInfo.oauth2_provider
+		? [{ label: "OAuth2 applications", to: "/deployment/oauth2-provider/apps" }]
+		: []),
+];
+
+const getDeploymentInfrastructureNavigationItems = (
+	permissions: Permissions,
+): MobileSettingsBreadcrumbMenuItem[] => [
+	...(permissions.viewDeploymentConfig
+		? [{ label: "Network", to: "/deployment/network" }]
+		: []),
+	...(permissions.readWorkspaceProxies
+		? [{ label: "Workspace proxies", to: "/deployment/workspace-proxies" }]
+		: []),
+	...(permissions.viewDeploymentConfig
+		? [
+				{ label: "Security", to: "/deployment/security" },
+				{ label: "Observability", to: "/deployment/observability" },
+			]
+		: []),
+];
+
+const getDeploymentOrganizationNavigationItems = (
+	permissions: Permissions,
+	showOrganizations: boolean,
+): MobileSettingsBreadcrumbMenuItem[] => [
+	...(permissions.viewAllUsers
+		? [{ label: "Users", to: "/deployment/users" }]
+		: []),
+	...(permissions.viewAnyGroup
+		? [
+				{
+					label: "Groups",
+					to: "/deployment/groups",
+					trailingIcon: showOrganizations ? (
+						<span className="sr-only"> (opens organization settings)</span>
+					) : undefined,
+				},
+			]
+		: []),
+	...(permissions.viewOrganizationIDPSyncSettings
+		? [{ label: "IdP organization sync", to: "/deployment/idp-org-sync" }]
+		: []),
+	...(permissions.viewNotificationTemplate
+		? [{ label: "Notifications", to: "/deployment/notifications" }]
+		: []),
+];
+
+/** Returns deployment settings links using the sidebar's permission gates. */
+export const getDeploymentSettingsNavigationItems = ({
 	permissions,
 	showOrganizations,
 	hidePremiumTab,
 	buildInfo,
-}) => {
+}: DeploymentSidebarViewProps): MobileSettingsBreadcrumbMenuItem[] => [
+	...getDeploymentGeneralNavigationItems(permissions, buildInfo),
+	...getDeploymentInfrastructureNavigationItems(permissions),
+	...getDeploymentOrganizationNavigationItems(permissions, showOrganizations),
+	...(!hidePremiumTab
+		? [{ label: "Trial upgrade", to: PREMIUM_PAGE_PATH }]
+		: []),
+];
+
+/**
+ * Displays navigation for deployment settings. If active, highlight the main
+ * menu heading.
+ */
+export const DeploymentSidebarView: React.FC<DeploymentSidebarViewProps> = (
+	props,
+) => {
 	return (
 		<BaseSidebar>
 			<div className="flex flex-col gap-1">
-				{permissions.viewDeploymentConfig && (
-					<SidebarNavItem href="/deployment/overview">Overview</SidebarNavItem>
-				)}
-				{permissions.viewAllLicenses && (
-					<SidebarNavItem href="/deployment/licenses">Licenses</SidebarNavItem>
-				)}
-				{permissions.editDeploymentConfig && (
-					<SidebarNavItem href="/deployment/appearance">
-						Appearance
+				{getDeploymentSettingsNavigationItems(props).map((item) => (
+					<SidebarNavItem href={item.to} key={item.label}>
+						{item.label}
+						{item.trailingIcon}
 					</SidebarNavItem>
-				)}
-				{permissions.viewDeploymentConfig && (
-					<SidebarNavItem href="/deployment/userauth">
-						User authentication
-					</SidebarNavItem>
-				)}
-				{permissions.viewDeploymentConfig && (
-					<SidebarNavItem href="/deployment/external-auth">
-						External authentication
-					</SidebarNavItem>
-				)}
-				{permissions.viewDeploymentConfig && buildInfo.oauth2_provider && (
-					<SidebarNavItem href="/deployment/oauth2-provider/apps">
-						OAuth2 applications
-					</SidebarNavItem>
-				)}
-				{permissions.viewDeploymentConfig && (
-					<SidebarNavItem href="/deployment/network">Network</SidebarNavItem>
-				)}
-				{permissions.readWorkspaceProxies && (
-					<SidebarNavItem href="/deployment/workspace-proxies">
-						Workspace proxies
-					</SidebarNavItem>
-				)}
-				{permissions.viewDeploymentConfig && (
-					<SidebarNavItem href="/deployment/security">Security</SidebarNavItem>
-				)}
-				{permissions.viewDeploymentConfig && (
-					<SidebarNavItem href="/deployment/observability">
-						Observability
-					</SidebarNavItem>
-				)}
-
-				{permissions.viewAllUsers && (
-					<SidebarNavItem href="/deployment/users">Users</SidebarNavItem>
-				)}
-				{permissions.viewAnyGroup && (
-					<SidebarNavItem href="/deployment/groups">
-						Groups
-						{showOrganizations && (
-							<span className="sr-only"> (opens organization settings)</span>
-						)}
-					</SidebarNavItem>
-				)}
-				{permissions.viewOrganizationIDPSyncSettings && (
-					<SidebarNavItem href="/deployment/idp-org-sync">
-						IdP organization sync
-					</SidebarNavItem>
-				)}
-				{permissions.viewNotificationTemplate && (
-					<SidebarNavItem href="/deployment/notifications">
-						<div className="flex items-center gap-2">
-							<span>Notifications</span>
-						</div>
-					</SidebarNavItem>
-				)}
-				{!hidePremiumTab && (
-					<SidebarNavItem href={PREMIUM_PAGE_PATH}>
-						Trial upgrade
-					</SidebarNavItem>
-				)}
+				))}
 			</div>
 		</BaseSidebar>
 	);
