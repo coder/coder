@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -153,7 +154,7 @@ func (r *RootCmd) shareWorkspace() *serpent.Command {
 				groupRoleStrings[index] = [2]string{groupAndRole[1], groupAndRole[2]}
 			}
 
-			userRoles, groupRoles, err := fetchUsersAndGroups(inv.Context(), fetchUsersAndGroupsParams{
+			userRoles, groupRoles, userNames, err := fetchUsersAndGroups(inv.Context(), fetchUsersAndGroupsParams{
 				Client:      client,
 				OrgID:       workspace.OrganizationID,
 				OrgName:     workspace.OrganizationName,
@@ -177,7 +178,7 @@ func (r *RootCmd) shareWorkspace() *serpent.Command {
 			}
 			err = client.UpdateWorkspaceACL(inv.Context(), workspace.ID, update)
 			if err != nil {
-				return err
+				return withUserNames(err, userNames)
 			}
 
 			acl, err := client.WorkspaceACL(inv.Context(), workspace.ID)
@@ -259,7 +260,7 @@ func (r *RootCmd) unshareWorkspace() *serpent.Command {
 				groupRoleStrings[index] = [2]string{group, ""}
 			}
 
-			userRoles, groupRoles, err := fetchUsersAndGroups(inv.Context(), fetchUsersAndGroupsParams{
+			userRoles, groupRoles, userNames, err := fetchUsersAndGroups(inv.Context(), fetchUsersAndGroupsParams{
 				Client:      client,
 				OrgID:       workspace.OrganizationID,
 				OrgName:     workspace.OrganizationName,
@@ -276,7 +277,7 @@ func (r *RootCmd) unshareWorkspace() *serpent.Command {
 				GroupRoles: groupRoles,
 			})
 			if err != nil {
-				return err
+				return withUserNames(err, userNames)
 			}
 
 			acl, err := client.WorkspaceACL(inv.Context(), workspace.ID)
@@ -363,6 +364,27 @@ func workspaceACLToTable(acl *codersdk.WorkspaceACL) (string, error) {
 	return cliui.DisplayTable(outputRows, "", columns)
 }
 
+// withUserNames replaces the user IDs the command sent with the names the
+// caller typed, in an error the server answered. The API takes and names
+// users by ID, which the caller never saw.
+func withUserNames(err error, userNames map[string]string) error {
+	sdkErr, ok := codersdk.AsError(err)
+	if !ok || len(userNames) == 0 {
+		return err
+	}
+	pairs := make([]string, 0, 2*len(userNames))
+	for id, name := range userNames {
+		pairs = append(pairs, id, name)
+	}
+	replacer := strings.NewReplacer(pairs...)
+	sdkErr.Message = replacer.Replace(sdkErr.Message)
+	sdkErr.Detail = replacer.Replace(sdkErr.Detail)
+	for i := range sdkErr.Validations {
+		sdkErr.Validations[i].Detail = replacer.Replace(sdkErr.Validations[i].Detail)
+	}
+	return err
+}
+
 type fetchUsersAndGroupsParams struct {
 	Client      *codersdk.Client
 	OrgID       uuid.UUID
@@ -372,7 +394,9 @@ type fetchUsersAndGroupsParams struct {
 	DefaultRole codersdk.WorkspaceRole
 }
 
-func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) (userRoles map[string]codersdk.WorkspaceRole, groupRoles map[string]codersdk.WorkspaceRole, err error) {
+// fetchUsersAndGroups turns the names the caller typed into the IDs the API
+// takes. userNames maps each user ID back to its name, for error messages.
+func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) (userRoles map[string]codersdk.WorkspaceRole, groupRoles map[string]codersdk.WorkspaceRole, userNames map[string]string, err error) {
 	var (
 		client      = params.Client
 		orgID       = params.OrgID
@@ -383,10 +407,11 @@ func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) 
 	)
 
 	userRoles = make(map[string]codersdk.WorkspaceRole, len(users))
+	userNames = make(map[string]string, len(users))
 	if len(users) > 0 {
 		orgMembers, err := client.OrganizationMembers(ctx, orgID)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 
 		for _, user := range users {
@@ -404,15 +429,16 @@ func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) 
 				}
 			}
 			if userID == "" {
-				return nil, nil, xerrors.Errorf("could not find user %s in the organization %s", username, orgName)
+				return nil, nil, nil, xerrors.Errorf("could not find user %s in the organization %s", username, orgName)
 			}
 
 			workspaceRole, err := stringToWorkspaceRole(role)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 
 			userRoles[userID] = workspaceRole
+			userNames[userID] = username
 		}
 	}
 
@@ -422,7 +448,7 @@ func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) 
 			Organization: orgID.String(),
 		})
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 
 		for _, group := range groups {
@@ -441,17 +467,17 @@ func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) 
 			}
 
 			if orgGroup == nil {
-				return nil, nil, xerrors.Errorf("could not find group named %s belonging to the organization %s", groupName, orgName)
+				return nil, nil, nil, xerrors.Errorf("could not find group named %s belonging to the organization %s", groupName, orgName)
 			}
 
 			workspaceRole, err := stringToWorkspaceRole(role)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 
 			groupRoles[orgGroup.ID.String()] = workspaceRole
 		}
 	}
 
-	return userRoles, groupRoles, nil
+	return userRoles, groupRoles, userNames, nil
 }

@@ -95,7 +95,7 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 	case req.DurationSeconds <= 0:
 		validErrs = append(validErrs, codersdk.ValidationError{Field: "duration_seconds", Detail: "The duration must be more than zero."})
 	case duration > WorkspaceShareMaxDuration:
-		validErrs = append(validErrs, codersdk.ValidationError{Field: "duration_seconds", Detail: fmt.Sprintf("The duration is longer than the maximum of %s.", WorkspaceShareMaxDuration)})
+		validErrs = append(validErrs, codersdk.ValidationError{Field: "duration_seconds", Detail: fmt.Sprintf("The duration is longer than the maximum of %s.", humanDuration(WorkspaceShareMaxDuration))})
 	}
 	if len(validErrs) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
@@ -363,7 +363,8 @@ func (api *API) notifyWorkspaceAccess(ctx context.Context, userID, template uuid
 	}
 }
 
-// humanDuration writes a duration the way a notification should read.
+// humanDuration writes a duration the way a notification or an error message
+// should read.
 func humanDuration(d time.Duration) string {
 	plural := func(n int64, unit string) string {
 		if n == 1 {

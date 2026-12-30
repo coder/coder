@@ -2957,7 +2957,7 @@ func (api *API) workspaceShareDurations(req codersdk.UpdateWorkspaceACL) (map[st
 		case seconds <= 0:
 			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("The duration for user %s must be more than zero.", parsed)})
 		case duration > WorkspaceShareMaxDuration:
-			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("The duration for user %s is longer than the maximum of %s.", parsed, WorkspaceShareMaxDuration)})
+			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("The duration for user %s is longer than the maximum of %s.", parsed, humanDuration(WorkspaceShareMaxDuration))})
 		default:
 			durations[parsed.String()] = duration
 		}
