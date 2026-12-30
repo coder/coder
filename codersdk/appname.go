@@ -68,58 +68,87 @@ type SessionCountApp struct {
 	Family AppFamilyName `json:"family"`
 }
 
+// SessionTokenHandler is a deep-link handler that may receive the session
+// token.
+type SessionTokenHandler struct {
+	// Base is the scheme and authority, matched case-insensitively.
+	Base string `json:"base"`
+	// Path runs through the first required param, matched exactly.
+	Path string `json:"path"`
+}
+
 type sessionApp struct {
 	family      AppFamilyName
 	displayName string
 	icon        string
+	// tokenHandlers are the app's links trusted with the session token. Leave
+	// nil unless the app runs a Coder client that handles them.
+	tokenHandlers []SessionTokenHandler
 }
 
-// sessionApps keys attribution and presentation by normalized registry module
-// ID. An unregistered ID shows as-is under AppFamilyUnknown.
+// vscodeTokenHandlers are the Coder extension's links in the editor that
+// registers scheme.
+func vscodeTokenHandlers(scheme string) []SessionTokenHandler {
+	base := scheme + "://coder.coder-remote"
+	return []SessionTokenHandler{
+		{Base: base, Path: "/open?"},
+		{Base: base, Path: "/openDevContainer?"},
+	}
+}
+
+// sessionApps is the only place to register an app. It keys attribution,
+// presentation and session token trust by normalized registry module ID. An
+// unregistered ID shows as-is under AppFamilyUnknown. Run `make gen` after
+// changing token handlers.
 var sessionApps = map[string]sessionApp{
 	// VS Code forks report their URI scheme, with hyphens folded.
-	"vscode":          {AppFamilyVSCode, "VS Code", "/icon/code.svg"},
-	"vscode_insiders": {AppFamilyVSCode, "VS Code Insiders", "/icon/code-insiders.svg"},
-	"vscode_web":      {AppFamilyVSCode, "VS Code Web", "/icon/code.svg"},
-	"code_server":     {AppFamilyVSCode, "code-server", "/icon/code.svg"},
-	"code_oss":        {AppFamilyVSCode, "Code - OSS", ""},
-	"cursor":          {AppFamilyVSCode, "Cursor", "/icon/cursor.svg"},
+	"vscode":          {AppFamilyVSCode, "VS Code", "/icon/code.svg", vscodeTokenHandlers("vscode")},
+	"vscode_insiders": {AppFamilyVSCode, "VS Code Insiders", "/icon/code-insiders.svg", vscodeTokenHandlers("vscode-insiders")},
+	"vscode_web":      {AppFamilyVSCode, "VS Code Web", "/icon/code.svg", nil},
+	"code_server":     {AppFamilyVSCode, "code-server", "/icon/code.svg", nil},
+	"code_oss":        {AppFamilyVSCode, "Code - OSS", "", nil},
+	"cursor":          {AppFamilyVSCode, "Cursor", "/icon/cursor.svg", vscodeTokenHandlers("cursor")},
 	// Reported by Windsurf builds from before the Devin Desktop rename.
-	"windsurf":          {AppFamilyVSCode, "Windsurf", "/icon/windsurf.svg"},
-	"positron":          {AppFamilyVSCode, "Positron", "/icon/positron.svg"},
-	"vscodium":          {AppFamilyVSCode, "VSCodium", ""},
-	"vscodium_insiders": {AppFamilyVSCode, "VSCodium Insiders", ""},
-	"codium":            {AppFamilyVSCode, "VSCodium", ""},
-	"antigravity":       {AppFamilyVSCode, "Antigravity", "/icon/antigravity.svg"},
-	"antigravity_ide":   {AppFamilyVSCode, "Antigravity IDE", "/icon/antigravity.svg"},
-	"trae":              {AppFamilyVSCode, "Trae", ""},
-	"trae_cn":           {AppFamilyVSCode, "Trae CN", ""},
-	"kiro":              {AppFamilyVSCode, "Kiro", "/icon/kiro.svg"},
-	"devin":             {AppFamilyVSCode, "Devin Desktop", "/icon/devin.svg"},
-	"devin_next":        {AppFamilyVSCode, "Devin Desktop Next", "/icon/devin.svg"},
-	"jetbrains":         {AppFamilyJetBrains, "JetBrains", "/icon/jetbrains.svg"},
+	"windsurf":          {AppFamilyVSCode, "Windsurf", "/icon/windsurf.svg", vscodeTokenHandlers("windsurf")},
+	"positron":          {AppFamilyVSCode, "Positron", "/icon/positron.svg", vscodeTokenHandlers("positron")},
+	"vscodium":          {AppFamilyVSCode, "VSCodium", "", nil},
+	"vscodium_insiders": {AppFamilyVSCode, "VSCodium Insiders", "", nil},
+	"codium":            {AppFamilyVSCode, "VSCodium", "", nil},
+	"antigravity":       {AppFamilyVSCode, "Antigravity", "/icon/antigravity.svg", vscodeTokenHandlers("antigravity")},
+	"antigravity_ide":   {AppFamilyVSCode, "Antigravity IDE", "/icon/antigravity.svg", vscodeTokenHandlers("antigravity-ide")},
+	"trae":              {AppFamilyVSCode, "Trae", "", nil},
+	"trae_cn":           {AppFamilyVSCode, "Trae CN", "", nil},
+	"kiro":              {AppFamilyVSCode, "Kiro", "/icon/kiro.svg", vscodeTokenHandlers("kiro")},
+	"devin":             {AppFamilyVSCode, "Devin Desktop", "/icon/devin.svg", vscodeTokenHandlers("devin")},
+	"devin_next":        {AppFamilyVSCode, "Devin Desktop Next", "/icon/devin.svg", nil},
+	"jetbrains": {AppFamilyJetBrains, "JetBrains", "/icon/jetbrains.svg", []SessionTokenHandler{
+		{Base: "jetbrains://gateway", Path: "/coder?"},
+		{Base: "jetbrains://gateway", Path: "/com.coder.toolbox?"},
+		// Gateway also handles non-Coder providers, such as `type=ssh`.
+		{Base: "jetbrains-gateway://connect", Path: "#type=coder&"},
+	}},
 	// JetBrains plugins report one name per IDE, whatever its edition.
-	"intellij":       {AppFamilyJetBrains, "IntelliJ IDEA", "/icon/intellij.svg"},
-	"pycharm":        {AppFamilyJetBrains, "PyCharm", "/icon/pycharm.svg"},
-	"goland":         {AppFamilyJetBrains, "GoLand", "/icon/goland.svg"},
-	"webstorm":       {AppFamilyJetBrains, "WebStorm", "/icon/webstorm.svg"},
-	"phpstorm":       {AppFamilyJetBrains, "PhpStorm", "/icon/phpstorm.svg"},
-	"rubymine":       {AppFamilyJetBrains, "RubyMine", "/icon/rubymine.svg"},
-	"clion":          {AppFamilyJetBrains, "CLion", "/icon/clion.svg"},
-	"rider":          {AppFamilyJetBrains, "Rider", "/icon/rider.svg"},
-	"rustrover":      {AppFamilyJetBrains, "RustRover", "/icon/rustrover.svg"},
-	"datagrip":       {AppFamilyJetBrains, "DataGrip", "/icon/datagrip.svg"},
-	"dataspell":      {AppFamilyJetBrains, "DataSpell", "/icon/dataspell.svg"},
-	"mps":            {AppFamilyJetBrains, "MPS", ""},
-	"android_studio": {AppFamilyJetBrains, "Android Studio", "/icon/android-studio.svg"},
+	"intellij":       {AppFamilyJetBrains, "IntelliJ IDEA", "/icon/intellij.svg", nil},
+	"pycharm":        {AppFamilyJetBrains, "PyCharm", "/icon/pycharm.svg", nil},
+	"goland":         {AppFamilyJetBrains, "GoLand", "/icon/goland.svg", nil},
+	"webstorm":       {AppFamilyJetBrains, "WebStorm", "/icon/webstorm.svg", nil},
+	"phpstorm":       {AppFamilyJetBrains, "PhpStorm", "/icon/phpstorm.svg", nil},
+	"rubymine":       {AppFamilyJetBrains, "RubyMine", "/icon/rubymine.svg", nil},
+	"clion":          {AppFamilyJetBrains, "CLion", "/icon/clion.svg", nil},
+	"rider":          {AppFamilyJetBrains, "Rider", "/icon/rider.svg", nil},
+	"rustrover":      {AppFamilyJetBrains, "RustRover", "/icon/rustrover.svg", nil},
+	"datagrip":       {AppFamilyJetBrains, "DataGrip", "/icon/datagrip.svg", nil},
+	"dataspell":      {AppFamilyJetBrains, "DataSpell", "/icon/dataspell.svg", nil},
+	"mps":            {AppFamilyJetBrains, "MPS", "", nil},
+	"android_studio": {AppFamilyJetBrains, "Android Studio", "/icon/android-studio.svg", nil},
 	// Coder's own clients don't report sftp, but other clients can. The
 	// family also holds usage from the old sftp_mins column.
-	"sftp": {AppFamilySFTP, "SFTP", "/icon/terminal.svg"},
+	"sftp": {AppFamilySFTP, "SFTP", "/icon/terminal.svg", nil},
 	// Zed speaks SSH, so it counts toward the SSH total.
-	"zed":              {AppFamilySSH, "Zed", "/icon/zed.svg"},
-	"ssh":              {AppFamilySSH, "SSH", "/icon/terminal.svg"},
-	"reconnecting_pty": {AppFamilyReconnectingPTY, "Web Terminal", "/icon/terminal.svg"},
-	"port_forwarding":  {AppFamilyPortForwarding, "Port Forwarding", ""},
+	"zed":              {AppFamilySSH, "Zed", "/icon/zed.svg", nil},
+	"ssh":              {AppFamilySSH, "SSH", "/icon/terminal.svg", nil},
+	"reconnecting_pty": {AppFamilyReconnectingPTY, "Web Terminal", "/icon/terminal.svg", nil},
+	"port_forwarding":  {AppFamilyPortForwarding, "Port Forwarding", "", nil},
 }
 
 // SessionCountApps pairs each count with its presentation, keyed by app name.
@@ -162,6 +191,16 @@ func SessionCountAppFamilies() map[string]AppFamilyName {
 		families[appName] = app.family
 	}
 	return families
+}
+
+// SessionTokenHandlers returns the only deep-link handlers that may receive the
+// session token, ordered by app name.
+func SessionTokenHandlers() []SessionTokenHandler {
+	var handlers []SessionTokenHandler
+	for _, appName := range slices.Sorted(maps.Keys(sessionApps)) {
+		handlers = append(handlers, sessionApps[appName].tokenHandlers...)
+	}
+	return handlers
 }
 
 // SumByFamily totals a per-app map by family. An unregistered name totals

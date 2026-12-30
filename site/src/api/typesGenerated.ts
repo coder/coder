@@ -11072,6 +11072,22 @@ export interface SessionLifetime {
 	readonly max_admin_token_lifetime?: number;
 }
 
+// From codersdk/appname.go
+/**
+ * SessionTokenHandler is a deep-link handler that may receive the session
+ * token.
+ */
+export interface SessionTokenHandler {
+	/**
+	 * Base is the scheme and authority, matched case-insensitively.
+	 */
+	readonly base: string;
+	/**
+	 * Path runs through the first required param, matched exactly.
+	 */
+	readonly path: string;
+}
+
 // From codersdk/client.go
 /**
  * SessionTokenHeader is the custom header to use for authentication.

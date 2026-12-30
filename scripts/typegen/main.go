@@ -27,6 +27,9 @@ import (
 //go:embed appfamilies.tstmpl
 var appFamiliesTemplate string
 
+//go:embed sessiontokenhandlers.tstmpl
+var sessionTokenHandlersTemplate string
+
 //go:embed rbacobject.gotmpl
 var rbacObjectTemplate string
 
@@ -55,6 +58,7 @@ func usage() {
 	_, _ = fmt.Println("Usage: typegen <type> [template]")
 	_, _ = fmt.Println("Types:")
 	_, _ = fmt.Println("  appfamilies            - Generate app family display names TypeScript")
+	_, _ = fmt.Println("  sessiontokenhandlers   - Generate session token handlers TypeScript")
 	_, _ = fmt.Println("  rbac <object|codersdk|typescript> - Generate RBAC related files")
 	_, _ = fmt.Println("  countries              - Generate countries TypeScript")
 	_, _ = fmt.Println("  dbenums                - Generate codersdk mirrors of database enums")
@@ -82,6 +86,8 @@ func main() {
 	switch strings.ToLower(flag.Args()[0]) {
 	case "appfamilies":
 		out, err = generateAppFamilies()
+	case "sessiontokenhandlers":
+		out, err = generateSessionTokenHandlers()
 	case "rbac":
 		if len(flag.Args()) < 2 {
 			usage()
@@ -140,6 +146,19 @@ func generateAppFamilies() ([]byte, error) {
 
 	var out bytes.Buffer
 	if err := tmpl.Execute(&out, codersdk.AppFamilyDisplayNames()); err != nil {
+		return nil, xerrors.Errorf("execute template: %w", err)
+	}
+	return out.Bytes(), nil
+}
+
+func generateSessionTokenHandlers() ([]byte, error) {
+	tmpl, err := template.New("sessiontokenhandlers.tstmpl").Parse(sessionTokenHandlersTemplate)
+	if err != nil {
+		return nil, xerrors.Errorf("parse template: %w", err)
+	}
+
+	var out bytes.Buffer
+	if err := tmpl.Execute(&out, codersdk.SessionTokenHandlers()); err != nil {
 		return nil, xerrors.Errorf("execute template: %w", err)
 	}
 	return out.Bytes(), nil

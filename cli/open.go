@@ -697,40 +697,7 @@ func buildAppLinkURL(baseURL *url.URL, workspace codersdk.Workspace, agent coder
 	return u.String()
 }
 
-type sessionTokenHandler struct {
-	// base is the scheme and authority, matched case-insensitively.
-	base string
-	// path runs through the first required param, matched exactly.
-	path string
-}
-
-// sessionTokenHandlers are the only deep-link handlers that may receive the
-// session token. Keep in sync with SESSION_TOKEN_HANDLERS in
-// site/src/modules/apps/apps.ts.
-var sessionTokenHandlers = func() []sessionTokenHandler {
-	var handlers []sessionTokenHandler
-	for _, scheme := range []string{
-		"vscode",
-		"vscode-insiders",
-		"windsurf",
-		"devin",
-		"cursor",
-		"kiro",
-		"positron",
-		"antigravity",
-		"antigravity-ide",
-	} {
-		for _, p := range []string{"/open?", "/openDevContainer?"} {
-			handlers = append(handlers, sessionTokenHandler{base: scheme + "://coder.coder-remote", path: p})
-		}
-	}
-	return append(handlers,
-		sessionTokenHandler{base: "jetbrains://gateway", path: "/coder?"},
-		sessionTokenHandler{base: "jetbrains://gateway", path: "/com.coder.toolbox?"},
-		// Gateway also handles non-Coder providers, such as `type=ssh`.
-		sessionTokenHandler{base: "jetbrains-gateway://connect", path: "#type=coder&"},
-	)
-}()
+var sessionTokenHandlers = codersdk.SessionTokenHandlers()
 
 // sessionTokenOrigins returns the origins that external app links may send
 // the session token to: the URL the CLI is logged in to and, when the server
@@ -762,16 +729,16 @@ func sessionTokenDestinationTrusted(appURL string, origins []string) bool {
 		strings.Count(appURL, externalSessionTokenPlaceholder) != 1 {
 		return false
 	}
-	handlerIdx := slices.IndexFunc(sessionTokenHandlers, func(h sessionTokenHandler) bool {
-		return len(appURL) >= len(h.base) &&
-			asciiLower(appURL[:len(h.base)]) == h.base &&
-			strings.HasPrefix(appURL[len(h.base):], h.path)
+	handlerIdx := slices.IndexFunc(sessionTokenHandlers, func(h codersdk.SessionTokenHandler) bool {
+		return len(appURL) >= len(h.Base) &&
+			asciiLower(appURL[:len(h.Base)]) == h.Base &&
+			strings.HasPrefix(appURL[len(h.Base):], h.Path)
 	})
 	if handlerIdx == -1 {
 		return false
 	}
 	handler := sessionTokenHandlers[handlerIdx]
-	params := appURL[len(handler.base)+strings.IndexAny(handler.path, "?#")+1:]
+	params := appURL[len(handler.Base)+strings.IndexAny(handler.Path, "?#")+1:]
 	// A later `#` would hide params from IDEs that read only the query.
 	if strings.Contains(params, "#") {
 		return false
