@@ -6587,7 +6587,8 @@ func (api *API) putChatDebugLogging(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get user chat debug logging setting
-// @Description Returns whether chat debug logging is on for you, whether you can change it, and whether the deployment forces it on.
+// @Description Returns your own chat debug logging setting, whether you can change it, and whether the deployment forces debug logging on.
+// @Description It doesn't report an administrator override for you or your chats.
 // @Description Use it to decide whether to show a debug logging toggle.
 // @ID get-user-chat-debug-logging-setting
 // @Security CoderSessionToken
@@ -6636,7 +6637,8 @@ func (api *API) getUserChatDebugLogging(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Update user chat debug logging setting
-// @Description Turns chat debug logging on or off for your own chats.
+// @Description Turns your own chat debug logging setting on or off.
+// @Description An administrator override for you or one of your chats still records full debug logs while your setting is off.
 // @Description It returns `403` unless an administrator allowed user opt-in with `PUT /api/v2/chats/config/debug-logging`, and `409` while the deployment forces debug logging on.
 // @ID update-user-chat-debug-logging-setting
 // @Security CoderSessionToken
@@ -6722,7 +6724,8 @@ func (api *API) getUserChatDebugLoggingOverride(rw http.ResponseWriter, r *http.
 }
 
 // @Summary Update user chat debug logging override
-// @Description Turns full chat debug logging on or off for all of the user's chats, regardless of the user's own setting and whether users may opt in.
+// @Description Turns an administrator override on or off for all of the user's chats. While the override is on, full chat debug logging runs for the user's chats regardless of the user's own setting and whether users may opt in.
+// @Description Turning the override off doesn't turn off debug logging that the user's own setting turns on.
 // @Description Requires permission to update deployment configuration. It returns `409` while `--chat-debug-logging-enabled` forces debug logging on.
 // @ID update-user-chat-debug-logging-override
 // @Security CoderSessionToken
@@ -6791,7 +6794,8 @@ func (api *API) getChatDebugLoggingOverride(rw http.ResponseWriter, r *http.Requ
 }
 
 // @Summary Update chat debug logging override
-// @Description Turns full debug logging on or off for one chat, regardless of the chat owner's setting and whether users may opt in.
+// @Description Turns an administrator override on or off for one chat. While the override is on, full debug logging runs for the chat regardless of the chat owner's setting and whether users may opt in.
+// @Description Turning the override off doesn't turn off debug logging that the owner's setting or a user override turns on.
 // @Description Requires permission to update deployment configuration. It returns `409` while `--chat-debug-logging-enabled` forces debug logging on.
 // @ID update-chat-debug-logging-override
 // @Security CoderSessionToken

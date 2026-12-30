@@ -23,9 +23,14 @@ Four layers control whether it runs for a given chat:
 1. **Administrator overrides.**
 
    Owners can turn debug logging on for every chat of one user, or for a single chat, regardless of the runtime admin gate and the user's own toggle.
-   Use `PUT /api/v2/users/{user}/chat-debug-logging` or `PUT /api/v2/chats/{chat}/debug-logging` with `{"enabled": true}`, and the same request with `false` to turn it off.
+   Use `PUT /api/v2/users/{user}/chat-debug-logging` or `PUT /api/v2/chats/{chat}/debug-logging` with `{"enabled": true}`.
+   Send the same request with `{"enabled": false}` to remove the override.
+   Removing an override doesn't turn off debug logging that another layer turns on, such as the user's own toggle.
    `{user}` accepts a username or user ID.
    Both endpoints return `409 Conflict` if the deployment override is active.
+   `GET` on the same paths returns `enabled` and `forced_by_deployment`.
+   A user override covers the user's subagent chats, but a chat override covers only that chat.
+   The user's own toggle doesn't show an override, and Coder doesn't record override changes in the audit log.
 
 > [!IMPORTANT]
 > Debug logs can contain sensitive content from prompts, responses, tool calls, and errors.
@@ -34,7 +39,7 @@ Four layers control whether it runs for a given chat:
 
 You can add a **Debug** tab to the right panel of any chat you can open.
 The tab starts hidden: open the **Add panel** menu (the arrow next to **+** at the end of the right panel's tabs) and select **Debug**.
-Coder records runs only for chats where one of the layers above turns debug logging on, so the tab can be empty.
+Coder records runs only for chats where the deployment override, the chat owner's own toggle, or an administrator override turns debug logging on, so the tab can be empty.
 The tab lists recent debug runs and lets you expand a run into its per-step request, response, token usage, retry attempts, errors, and policy metadata.
 
 ## Export debug logs
