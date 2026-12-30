@@ -142,7 +142,6 @@ func TestTemplatePush(t *testing.T) {
 		update := push(name, false, "--display-name", "Updated")
 		require.Equal(t, "Updated", update["display_name"])
 		require.NotContains(t, update, "agents_allowed")
-		require.Nil(t, push(name, false, "--activate=false", "--agents-allowed=true"))
 		push(name, true, "--agents-allowed=true")
 		push(name, false, "--agents-allowed=false")
 	})
@@ -593,6 +592,8 @@ display_name: [broken
 		})
 		inv, root := clitest.New(t, "templates", "push", template.Name,
 			"--activate=false",
+			"--agents-allowed=false",
+			"--display-name", "Inactive",
 			"--directory", source,
 			"--test.provisioner", string(database.ProvisionerTypeEcho),
 			"--name", "example",
@@ -617,8 +618,13 @@ display_name: [broken
 
 		w.RequireSuccess()
 
-		// Assert that the template version didn't change.
 		ctx = testutil.Context(t, testutil.WaitMedium)
+		updated, err := client.Template(ctx, template.ID)
+		require.NoError(t, err)
+		assert.False(t, updated.AgentsAllowed)
+		assert.Equal(t, template.ActiveVersionID, updated.ActiveVersionID)
+		assert.Equal(t, template.DisplayName, updated.DisplayName)
+
 		templateVersions, err := client.TemplateVersionsByTemplate(ctx, codersdk.TemplateVersionsByTemplateRequest{
 			TemplateID: template.ID,
 		})

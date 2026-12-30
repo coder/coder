@@ -213,9 +213,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				agentsAllowedOverride = &agentsAllowed
 			}
 
-			switch {
-			// Create the template now that an initial template version exists
-			case createTemplate:
+			if createTemplate {
 				_, err := client.CreateTemplate(inv.Context(), organization.ID, codersdk.CreateTemplateRequest{
 					Name:          name,
 					VersionID:     job.ID,
@@ -232,23 +230,21 @@ func (r *RootCmd) templatePush() *serpent.Command {
 					inv.Stdout, "\n"+cliui.Wrap(
 						"The "+cliui.Keyword(name)+" template has been created at "+cliui.Timestamp(time.Now())+"! "+
 							"Developers can provision a workspace with this template using:")+"\n")
-
-			// Set the new template version as the active version for an existing template
-			case activate:
+			} else {
 				meta := codersdk.UpdateTemplateMeta{AgentsAllowed: agentsAllowedOverride}
 				shouldUpdateMeta := agentsAllowedOverride != nil
 
-				if displayName != "" {
+				if activate && displayName != "" {
 					meta.DisplayName = &displayName
 					shouldUpdateMeta = true
 					cliui.Info(inv.Stderr, "updating the display name from README.md front matter")
 				}
-				if icon != "" {
+				if activate && icon != "" {
 					meta.Icon = &icon
 					shouldUpdateMeta = true
 					cliui.Info(inv.Stderr, "updating the icon from README.md front matter")
 				}
-				if description != "" {
+				if activate && description != "" {
 					meta.Description = &description
 					shouldUpdateMeta = true
 					cliui.Info(inv.Stderr, "updating the description from README.md front matter")
@@ -261,11 +257,13 @@ func (r *RootCmd) templatePush() *serpent.Command {
 					}
 				}
 
-				err := client.UpdateActiveTemplateVersion(inv.Context(), template.ID, codersdk.UpdateActiveTemplateVersion{
-					ID: job.ID,
-				})
-				if err != nil {
-					return err
+				if activate {
+					err := client.UpdateActiveTemplateVersion(inv.Context(), template.ID, codersdk.UpdateActiveTemplateVersion{
+						ID: job.ID,
+					})
+					if err != nil {
+						return err
+					}
 				}
 			}
 
@@ -329,7 +327,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 		},
 		{
 			Flag:        "agents-allowed",
-			Description: "Allow Coder Agents to create workspaces using this template. Has no effect on existing templates when --activate=false.",
+			Description: "Allow Coder Agents to create workspaces using this template. If you omit this flag, new templates allow agents and existing templates keep their current setting. An explicit value applies even with --activate=false.",
 			Value:       serpent.BoolOf(&agentsAllowed),
 		},
 		{
