@@ -13117,6 +13117,51 @@ func TestDeleteExpiredAPIKeys(t *testing.T) {
 	require.Len(t, remaining, len(unexpiredTimes))
 }
 
+func TestDeleteExpiredAPIKeysPreservesLiveRefreshTokens(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _ := dbtestutil.NewDB(t)
+	user := dbgen.User(t, db, database.User{})
+	app := dbgen.OAuth2ProviderApp(t, db, database.OAuth2ProviderApp{})
+	now := dbtime.Now()
+	grant := func(refreshExpiry time.Time) database.OAuth2ProviderAppToken {
+		t.Helper()
+		key, _ := dbgen.APIKey(t, db, database.APIKey{
+			UserID:    user.ID,
+			LoginType: database.LoginTypeOAuth2ProviderApp,
+			ExpiresAt: now.Add(-8 * 24 * time.Hour),
+		})
+		token, err := db.InsertOAuth2ProviderAppToken(ctx, database.InsertOAuth2ProviderAppTokenParams{
+			ID:          uuid.New(),
+			CreatedAt:   key.CreatedAt,
+			ExpiresAt:   refreshExpiry,
+			HashPrefix:  []byte(key.ID),
+			RefreshHash: []byte("hashed-secret"),
+			AppID:       app.ID,
+			APIKeyID:    key.ID,
+			UserID:      user.ID,
+			Scope:       string(database.ApiKeyScopeCoderAll),
+		})
+		require.NoError(t, err)
+		return token
+	}
+	live := grant(now.Add(time.Hour))
+	expired := grant(now.Add(-time.Hour))
+
+	_, err := db.DeleteExpiredAPIKeys(ctx, database.DeleteExpiredAPIKeysParams{
+		Before:     now.Add(-7 * 24 * time.Hour),
+		LimitCount: 100,
+	})
+	require.NoError(t, err)
+	_, err = db.GetOAuth2ProviderAppTokenByPrefix(ctx, live.HashPrefix)
+	require.NoError(t, err)
+	_, err = db.GetAPIKeyByID(ctx, expired.APIKeyID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	_, err = db.GetOAuth2ProviderAppTokenByPrefix(ctx, expired.HashPrefix)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+}
+
 func TestGetAuthenticatedWorkspaceAgentAndBuildByAuthToken_ShutdownScripts(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {

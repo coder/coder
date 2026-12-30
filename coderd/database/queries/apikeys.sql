@@ -123,8 +123,12 @@ WHERE
 WITH expired_keys AS (
 	SELECT id
 	FROM api_keys
-	-- expired keys only
 	WHERE expires_at < @before::timestamptz
+	-- Deleting the access key also deletes its refresh token by cascade.
+	AND NOT EXISTS (
+		SELECT 1 FROM oauth2_provider_app_tokens
+		WHERE api_key_id = api_keys.id AND expires_at >= now()
+	)
 	LIMIT @limit_count
 )
 DELETE FROM
