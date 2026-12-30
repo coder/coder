@@ -11,6 +11,7 @@ import {
 	MailOpenIcon,
 	PinIcon,
 	PinOffIcon,
+	Share2Icon,
 	SquarePenIcon,
 	Trash2Icon,
 } from "lucide-react";
@@ -169,12 +170,30 @@ type ChatActionsMenuProps = Omit<
 	| "onArchiveAndDeleteWorkspace"
 > & {
 	readonly children: React.ReactNode;
+	/** When omitted, the mobile share action is hidden. */
+	readonly onShareChat?: () => void;
 	readonly variant?: "dropdown" | "context";
 	readonly align?: "start" | "end";
 	readonly contentClassName?: string;
 	readonly disabled?: boolean;
 	readonly onArchived?: (chatId: string) => void;
 };
+
+type MobileShareItemProps = {
+	readonly Item: ItemComponent;
+	readonly onShareChat: (() => void) | undefined;
+};
+
+const MobileShareItem: React.FC<MobileShareItemProps> = ({
+	Item,
+	onShareChat,
+}) =>
+	onShareChat && (
+		<Item className="sm:hidden" onSelect={onShareChat}>
+			<Share2Icon className="size-3.5" />
+			Share chat
+		</Item>
+	);
 
 /** Owns chat menu actions and keeps confirmation alive after the menu closes. */
 export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
@@ -184,6 +203,7 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 	contentClassName,
 	disabled,
 	onArchived,
+	onShareChat,
 	...items
 }) => {
 	const { chat } = items;
@@ -259,23 +279,27 @@ export const ChatActionsMenu: React.FC<ChatActionsMenuProps> = ({
 		}
 	};
 
+	const Item = variant === "context" ? ContextMenuItem : DropdownMenuItem;
 	const menuItems = (
-		<ChatActionsMenuItems
-			{...items}
-			isArchiving={items.isArchiving || isArchiving}
-			onArchiveAndDeleteWorkspace={requestArchiveAndDelete}
-			Item={variant === "context" ? ContextMenuItem : DropdownMenuItem}
-			Separator={
-				variant === "context" ? ContextMenuSeparator : DropdownMenuSeparator
-			}
-			Sub={variant === "context" ? ContextMenuSub : DropdownMenuSub}
-			SubTrigger={
-				variant === "context" ? ContextMenuSubTrigger : DropdownMenuSubTrigger
-			}
-			SubContent={
-				variant === "context" ? ContextMenuSubContent : DropdownMenuSubContent
-			}
-		/>
+		<>
+			<MobileShareItem Item={Item} onShareChat={onShareChat} />
+			<ChatActionsMenuItems
+				{...items}
+				isArchiving={items.isArchiving || isArchiving}
+				onArchiveAndDeleteWorkspace={requestArchiveAndDelete}
+				Item={Item}
+				Separator={
+					variant === "context" ? ContextMenuSeparator : DropdownMenuSeparator
+				}
+				Sub={variant === "context" ? ContextMenuSub : DropdownMenuSub}
+				SubTrigger={
+					variant === "context" ? ContextMenuSubTrigger : DropdownMenuSubTrigger
+				}
+				SubContent={
+					variant === "context" ? ContextMenuSubContent : DropdownMenuSubContent
+				}
+			/>
+		</>
 	);
 
 	return (

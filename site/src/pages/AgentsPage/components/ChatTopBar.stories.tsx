@@ -1,6 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Outlet, useLocation } from "react-router";
-import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	fn,
+	screen,
+	spyOn,
+	userEvent,
+	waitFor,
+	within,
+} from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
@@ -722,6 +730,40 @@ export const ShareChatButton: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Share chat" }));
+	},
+};
+
+export const MobileShareChatInMenu: Story = {
+	...ShareChatButton,
+	parameters: {
+		...ShareChatButton.parameters,
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Open agent actions" }),
+		);
+	},
+};
+
+export const MobileShareChatFromMenu: Story = {
+	...MobileShareChatInMenu,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Open agent actions" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Share chat" }),
+		);
+	},
+};
+
+export const MobileShareChatButtonAtShortHeight: Story = {
+	...MobileShareChatFromMenu,
+	parameters: {
+		...MobileShareChatFromMenu.parameters,
+		viewport: { defaultViewport: "shortMobile256" },
 	},
 };
 

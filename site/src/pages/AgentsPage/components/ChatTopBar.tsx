@@ -9,7 +9,7 @@ import {
 	Share2Icon,
 	UsersIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
 	useIsMutating,
 	useMutation,
@@ -35,7 +35,11 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
-import { Popover, PopoverTrigger } from "#/components/Popover/Popover";
+import {
+	Popover,
+	PopoverAnchor,
+	PopoverTrigger,
+} from "#/components/Popover/Popover";
 import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
@@ -114,10 +118,7 @@ const ChatOverviewToggle: React.FC<ChatOverviewToggleProps> = ({
 	</Tooltip>
 );
 
-const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
-	chatId,
-	organizationId,
-}) => {
+const useChatSharingPopover = () => {
 	const [isChatSharingOpen, setIsChatSharingOpen] = useState(false);
 	const [contentGeneration, setContentGeneration] = useState(0);
 
@@ -129,10 +130,23 @@ const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
 		setIsChatSharingOpen(nextOpen);
 	};
 
+	return { isChatSharingOpen, contentGeneration, handleOpenChange };
+};
+
+const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
+	chatId,
+	organizationId,
+}) => {
+	const { isChatSharingOpen, contentGeneration, handleOpenChange } =
+		useChatSharingPopover();
+
 	return (
 		<Popover open={isChatSharingOpen} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild>
-				<TopBarActionButton aria-label="Share chat">
+				<TopBarActionButton
+					aria-label="Share chat"
+					className="hidden sm:inline-flex"
+				>
 					<Share2Icon />
 				</TopBarActionButton>
 			</PopoverTrigger>
@@ -143,6 +157,56 @@ const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
 				open={isChatSharingOpen}
 			/>
 		</Popover>
+	);
+};
+
+type ChatTopBarActionsMenuProps = Omit<
+	React.ComponentProps<typeof ChatActionsMenu>,
+	"children" | "align" | "contentClassName" | "onShareChat"
+> & {
+	readonly canShare: boolean;
+};
+
+/** Holds the share action on mobile, where the top bar hides its button. */
+const ChatTopBarActionsMenu: React.FC<ChatTopBarActionsMenuProps> = ({
+	canShare,
+	...menuProps
+}) => {
+	const { chat } = menuProps;
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const { isChatSharingOpen, contentGeneration, handleOpenChange } =
+		useChatSharingPopover();
+
+	return (
+		<>
+			<ChatActionsMenu
+				{...menuProps}
+				align="start"
+				contentClassName="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-[13px]"
+				onShareChat={canShare ? () => handleOpenChange(true) : undefined}
+			>
+				<Button
+					ref={triggerRef}
+					size="icon"
+					variant="subtle"
+					className="size-7 shrink-0 text-content-secondary hover:text-content-primary"
+					aria-label="Open agent actions"
+				>
+					<EllipsisVerticalIcon className="size-4" />
+				</Button>
+			</ChatActionsMenu>
+			{canShare && (
+				<Popover open={isChatSharingOpen} onOpenChange={handleOpenChange}>
+					<PopoverAnchor virtualRef={triggerRef} />
+					<ChatSharingPopoverContent
+						key={contentGeneration}
+						chatId={chat.id}
+						organizationId={chat.organization_id}
+						open={isChatSharingOpen}
+					/>
+				</Popover>
+			)}
+		</>
 	);
 };
 
@@ -177,8 +241,6 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 		...checkAuthorization({ checks: chatAuthorizationChecks }),
 		enabled: Object.keys(chatAuthorizationChecks).length > 0,
 	});
-	const canShareChat =
-		isRootChat && Boolean(chatAuthorizationQuery.data?.canShareChat);
 	const {
 		isSidebarCollapsed,
 		onToggleSidebarCollapsed,
@@ -236,6 +298,10 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 	const isArchived = chat?.archived ?? false;
 	const isSharedChat = chat?.shared;
 	const canManage = chat !== undefined && canManageChat(chat, currentUser.id);
+	const canShare =
+		isRootChat &&
+		canManage &&
+		Boolean(chatAuthorizationQuery.data?.canShareChat);
 	const hasWorkspace = Boolean(chat?.workspace_id);
 	const isArchivingThisChat = useIsMutating({ mutationKey }) > 0;
 	// The per-chat stream reports status before the chat record query refetches.
@@ -254,7 +320,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 	const hasMultiplePRs = prStatuses.length > 1;
 
 	return (
-		<div className="flex shrink-0 items-center gap-2 px-4 py-1">
+		<div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 py-0 sm:h-auto sm:border-b-0 sm:py-1">
 			{/* Mobile back button */}
 			{!isEmbedded && (
 				<Button
@@ -320,10 +386,9 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 				)}
 				{/* Actions menu sits inline with the title so it tracks the title's right edge. */}
 				{chat && showActionsMenu && (
-					<ChatActionsMenu
+					<ChatTopBarActionsMenu
 						key={chat.id}
-						align="start"
-						contentClassName="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-[13px]"
+						canShare={canShare}
 						onArchived={navigateAfterArchive}
 						chat={chat}
 						canManage={canManage}
@@ -349,16 +414,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 								? () => onOpenRenameDialog(chat)
 								: undefined
 						}
-					>
-						<Button
-							size="icon"
-							variant="subtle"
-							className="size-7 shrink-0 text-content-secondary hover:text-content-primary"
-							aria-label="Open agent actions"
-						>
-							<EllipsisVerticalIcon className="size-4" />
-						</Button>
-					</ChatActionsMenu>
+					/>
 				)}
 			</div>
 			{/* Hidden on desktop when the sidebar panel is open,
@@ -392,8 +448,8 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 				)
 			)}
 			{/* Actions area */}
-			<div className="flex items-center gap-2">
-				{!isEmbedded && canShareChat && canManage && chat && (
+			<div className="ml-auto flex items-center gap-1 sm:gap-2">
+				{!isEmbedded && canShare && chat && (
 					<ChatSharingTopBarButton
 						chatId={chat.id}
 						organizationId={chat.organization_id}
