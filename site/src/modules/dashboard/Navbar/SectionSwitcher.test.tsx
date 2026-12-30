@@ -15,6 +15,7 @@ import { SectionSwitcher } from "./SectionSwitcher";
 const renderSwitcher = (
 	route = "/workspaces",
 	agentsAutomationsEnabled = false,
+	agentsAutomationsSearch?: string,
 ) =>
 	render(
 		<MemoryRouter initialEntries={[route]}>
@@ -22,6 +23,7 @@ const renderSwitcher = (
 				adminPermissions={{}}
 				canCreateChat
 				agentsAutomationsEnabled={agentsAutomationsEnabled}
+				agentsAutomationsSearch={agentsAutomationsSearch}
 			/>
 			<CurrentRoute />
 		</MemoryRouter>,
@@ -100,8 +102,9 @@ describe("SectionSwitcher", () => {
 
 	it("navigates to Automations and preserves search", async () => {
 		const user = userEvent.setup();
-		const search = "?archived=archived";
-		renderSwitcher(`/agents${search}`, true);
+		const routeSearch = "?project_id=project-1";
+		const automationSearch = "?archived=archived";
+		renderSwitcher(`/agents${routeSearch}`, true, automationSearch);
 
 		await user.click(screen.getByRole("button", { name: "Agents" }));
 		await user.click(
@@ -113,7 +116,7 @@ describe("SectionSwitcher", () => {
 		).toHaveTextContent(/^\/agents\/automations$/);
 		expect(
 			screen.getByRole("status", { name: "Current search" }),
-		).toHaveTextContent(search);
+		).toHaveTextContent(automationSearch);
 	});
 
 	it.each([
