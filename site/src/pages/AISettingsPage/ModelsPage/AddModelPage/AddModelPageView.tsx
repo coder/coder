@@ -5,6 +5,8 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
+import { CreateModelForm } from "../components/CreateModelForm";
+import type { CreateModelFormAccess } from "../components/createModelFormLogic";
 import { ModelForm } from "../components/ModelForm";
 import { ModelFormBackLink } from "../components/ModelFormHeader";
 import {
@@ -24,12 +26,32 @@ type AddModelPageViewProps = {
 	isSaving: boolean;
 	onProviderChange: (providerKey: string) => void;
 	onCreateModel: (req: TypesGen.CreateChatModelRequest) => Promise<unknown>;
+	/**
+	 * When set, renders `CreateModelForm` instead of `ModelForm`, unless the
+	 * user duplicates a model and can create Coder Agents configurations.
+	 */
+	aiModelCreation?: {
+		chatModels: readonly TypesGen.ChatModel[];
+		access: CreateModelFormAccess;
+		onCreate: (req: TypesGen.CreateAIModelRequest) => Promise<void>;
+	};
 };
 
-const AddModelPageView: React.FC<AddModelPageViewProps> = ({
-	isLoading,
-	loadError,
-	refetchError,
+type AddModelFormProps = Pick<
+	AddModelPageViewProps,
+	| "providerStates"
+	| "duplicateSourceModel"
+	| "currentDefaultModel"
+	| "isSaving"
+	| "onProviderChange"
+	| "onCreateModel"
+	| "aiModelCreation"
+> & {
+	selectedProviderState: ProviderState;
+};
+
+/** Picks the AI Governance create form, or the Coder Agents form when duplicating or not permitted. */
+const AddModelForm: React.FC<AddModelFormProps> = ({
 	providerStates,
 	selectedProviderState,
 	duplicateSourceModel,
@@ -37,15 +59,59 @@ const AddModelPageView: React.FC<AddModelPageViewProps> = ({
 	isSaving,
 	onProviderChange,
 	onCreateModel,
+	aiModelCreation,
 }) => {
-	const { organization, accessibleOrganizations, permissionsByOrganization } =
-		useOrganizationModels();
+	if (
+		aiModelCreation &&
+		!(duplicateSourceModel && aiModelCreation.access.canAddConfigurations)
+	) {
+		return (
+			<CreateModelForm
+				providerStates={providerStates}
+				selectedProviderState={selectedProviderState}
+				onProviderChange={onProviderChange}
+				chatModels={aiModelCreation.chatModels}
+				access={aiModelCreation.access}
+				isSaving={isSaving}
+				onCreate={aiModelCreation.onCreate}
+			/>
+		);
+	}
+	return (
+		<ModelForm
+			duplicateSourceModel={duplicateSourceModel}
+			currentDefaultModel={currentDefaultModel}
+			providerStates={providerStates}
+			selectedProviderState={selectedProviderState}
+			onProviderChange={onProviderChange}
+			isSaving={isSaving}
+			isDeleting={false}
+			onCreateModel={onCreateModel}
+			onUpdateModel={async () => {}}
+		/>
+	);
+};
+
+const AddModelPageView: React.FC<AddModelPageViewProps> = ({
+	isLoading,
+	loadError,
+	refetchError,
+	selectedProviderState,
+	...formProps
+}) => {
+	const {
+		organization,
+		accessibleOrganizations,
+		permissionsByOrganization,
+		aiGovernanceEnabled,
+	} = useOrganizationModels();
 	const location = useLocation();
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
 	const creatableOrganizations = creatableModelOrganizations(
 		accessibleOrganizations,
 		permissionsByOrganization,
+		aiGovernanceEnabled,
 	);
 	const organizationPicker = creatableOrganizations.length > 1 && (
 		<OrganizationField
@@ -100,16 +166,9 @@ const AddModelPageView: React.FC<AddModelPageViewProps> = ({
 	return (
 		<div className="flex flex-col gap-4">
 			{Boolean(refetchError) && <ErrorAlert error={refetchError} />}
-			<ModelForm
-				duplicateSourceModel={duplicateSourceModel}
-				currentDefaultModel={currentDefaultModel}
-				providerStates={providerStates}
+			<AddModelForm
 				selectedProviderState={selectedProviderState}
-				onProviderChange={onProviderChange}
-				isSaving={isSaving}
-				isDeleting={false}
-				onCreateModel={onCreateModel}
-				onUpdateModel={async () => {}}
+				{...formProps}
 			/>
 		</div>
 	);

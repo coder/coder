@@ -24,6 +24,7 @@ export const catalogFor = (
 		overrides = organizations.map(() => ({
 			data: { overrides: [] },
 			error: null,
+			isPending: false,
 		})),
 	}: Partial<Omit<CatalogInput, "models">> = {},
 ) => getCompactionCatalog({ models, organizations, providers, overrides });

@@ -44,6 +44,8 @@ type OrganizationAutocompleteProps = Pick<
 	 * names the trigger "Label: value", or "Label" when nothing is selected.
 	 */
 	label?: string;
+	/** Replaces the default "Select an organization" prompt shown when nothing is selected. */
+	placeholder?: string;
 	required?: boolean;
 	disabled?: boolean;
 	/**
@@ -82,6 +84,7 @@ export const OrganizationAutocomplete: React.FC<
 	ariaLabel,
 	label,
 	required,
+	placeholder = `Select an organization${required ? "…" : " (optional)"}`,
 	disabled,
 	triggerClassName,
 	optionsTabbable = false,
@@ -137,7 +140,7 @@ export const OrganizationAutocomplete: React.FC<
 						</>
 					) : (
 						<span className="truncate text-content-secondary">
-							Select an organization{required ? "…" : " (optional)"}
+							{placeholder}
 						</span>
 					)}
 					<ChevronDownIcon className="ml-auto size-icon-sm! shrink-0 text-content-secondary" />

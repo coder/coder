@@ -575,6 +575,36 @@ func TestDeleteUser(t *testing.T) {
 		require.ErrorAs(t, err, &apiErr)
 		require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
 	})
+	t.Run("UserAdminCannotDeleteOwner", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, nil)
+		owner := coderdtest.CreateFirstUser(t, client)
+		admin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleUserAdmin())
+
+		err := admin.DeleteUser(t.Context(), owner.UserID)
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+		_, err = client.User(t.Context(), codersdk.Me)
+		require.NoError(t, err)
+	})
+	t.Run("OwnerCanDeleteAnotherOwner", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, nil)
+		owner := coderdtest.CreateFirstUser(t, client)
+		_, another := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleOwner())
+
+		require.NoError(t, client.DeleteUser(t.Context(), another.ID))
+	})
+	t.Run("UserAdminCanDeleteMember", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, nil)
+		owner := coderdtest.CreateFirstUser(t, client)
+		admin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleUserAdmin())
+		_, member := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+
+		require.NoError(t, admin.DeleteUser(t.Context(), member.ID))
+	})
 	t.Run("HasWorkspaces", func(t *testing.T) {
 		t.Parallel()
 		client, _ := coderdtest.NewWithProvisionerCloser(t, nil)
@@ -2752,36 +2782,6 @@ func TestUserThemeMode(t *testing.T) {
 			})
 		}
 	})
-}
-
-func TestUserCollapseAssistantSteps(t *testing.T) {
-	t.Parallel()
-
-	client := coderdtest.New(t, nil)
-	coderdtest.CreateFirstUser(t, client)
-	ctx := testutil.Context(t, testutil.WaitShort)
-
-	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
-	require.NoError(t, err)
-	require.False(t, settings.CollapseAssistantSteps)
-
-	for _, collapse := range []bool{true, false} {
-		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
-			CollapseAssistantSteps: &collapse,
-		})
-		require.NoError(t, err)
-		require.Equal(t, collapse, updated.CollapseAssistantSteps)
-
-		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
-		require.NoError(t, err)
-		require.Equal(t, collapse, settings.CollapseAssistantSteps)
-
-		updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
-			ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
-		})
-		require.NoError(t, err)
-		require.Equal(t, collapse, updated.CollapseAssistantSteps)
-	}
 }
 
 func TestUserAgentChatOverviewOpen(t *testing.T) {

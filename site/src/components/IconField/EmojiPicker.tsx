@@ -128,7 +128,7 @@ const SkinToneButton: React.FC = () => {
 			onClick={() => next && setSkinTone(next.skinTone)}
 		>
 			{current && (
-				<img alt="" src={emojiToValue(current.emoji)} className="size-4" />
+				<ExternalImage src={emojiToValue(current.emoji)} className="size-4" />
 			)}
 		</InputGroupButton>
 	);

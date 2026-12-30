@@ -132,6 +132,16 @@ The **Connect via SSH** button on the workspace page shows the exact command for
 `coder` is the default hostname suffix.
 Your administrator can change it with [`CODER_WORKSPACE_HOSTNAME_SUFFIX`](../../reference/cli/server/index.md#--workspace-hostname-suffix).
 
+`coder config-ssh` asks before it writes a non-default hostname prefix or suffix, or `ForwardAgent yes`, from your deployment for the first time.
+`--yes` doesn't answer these questions.
+If your scripts run `coder config-ssh --yes`, pass the settings you trust:
+
+- `--ssh-host-prefix <prefix>` or `--hostname-suffix <suffix>`: Without the flag, the command fails and leaves your SSH config unchanged.
+- `--ssh-option ForwardAgent=yes`: Without the option, the command skips agent forwarding and prints a warning.
+  Agent forwarding lets workspaces use your SSH keys while you're connected.
+
+If your scripts use `--use-previous-options`, saved options replace these flags, so set it to `false` when you accept new settings.
+
 > [!TIP]
 > If you use a third-party SSH client that discovers hosts by parsing `~/.ssh/config` (such as the VS Code Remote-SSH sidebar or scripts that enumerate known hosts), run `coder config-ssh --no-wildcard` instead.
 > This generates an individual `Host` entry for each workspace and its known agents rather than a single wildcard block, making your workspaces visible to those tools.

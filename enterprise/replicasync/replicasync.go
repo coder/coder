@@ -7,8 +7,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -426,8 +428,13 @@ func (m *Manager) FetchNATSPeers() []string {
 		if replica.ClusterHost == "" || replica.NATSPort == 0 {
 			continue
 		}
-		natsAddr := fmt.Sprintf("nats://%s:%d", replica.ClusterHost, replica.NATSPort)
-		addresses = append(addresses, natsAddr)
+		// JoinHostPort brackets IPv6 hosts. url.URL escapes the "%" in an IPv6
+		// zone, because one address that doesn't parse fails the whole peer list.
+		natsURL := url.URL{
+			Scheme: "nats",
+			Host:   net.JoinHostPort(replica.ClusterHost, strconv.Itoa(int(replica.NATSPort))),
+		}
+		addresses = append(addresses, natsURL.String())
 	}
 	return addresses
 }

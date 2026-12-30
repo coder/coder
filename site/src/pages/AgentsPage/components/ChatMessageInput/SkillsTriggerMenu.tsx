@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import {
 	Command,
 	CommandEmpty,
@@ -96,17 +96,24 @@ const SkillCommandItem = ({
 	skill,
 	value,
 	selected,
+	groupHeadingRef,
 	onSelect,
 	consumePointerHighlight,
 }: {
 	skill: SkillMenuItem;
 	value: string;
 	selected: boolean;
+	groupHeadingRef?: React.RefObject<HTMLElement | null>;
 	onSelect: (skill: SkillMenuItem) => void;
 	consumePointerHighlight: () => boolean;
 }) => {
 	const handleSelect = () => onSelect(skill);
 	const itemRef = useRef<HTMLDivElement>(null);
+
+	const scrollHeadingAndItemIntoView = useEffectEvent(() => {
+		groupHeadingRef?.current?.scrollIntoView({ block: "nearest" });
+		itemRef.current?.scrollIntoView({ block: "nearest" });
+	});
 
 	// cmdk only auto-scrolls for its own key handling; arrow keys here are
 	// consumed by the Lexical trigger plugin and arrive as a controlled value
@@ -116,20 +123,7 @@ const SkillCommandItem = ({
 		if (!selected || consumePointerHighlight()) {
 			return;
 		}
-		const item = itemRef.current;
-		if (!item) {
-			return;
-		}
-		if (item.parentElement?.firstElementChild === item) {
-			// First item in a group: reveal the group heading as well. cmdk
-			// renders headings internally without exposing a ref, so locate
-			// it through the DOM the same way cmdk does.
-			item
-				.closest("[cmdk-group]")
-				?.querySelector("[cmdk-group-heading]")
-				?.scrollIntoView({ block: "nearest" });
-		}
-		item.scrollIntoView({ block: "nearest" });
+		scrollHeadingAndItemIntoView();
 	}, [selected, consumePointerHighlight]);
 
 	return (
@@ -154,6 +148,50 @@ const SkillCommandItem = ({
 				)}
 			</div>
 		</CommandItem>
+	);
+};
+
+const SkillCommandGroup = ({
+	heading,
+	skills,
+	startIndex,
+	selectedIndex,
+	onSelect,
+	consumePointerHighlight,
+}: {
+	heading: string;
+	skills: readonly SkillMenuItem[];
+	startIndex: number;
+	selectedIndex: number;
+	onSelect: (skill: SkillMenuItem) => void;
+	consumePointerHighlight: () => boolean;
+}) => {
+	const headingRef = useRef<HTMLSpanElement>(null);
+
+	return (
+		<CommandGroup
+			heading={
+				// The scroll margin covers the padding on cmdk's heading wrapper.
+				<span ref={headingRef} className="block scroll-my-1.5">
+					{heading}
+				</span>
+			}
+		>
+			{skills.map((skill, position) => {
+				const index = startIndex + position;
+				return (
+					<SkillCommandItem
+						key={`${skill.source}:${skill.name}:${index}`}
+						skill={skill}
+						value={String(index)}
+						selected={index === selectedIndex}
+						groupHeadingRef={position === 0 ? headingRef : undefined}
+						onSelect={onSelect}
+						consumePointerHighlight={consumePointerHighlight}
+					/>
+				);
+			})}
+		</CommandGroup>
 	);
 };
 
@@ -185,19 +223,20 @@ export const SkillsTriggerMenu = ({
 	const pointerHighlightRef = useRef(false);
 
 	// Groups follow selection order, so each starts where the previous ends.
-	const skillGroups: {
+	const menuGroups: {
 		heading: string;
 		skills: readonly SkillMenuItem[];
 		startIndex: number;
 	}[] = [];
-	let nextStartIndex = commands.length;
+	let nextStartIndex = 0;
 	for (const [heading, skills] of [
+		["Commands", commands],
 		["Personal skills", personalSkills],
 		["Organization skills", organizationSkills],
 		["Project skills", projectSkills],
 		["Workspace skills", workspaceSkills],
 	] as const) {
-		skillGroups.push({ heading, skills, startIndex: nextStartIndex });
+		menuGroups.push({ heading, skills, startIndex: nextStartIndex });
 		nextStartIndex += skills.length;
 	}
 	const itemCount = nextStartIndex;
@@ -247,17 +286,6 @@ export const SkillsTriggerMenu = ({
 		}
 	};
 
-	const renderSkill = (skill: SkillMenuItem, index: number) => (
-		<SkillCommandItem
-			key={`${skill.source}:${skill.name}:${index}`}
-			skill={skill}
-			value={String(index)}
-			selected={index === selectedIndex}
-			onSelect={onSelect}
-			consumePointerHighlight={consumePointerHighlight}
-		/>
-	);
-
 	return (
 		<Popover
 			open={Boolean(shouldRender)}
@@ -285,18 +313,17 @@ export const SkillsTriggerMenu = ({
 					value={selectedValue}
 				>
 					<CommandList className="max-h-72 border-t-0 mobile-full-width-dropdown-scroll-area">
-						{commands.length > 0 && (
-							<CommandGroup heading="Commands">
-								{commands.map((skill, index) => renderSkill(skill, index))}
-							</CommandGroup>
-						)}
-						{skillGroups.map(({ heading, skills, startIndex }) =>
+						{menuGroups.map(({ heading, skills, startIndex }) =>
 							skills.length > 0 ? (
-								<CommandGroup key={heading} heading={heading}>
-									{skills.map((skill, index) =>
-										renderSkill(skill, startIndex + index),
-									)}
-								</CommandGroup>
+								<SkillCommandGroup
+									key={heading}
+									heading={heading}
+									skills={skills}
+									startIndex={startIndex}
+									selectedIndex={selectedIndex}
+									onSelect={onSelect}
+									consumePointerHighlight={consumePointerHighlight}
+								/>
 							) : null,
 						)}
 						{statusItems.map((message) => (

@@ -103,6 +103,31 @@ const (
 	AIModelEffectivePriceSourceNone AIModelEffectivePriceSource = "none"
 )
 
+// CreateAIModelRequest creates an AI Governance model, its organization price
+// and its Coder Agents configurations in one save. Nothing is saved if any
+// part fails.
+type CreateAIModelRequest struct {
+	ProviderID  uuid.UUID `json:"provider_id" format:"uuid"`
+	Model       string    `json:"model"`
+	DisplayName string    `json:"display_name,omitempty"`
+	// Price is optional. Omit it, or leave every price nil, to use the
+	// site-wide price.
+	Price                     *AIModelTokenPrices                     `json:"price,omitempty"`
+	CoderAgentsConfigurations []CreateAIModelCoderAgentsConfiguration `json:"coder_agents_configurations,omitempty"`
+}
+
+// CreateAIModelCoderAgentsConfiguration is one Coder Agents configuration to
+// create with an AI Governance model. It takes the provider and model from the
+// AI Governance model.
+type CreateAIModelCoderAgentsConfiguration struct {
+	// DisplayName falls back to the AI Governance model's display name.
+	DisplayName          string               `json:"display_name,omitempty"`
+	Enabled              *bool                `json:"enabled,omitempty"`
+	ContextLimit         *int64               `json:"context_limit,omitempty"`
+	CompressionThreshold *int32               `json:"compression_threshold,omitempty"`
+	ModelConfig          *ChatModelCallConfig `json:"model_config,omitempty"`
+}
+
 // AIModelsFilter narrows the active AI Governance models listed. ProviderID
 // and Model select one model and must be set together.
 //
@@ -123,6 +148,24 @@ func (f AIModelsFilter) asRequestOption() RequestOption {
 		}
 		r.URL.RawQuery = q.Encode()
 	}
+}
+
+// CreateAIModel creates an AI Governance model in the organization, with its
+// price and Coder Agents configurations.
+func (c *ExperimentalClient) CreateAIModel(ctx context.Context, organization uuid.UUID, req CreateAIModelRequest) (AIModel, error) {
+	res, err := c.Request(ctx, http.MethodPost,
+		fmt.Sprintf("/api/experimental/organizations/%s/ai/models", organization.String()),
+		req,
+	)
+	if err != nil {
+		return AIModel{}, xerrors.Errorf("make request: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusCreated {
+		return AIModel{}, ReadBodyAsError(res)
+	}
+	var model AIModel
+	return model, ReadBodyAsJSON(res, &model)
 }
 
 // AIModels returns the organization's active AI Governance models that match
@@ -151,6 +194,35 @@ func (c *ExperimentalClient) AIModel(ctx context.Context, organization, id uuid.
 	res, err := c.Request(ctx, http.MethodGet,
 		fmt.Sprintf("/api/experimental/organizations/%s/ai/models/%s", organization.String(), id.String()),
 		nil,
+	)
+	if err != nil {
+		return AIModel{}, xerrors.Errorf("make request: %w", err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return AIModel{}, ReadBodyAsError(res)
+	}
+	var model AIModel
+	return model, ReadBodyAsJSON(res, &model)
+}
+
+// SetAIModelOrgPrice sets the organization's price for one of its active AI
+// Governance models, and returns the model. At least one price must be set.
+func (c *ExperimentalClient) SetAIModelOrgPrice(ctx context.Context, organization, id uuid.UUID, prices AIModelTokenPrices) (AIModel, error) {
+	return c.changeAIModelOrgPrice(ctx, http.MethodPut, organization, id, prices)
+}
+
+// DeleteAIModelOrgPrice removes the organization's price for one of its
+// active AI Governance models, so the site-wide price applies, and returns
+// the model.
+func (c *ExperimentalClient) DeleteAIModelOrgPrice(ctx context.Context, organization, id uuid.UUID) (AIModel, error) {
+	return c.changeAIModelOrgPrice(ctx, http.MethodDelete, organization, id, nil)
+}
+
+func (c *ExperimentalClient) changeAIModelOrgPrice(ctx context.Context, method string, organization, id uuid.UUID, body any) (AIModel, error) {
+	res, err := c.Request(ctx, method,
+		fmt.Sprintf("/api/experimental/organizations/%s/ai/models/%s/price", organization.String(), id.String()),
+		body,
 	)
 	if err != nil {
 		return AIModel{}, xerrors.Errorf("make request: %w", err)

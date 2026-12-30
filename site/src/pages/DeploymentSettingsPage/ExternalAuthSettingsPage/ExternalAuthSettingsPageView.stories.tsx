@@ -6,6 +6,9 @@ import { ExternalAuthSettingsPageView } from "./ExternalAuthSettingsPageView";
 const meta: Meta<typeof ExternalAuthSettingsPageView> = {
 	title: "pages/DeploymentSettingsPage/ExternalAuthSettingsPageView",
 	component: ExternalAuthSettingsPageView,
+	parameters: {
+		pixel: { mask: ["video"] },
+	},
 	args: {
 		config: {
 			external_auth: [

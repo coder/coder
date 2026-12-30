@@ -45,8 +45,8 @@ jobs:
       # Only the main route grants OIDC permission for Pixel publication.
       storybook: >-
         ${{ (github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' ||
-            (github.event_name != 'pull_request' || steps.filter.outputs.site == 'true' || steps.filter.outputs.ci == 'true') && 'standard' ||
-            'skip' }}
+            (github.event_name == 'pull_request' && steps.filter.outputs.pixel-inputs == 'false') && 'skip' ||
+            'standard' }}
       k8s: ${{ steps.filter.outputs.k8s }}
       ci: ${{ steps.filter.outputs.ci }}
       db: ${{ steps.filter.outputs.db }}
@@ -130,10 +130,12 @@ jobs:
               - "go.sum"
             site:
               - "site/**"
-            # On main, paths-filter compares the entire push against event.before.
+            # Compare the full PR diff or, on main, the push since event.before.
+            # Only this workflow and its local Storybook action drive captures.
             pixel-inputs:
               - "site/**"
-              - ".github/**"
+              - ".github/workflows/ci.yaml"
+              - ".github/actions/storybook/**"
               - "package.json"
               - "pnpm-*"
               - ".npmrc"
@@ -1205,6 +1207,15 @@ jobs:
     timeout-minutes: 20
     name: ${{ matrix.variant.name }}
     steps:
+      # Fails open: if Wiz or its registry is down, the job runs unmonitored with a warning.
+      - name: Start Wiz sensor
+        uses: wiz-sec-public/wiz-sensor-github-action@2f72488477988739561233bbc10ceff0c53273fd # v0.9.6 + 2 commits
+        continue-on-error: true
+        with:
+          token: ${{ secrets.WIZ_SENSOR_TOKEN }}
+          # Depot runners report as self-hosted, but each job gets a fresh VM.
+          allow-self-hosted: true
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1330,6 +1341,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/storybook
+        env:
+          PIXEL_DISABLE_INHERITANCE: ${{ vars.PIXEL_DISABLE_INHERITANCE }}
         with:
           pixel-key: ${{ secrets.PIXEL_KEY }}
           cache-mode: reuse
@@ -1341,6 +1354,15 @@ jobs:
     if: needs.changes.outputs.storybook == 'standard'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
     steps:
+      # Fails open: if Wiz or its registry is down, the job runs unmonitored with a warning.
+      - name: Start Wiz sensor
+        uses: wiz-sec-public/wiz-sensor-github-action@2f72488477988739561233bbc10ceff0c53273fd # v0.9.6 + 2 commits
+        continue-on-error: true
+        with:
+          token: ${{ secrets.WIZ_SENSOR_TOKEN }}
+          # Depot runners report as self-hosted, but each job gets a fresh VM.
+          allow-self-hosted: true
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         name: Checkout
         with:
@@ -1360,6 +1382,15 @@ jobs:
     if: needs.changes.outputs.offlinedocs == 'true' || needs.changes.outputs.ci == 'true' || needs.changes.outputs.docs == 'true'
 
     steps:
+      # Fails open: if Wiz or its registry is down, the job runs unmonitored with a warning.
+      - name: Start Wiz sensor
+        uses: wiz-sec-public/wiz-sensor-github-action@2f72488477988739561233bbc10ceff0c53273fd # v0.9.6 + 2 commits
+        continue-on-error: true
+        with:
+          token: ${{ secrets.WIZ_SENSOR_TOKEN }}
+          # Depot runners report as self-hosted, but each job gets a fresh VM.
+          allow-self-hosted: true
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1460,6 +1491,15 @@ jobs:
     if: (needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true') && github.ref != 'refs/heads/main'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
     steps:
+      # Fails open: if Wiz or its registry is down, the job runs unmonitored with a warning.
+      - name: Start Wiz sensor
+        uses: wiz-sec-public/wiz-sensor-github-action@2f72488477988739561233bbc10ceff0c53273fd # v0.9.6 + 2 commits
+        continue-on-error: true
+        with:
+          token: ${{ secrets.WIZ_SENSOR_TOKEN }}
+          # Depot runners report as self-hosted, but each job gets a fresh VM.
+          allow-self-hosted: true
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

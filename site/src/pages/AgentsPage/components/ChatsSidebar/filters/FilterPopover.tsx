@@ -206,6 +206,7 @@ export const FilterPopover: React.FC<FilterPopoverProps> = ({
 					variant="subtle"
 					size="icon"
 					aria-label="Filter agents"
+					className="size-7"
 				>
 					<FilterIcon />
 				</Button>

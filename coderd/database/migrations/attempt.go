@@ -3,12 +3,10 @@ package migrations
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"time"
 
 	migratedb "github.com/golang-migrate/migrate/v4/database"
 	"github.com/google/uuid"
-	"github.com/lib/pq"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/buildinfo"
@@ -16,7 +14,7 @@ import (
 )
 
 type stepTime struct {
-	migrationRef
+	Migration
 	duration time.Duration
 }
 
@@ -50,8 +48,7 @@ func (r *reporter) recordAttemptEnd(res runResult) {
 	err := database.New(r.observerDB).UpsertDatabaseMigrationAttempt(ctx, r.attemptEnd(res))
 
 	// The tables are missing when the upgrade that adds them fails.
-	var pgErr *pq.Error
-	if err != nil && (!errors.As(err, &pgErr) || pgErr.Code.Name() != "undefined_table") {
+	if err != nil && !isUndefinedTable(err) {
 		r.logger.Warn(context.Background(), msgRecordFailed, slog.Error(err))
 	}
 }
@@ -93,13 +90,13 @@ func (r *reporter) attemptEnd(res runResult) database.UpsertDatabaseMigrationAtt
 	// Only the migrations of a committed attempt are saved.
 	if res.xactStatus == xactCommitted {
 		for _, s := range r.steps {
-			end.Versions = append(end.Versions, int64(s.version))
-			end.Names = append(end.Names, s.name)
+			end.Versions = append(end.Versions, int64(s.Version))
+			end.Names = append(end.Names, s.Name)
 			end.DurationsMs = append(end.DurationsMs, s.duration.Milliseconds())
 		}
 	}
 	if r.failed != nil {
-		end.FailedVersion = sql.NullInt64{Int64: int64(r.failed.version), Valid: true}
+		end.FailedVersion = sql.NullInt64{Int64: int64(r.failed.Version), Valid: true}
 		if pgErr := r.failed.pgError(); pgErr != nil {
 			end.FailedSqlstate = sql.NullString{String: string(pgErr.Code), Valid: true}
 		}

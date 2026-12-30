@@ -573,14 +573,14 @@ func TestAutomationEvents(t *testing.T) {
 		// next tick, and delete unsubscribes.
 		require.False(t, call(ctx, t, f, f.chat, fmt.Sprintf(`{"action":"disable","automation_id":%q}`, automation.ID)).IsError)
 		f.server.tickWebhookRenewals(ctx, time.Now().Add(2*time.Hour))
-		_, _, err = chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: true}, time.Now(), nil)
+		_, _, err = chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: new(true)}, time.Now(), nil)
 		require.NoError(t, err)
 		f.server.tickWebhookRenewals(ctx, time.Now().Add(time.Second))
 		// A re-enable that subscribes during the disable's unsubscribe, which
 		// ends that subscription, gets one more subscribe.
 		f.events.mu.Lock()
 		f.events.onRequest = func() {
-			_, _, _ = chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: true}, time.Now(), nil)
+			_, _, _ = chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: new(true)}, time.Now(), nil)
 			f.server.tickWebhookRenewals(ctx, time.Now().Add(time.Second))
 		}
 		f.events.mu.Unlock()
@@ -737,7 +737,7 @@ func TestAutomationEvents(t *testing.T) {
 		receive := f.events.receive
 		f.events.receive = func(callbackURL string, header http.Header, body []byte) (int, string) {
 			id, _ := uuid.Parse(path.Base(path.Dir(callbackURL)))
-			_, _, _ = chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, id, codersdk.UpdateChatAutomationRequest{Enabled: false}, time.Now(), nil)
+			_, _, _ = chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, id, codersdk.UpdateChatAutomationRequest{Enabled: new(false)}, time.Now(), nil)
 			return receive(callbackURL, header, body)
 		}
 		require.True(t, call(ctx, t, f, f.chat, subscribeInput).IsError)
@@ -753,7 +753,7 @@ func TestAutomationEvents(t *testing.T) {
 		f := setup(t)
 		automation := subscribe(ctx, t, f)
 		setEnabled := func(enabled bool) error {
-			_, _, err := chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: enabled}, time.Now(), nil)
+			_, _, err := chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: new(enabled)}, time.Now(), nil)
 			return err
 		}
 		// Turning on an automation that is on keeps its place.
@@ -844,7 +844,7 @@ func TestAutomationEvents(t *testing.T) {
 		f.events.emit("evt_1")
 		f.server.tickEventPolls(ctx, now.Add(time.Minute))
 		// A disabled automation gets no gap row: a re-enable resumes from now.
-		_, _, err := chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: false}, time.Now(), nil)
+		_, _, err := chatautomation.Update(ctx, f.worker.db, f.worker.org.ID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: new(false)}, time.Now(), nil)
 		require.NoError(t, err)
 		require.NoError(t, f.worker.db.ResetChatAutomationMCPSubscriptions(ctx, f.config.ID))
 		rows, err := f.worker.db.GetPendingChatAutomationInboxRows(ctx, database.GetPendingChatAutomationInboxRowsParams{AutomationID: automation.ID, LimitCount: 10})

@@ -1,19 +1,14 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import * as apiModule from "#/api/api";
+import { assert } from "vitest";
 import { API } from "#/api/api";
 import {
 	MockWorkspace,
 	MockWorkspaceAgent,
-	MockWorkspaceAgentLogs,
 	MockWorkspaceBuild,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
-import {
-	createMockWebSocket,
-	type MockWebSocketServer,
-} from "#/testHelpers/websockets";
-import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import { mockBrowserStreams } from "#/testHelpers/websockets";
 import WorkspaceBuildPage from "./WorkspaceBuildPage";
 import { LOGS_TAB_KEY } from "./WorkspaceBuildPageView";
 
@@ -35,25 +30,8 @@ describe("WorkspaceBuildPage", () => {
 		);
 	});
 
-	test("shows selected agent logs", async () => {
-		let mockServer: MockWebSocketServer | undefined;
-
-		vi.spyOn(apiModule, "watchWorkspaceAgentLogs").mockImplementation(
-			(agentId, params) => {
-				return new OneWayWebSocket({
-					apiRoute: `/api/v2/workspaceagents/${agentId}/logs`,
-					searchParams: new URLSearchParams({
-						follow: "true",
-						after: params?.after?.toString() || "0",
-					}),
-					websocketInit: (url, protocol) => {
-						const [socket, server] = createMockWebSocket(url, protocol);
-						mockServer = server;
-						return socket;
-					},
-				});
-			},
-		);
+	test("follows the selected agent only while its log tab is active", async () => {
+		const servers = mockBrowserStreams();
 		const user = userEvent.setup();
 
 		renderWithAuth(<WorkspaceBuildPage />, {
@@ -63,19 +41,14 @@ describe("WorkspaceBuildPage", () => {
 
 		await screen.findByText(`Build #${MockWorkspaceBuild.build_number}`);
 
-		await user.click(
-			screen.getByRole("tab", {
-				name: `coder_agent.${MockWorkspaceAgent.name}`,
-			}),
+		const server = servers.find(
+			({ url }) =>
+				url.pathname ===
+				`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/logs`,
 		);
-
-		expect(mockServer).toBeDefined();
-		mockServer?.publishMessage(
-			new MessageEvent("message", {
-				data: JSON.stringify(MockWorkspaceAgentLogs),
-			}),
-		);
-
-		await screen.findByText(MockWorkspaceAgentLogs[0].output);
+		assert.isDefined(server);
+		expect(server.isConnectionOpen).toBe(true);
+		await user.click(screen.getByRole("tab", { name: "Build" }));
+		await waitFor(() => expect(server.isConnectionOpen).toBe(false));
 	});
 });

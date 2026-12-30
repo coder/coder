@@ -90,17 +90,25 @@ export const useWorkspaceUpdate = ({
 type WorkspaceUpdateDialogsProps = {
 	confirmUpdateDialogProps: ConfirmUpdateDialogProps;
 	updateBuildParametersDialogProps?: UpdateBuildParametersDialogProps;
+	onCloseAutoFocus?: (event: Event) => void;
 };
 
 export const WorkspaceUpdateDialogs: React.FC<WorkspaceUpdateDialogsProps> = ({
 	confirmUpdateDialogProps,
 	updateBuildParametersDialogProps,
+	onCloseAutoFocus,
 }) => {
 	return (
 		<>
-			<ConfirmUpdateDialog {...confirmUpdateDialogProps} />
+			<ConfirmUpdateDialog
+				{...confirmUpdateDialogProps}
+				onCloseAutoFocus={onCloseAutoFocus}
+			/>
 			{updateBuildParametersDialogProps && (
-				<UpdateBuildParametersDialog {...updateBuildParametersDialogProps} />
+				<UpdateBuildParametersDialog
+					{...updateBuildParametersDialogProps}
+					onCloseAutoFocus={onCloseAutoFocus}
+				/>
 			)}
 		</>
 	);
@@ -113,10 +121,9 @@ type ConfirmUpdateDialogProps = {
 	latestVersion?: TemplateVersion;
 };
 
-const ConfirmUpdateDialog: React.FC<ConfirmUpdateDialogProps> = ({
-	latestVersion,
-	...dialogProps
-}) => {
+const ConfirmUpdateDialog: React.FC<
+	ConfirmUpdateDialogProps & { onCloseAutoFocus?: (event: Event) => void }
+> = ({ latestVersion, ...dialogProps }) => {
 	return (
 		<ConfirmDialog
 			{...dialogProps}

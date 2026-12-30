@@ -8,7 +8,7 @@ import {
 	SquareIcon,
 	TrashIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { Link as RouterLink } from "react-router";
 import { ParameterValidationError } from "#/api/api";
@@ -42,7 +42,9 @@ import { WorkspaceDeleteDialog } from "./WorkspaceDeleteDialog";
 
 type WorkspaceMoreActionsProps = {
 	workspace: Workspace;
-	disabled: boolean;
+	/** When false, disables job-starting items. The trigger stays enabled so
+	 * focus can land on it after the button that opened a dialog unmounts. */
+	canAcceptJobs: boolean;
 	onStop?: (returnFocusElement: HTMLElement | null) => void;
 	isStopping?: boolean;
 	onRestart?: (returnFocusElement: HTMLElement | null) => void;
@@ -52,7 +54,7 @@ type WorkspaceMoreActionsProps = {
 
 export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 	workspace,
-	disabled,
+	canAcceptJobs,
 	onStop,
 	isStopping,
 	onRestart,
@@ -123,19 +125,9 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 	const { duplicateWorkspace, isDuplicationReady } =
 		useWorkspaceDuplication(workspace);
 
-	// Since the workspace state is not updated immediately after the mutation, we
-	// need to be sure the menu is closed when the action gets disabled.
-	// Reference: https://github.com/coder/coder/pull/17775#discussion_r2087273706
-	const [open, setOpen] = useState(false);
-	useEffect(() => {
-		if (disabled) {
-			setOpen(false);
-		}
-	}, [disabled]);
-
 	return (
 		<>
-			<DropdownMenu open={open} onOpenChange={setOpen}>
+			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button
 						ref={triggerRef}
@@ -143,7 +135,6 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 						variant="subtle"
 						data-testid="workspace-options-button"
 						aria-controls="workspace-options"
-						disabled={disabled}
 					>
 						<EllipsisVerticalIcon aria-hidden="true" />
 						<span className="sr-only">Workspace actions</span>
@@ -185,6 +176,7 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 							onClick={() => {
 								setChangeVersionDialogOpen(true);
 							}}
+							disabled={!canAcceptJobs}
 						>
 							<HistoryIcon />
 							Change version&hellip;
@@ -212,6 +204,7 @@ export const WorkspaceMoreActions: React.FC<WorkspaceMoreActionsProps> = ({
 							setIsConfirmingDelete(true);
 						}}
 						data-testid="delete-button"
+						disabled={!canAcceptJobs}
 					>
 						<TrashIcon />
 						Delete&hellip;

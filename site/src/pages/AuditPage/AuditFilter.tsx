@@ -79,6 +79,7 @@ const resourceTypeLabels: Partial<Record<ResourceType, string>> = {
 	git_ssh_key: "Git SSH key",
 	template_version: "Template version",
 	workspace_build: "Workspace build",
+	workspace_agent_port_share: "Workspace port share",
 	chat_instruction_settings: "Chat instruction settings",
 	chat_organization_model_override: "Chat organization model override",
 	chat_organization_system_prompt: "Chat organization system prompt",

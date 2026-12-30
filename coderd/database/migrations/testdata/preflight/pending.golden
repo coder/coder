@@ -1,0 +1,17 @@
+Schema: 370 -> 371
+Pending migrations: 1
+
+VERSION  MIGRATION                        TABLE     COLUMN  CHANGE       TABLE SIZE  TABLE ROWS
+371      api_key_scopes_array_allow_list  api_keys  -       ALTER TABLE  101 MiB     ~500000
+371      api_key_scopes_array_allow_list  api_keys  -       ALTER TABLE  101 MiB     ~500000
+371      api_key_scopes_array_allow_list  api_keys  -       UPDATE       101 MiB     ~500000
+371      api_key_scopes_array_allow_list  api_keys  -       UPDATE       101 MiB     ~500000
+371      api_key_scopes_array_allow_list  api_keys  -       ALTER TABLE  101 MiB     ~500000
+371      api_key_scopes_array_allow_list  api_keys  -       SCAN         101 MiB     ~500000
+371      api_key_scopes_array_allow_list  api_keys  -       ALTER TABLE  101 MiB     ~500000
+371      api_key_scopes_array_allow_list  api_keys  -       SCAN         101 MiB     ~500000
+371      api_key_scopes_array_allow_list  api_keys  scope   DROP COLUMN  101 MiB     ~500000
+371      api_key_scopes_array_allow_list  api_keys  -       ALTER TABLE  101 MiB     ~500000
+
+Migration lock: not held
+Connected versions: no mismatch

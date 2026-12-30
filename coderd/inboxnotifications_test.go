@@ -396,6 +396,34 @@ func TestInboxNotification_Watch(t *testing.T) {
 		require.Equal(t, memberClient.ID, notif.Notification.UserID)
 		require.Equal(t, "another memory related title", notif.Notification.Title)
 	})
+
+	t.Run("OK - query session token", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client := coderdtest.New(t, nil)
+		firstUser := coderdtest.CreateFirstUser(t, client)
+		member, _ := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+
+		u, err := member.URL.Parse("/api/v2/notifications/inbox/watch")
+		require.NoError(t, err)
+		q := u.Query()
+		q.Set("read_status", "unread")
+		q.Set(codersdk.SessionTokenCookie, member.SessionToken())
+		u.RawQuery = q.Encode()
+
+		wsConn, resp, err := websocket.Dial(ctx, u.String(), nil)
+		if resp != nil && resp.Body != nil {
+			defer resp.Body.Close()
+		}
+		if err != nil {
+			if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
+				err = codersdk.ReadBodyAsError(resp)
+			}
+			require.NoError(t, err)
+		}
+		_ = wsConn.Close(websocket.StatusNormalClosure, "done")
+	})
 }
 
 func TestInboxNotifications_List(t *testing.T) {

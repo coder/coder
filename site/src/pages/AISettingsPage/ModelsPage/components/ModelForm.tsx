@@ -1,14 +1,13 @@
 import { useFormik } from "formik";
 import { useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
 import * as Yup from "yup";
 import type * as TypesGen from "#/api/typesGenerated";
-import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
 import { SettingsHeaderTitle } from "#/components/SettingsHeader/SettingsHeader";
-import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import {
 	buildInitialModelFormValues,
 	buildModelConfigFromForm,
+	compressionThresholdSchema,
+	contextLimitSchema,
 	type ModelFormValues,
 	parsePositiveInteger,
 	parseThresholdInteger,
@@ -19,35 +18,25 @@ import {
 } from "#/modules/aiModels/providerStates";
 import { getFormHelpers } from "#/utils/formUtils";
 import {
-	creatableModelOrganizations,
-	selectModelOrganizationPath,
+	useAddModelFormPrompt,
 	useOrganizationModels,
 } from "../organizationModels";
 import { ChatModelSharingDialog } from "./ChatModelSharingDialog";
 import { ModelFormDialogs } from "./ModelFormDialogs";
-import { ModelFormFields } from "./ModelFormFields";
+import { ModelFormFields, ModelFormOrganizationField } from "./ModelFormFields";
 import { ModelFormBackLink, ModelFormHeader } from "./ModelFormHeader";
 import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 
-const indefiniteArticle = (word: string): string =>
-	/^[aeiou]/i.test(word) ? "an" : "a";
+/** The add page title for a provider, such as "Add an OpenAI model". */
+export const addModelTitle = (providerLabel: string): string =>
+	`Add ${/^[aeiou]/i.test(providerLabel) ? "an" : "a"} ${providerLabel} model`;
 
 const validationSchema = Yup.object({
 	model: Yup.string().trim().required("Model ID is required."),
 	displayName: Yup.string(),
 	enabled: Yup.boolean(),
-	contextLimit: Yup.string()
-		.required("Context limit is required.")
-		.test(
-			"positive-integer",
-			"Context limit must be a positive integer.",
-			(value) => !value?.trim() || parsePositiveInteger(value) !== null,
-		),
-	compressionThreshold: Yup.string().test(
-		"threshold-range",
-		"Compression threshold must be a number between 0 and 100.",
-		(value) => !value?.trim() || parseThresholdInteger(value) !== null,
-	),
+	contextLimit: contextLimitSchema,
+	compressionThreshold: compressionThresholdSchema,
 	isDefault: Yup.boolean(),
 });
 
@@ -90,11 +79,7 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 	currentDefaultModel,
 	onToggleEnabled,
 }) => {
-	const { organization, accessibleOrganizations, permissionsByOrganization } =
-		useOrganizationModels();
-	const location = useLocation();
-	const navigate = useNavigate();
-	const [searchParams] = useSearchParams();
+	const { organization } = useOrganizationModels();
 	const initialModel = editingModel ?? duplicateSourceModel;
 	const isEditing = Boolean(editingModel);
 	const isDuplicating = Boolean(duplicateSourceModel) && !isEditing;
@@ -113,27 +98,6 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 
 	const canAddModelForSelectedProvider = canManageProviderModels(
 		selectedProviderState ?? undefined,
-	);
-	const creatableOrganizations = creatableModelOrganizations(
-		accessibleOrganizations,
-		permissionsByOrganization,
-	);
-	const addOrganizationField = creatableOrganizations.length > 1 && (
-		<OrganizationField
-			id="model-form-organization"
-			organization={organization}
-			organizations={creatableOrganizations}
-			optionsTabbable
-			onChange={(nextOrganization) => {
-				void navigate(
-					selectModelOrganizationPath(
-						location.pathname,
-						nextOrganization,
-						searchParams,
-					),
-				);
-			}}
-		/>
 	);
 	const mode: "add" | "edit" | "duplicate" = isEditing
 		? "edit"
@@ -244,8 +208,10 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 
 	const getFieldHelpers = getFormHelpers(form);
 
-	const unsavedChanges = useUnsavedChangesPrompt(
+	const unsavedChanges = useAddModelFormPrompt(
 		form.dirty && !form.isSubmitting,
+		"coder-agents",
+		isEditing,
 	);
 
 	const modelConfigFormBuildResult = buildModelConfigFromForm(
@@ -314,7 +280,7 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 										: "Set an API key for this provider before adding models."}
 								</p>
 							)}
-							{addOrganizationField}
+							<ModelFormOrganizationField isEditing={false} />
 						</div>
 					</div>
 				</div>
@@ -334,7 +300,7 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 			: "Edit model"
 		: isDuplicating
 			? `Duplicate ${providerLabel} model`
-			: `Add ${indefiniteArticle(providerLabel)} ${providerLabel} model`;
+			: addModelTitle(providerLabel);
 
 	return (
 		<>

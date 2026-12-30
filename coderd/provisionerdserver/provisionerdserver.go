@@ -37,6 +37,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/prebuilds"
 	"github.com/coder/coder/v2/coderd/promoauth"
@@ -550,7 +552,7 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 		logger.Error(streamCtx, "recv error and failed to cancel acquire job", slog.Error(recvErr))
 		// Well, this is awkward.  We hit an error receiving from the stream, but didn't cancel before we locked a job
 		// in the database.  We need to mark this job as failed so the end user can retry if they want to.
-		s.failAcquiredJob(logger, je.job.ID, "connection to provisioner daemon broken")
+		s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken")
 		s.jobFinished(je.job.ID)
 		return recvErr
 	}
@@ -566,7 +568,7 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 		s.Logger.Error(streamCtx, "failed to send job", slog.Error(err))
 		// The job was locked but never delivered, so mark it failed instead of
 		// leaving it assigned to a worker that does not have it.
-		s.failAcquiredJob(logger, je.job.ID, "connection to provisioner daemon broken")
+		s.failAcquiredJob(logger, je.job, "connection to provisioner daemon broken")
 		s.jobFinished(je.job.ID)
 		return err
 	}
@@ -576,13 +578,14 @@ func (s *server) AcquireJobWithCancel(stream proto.DRPCProvisionerDaemon_Acquire
 // failAcquiredJob marks a job that was claimed but never delivered to the
 // daemon as failed. It uses a fresh context so the update succeeds even when
 // the session context is canceled.
-func (s *server) failAcquiredJob(logger slog.Logger, jobID uuid.UUID, message string) {
+func (s *server) failAcquiredJob(logger slog.Logger, job database.ProvisionerJob, message string) {
 	now := s.timeNow()
-	err := s.Database.UpdateProvisionerJobWithCompleteByID(
+	err := s.completeFailedJob(
 		//nolint:gocritic // Provisionerd has specific authz rules.
 		dbauthz.AsProvisionerd(context.Background()),
+		job,
 		database.UpdateProvisionerJobWithCompleteByIDParams{
-			ID: jobID,
+			ID: job.ID,
 			CompletedAt: sql.NullTime{
 				Time:  now,
 				Valid: true,
@@ -599,15 +602,83 @@ func (s *server) failAcquiredJob(logger slog.Logger, jobID uuid.UUID, message st
 	}
 }
 
+// errJobAlreadyCompleted is returned when another writer, such as a retried
+// request or the job reaper, completed the job first.
+var errJobAlreadyCompleted = xerrors.New("job already completed")
+
+// lockIncompleteJob locks the job row until the transaction ends and returns
+// it, or errJobAlreadyCompleted when the job is already complete. Completions
+// that record an MCP producer event take this lock, so a job records its
+// workspace.build.completed event once.
+func lockIncompleteJob(ctx context.Context, db database.Store, jobID uuid.UUID) (database.ProvisionerJob, error) {
+	job, err := db.GetProvisionerJobByIDWithLock(ctx, jobID)
+	if err != nil {
+		return database.ProvisionerJob{}, xerrors.Errorf("lock provisioner job: %w", err)
+	}
+	if job.CompletedAt.Valid {
+		return database.ProvisionerJob{}, errJobAlreadyCompleted
+	}
+	return job, nil
+}
+
+// completeFailedJob marks a job failed. With the MCP producer events
+// experiment on, a workspace build job also records its
+// workspace.build.completed event in the same transaction. This covers the
+// failures that carry no build payload: provisionerd's internal errors and
+// jobs that fail before the daemon receives them.
+func (s *server) completeFailedJob(ctx context.Context, job database.ProvisionerJob, params database.UpdateProvisionerJobWithCompleteByIDParams) error {
+	if job.Type != database.ProvisionerJobTypeWorkspaceBuild ||
+		!s.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+		return s.Database.UpdateProvisionerJobWithCompleteByID(ctx, params)
+	}
+	return s.Database.InTx(func(db database.Store) error {
+		job, err := lockIncompleteJob(ctx, db, job.ID)
+		if err != nil {
+			return err
+		}
+		if err := db.UpdateProvisionerJobWithCompleteByID(ctx, params); err != nil {
+			return xerrors.Errorf("update provisioner job: %w", err)
+		}
+		var input WorkspaceProvisionJob
+		if err := json.Unmarshal(job.Input, &input); err != nil {
+			// No build to record, but the job must still fail.
+			s.Logger.Warn(ctx, "unmarshal workspace provision input for MCP producer event", slog.F("job_id", job.ID), slog.Error(err))
+			return nil
+		}
+		// The build or workspace read can fail for the reason the job is
+		// being failed, so a failed read still commits the failure, without
+		// an event.
+		build, err := db.GetWorkspaceBuildByID(ctx, input.WorkspaceBuildID)
+		if err != nil {
+			s.Logger.Warn(ctx, "get workspace build for MCP producer event", slog.F("job_id", job.ID), slog.Error(err))
+			return nil
+		}
+		workspace, err := db.GetWorkspaceByID(ctx, build.WorkspaceID)
+		if err != nil {
+			s.Logger.Warn(ctx, "get workspace for MCP producer event", slog.F("job_id", job.ID), slog.Error(err))
+			return nil
+		}
+		status := mcp.WorkspaceBuildStatusFailed
+		if job.CanceledAt.Valid {
+			status = mcp.WorkspaceBuildStatusCanceled
+		}
+		if err := producerevents.RecordWorkspaceBuildCompleted(ctx, db, workspace, build, status, params.ErrorCode.String); err != nil {
+			return xerrors.Errorf("record workspace build completed event: %w", err)
+		}
+		return nil
+	}, nil)
+}
+
 func (s *server) acquireProtoJob(ctx context.Context, job database.ProvisionerJob) (*proto.AcquiredJob, error) {
 	// Marks the acquired job as failed with the error message provided. The
 	// update runs on a fresh context so it succeeds even when the session
 	// context is canceled; otherwise the claimed job would stay assigned to
 	// this worker until the job reaper.
 	failJob := func(errorMessage string) error {
-		err := s.Database.UpdateProvisionerJobWithCompleteByID(
+		err := s.completeFailedJob(
 			//nolint:gocritic // Provisionerd has specific authz rules.
 			dbauthz.AsProvisionerd(context.Background()),
+			job,
 			database.UpdateProvisionerJobWithCompleteByIDParams{
 				ID: job.ID,
 				CompletedAt: sql.NullTime{
@@ -1373,15 +1444,38 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 		Valid:  failJob.ErrorCode != "",
 	}
 
-	err = s.Database.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
+	completeParams := database.UpdateProvisionerJobWithCompleteByIDParams{
 		ID:          jobID,
 		CompletedAt: job.CompletedAt,
 		UpdatedAt:   s.timeNow(),
 		Error:       job.Error,
 		ErrorCode:   job.ErrorCode,
-	})
-	if err != nil {
-		return nil, xerrors.Errorf("update provisioner job: %w", err)
+	}
+	completeJob := func(db database.Store) error {
+		if err := db.UpdateProvisionerJobWithCompleteByID(ctx, completeParams); err != nil {
+			return xerrors.Errorf("update provisioner job: %w", err)
+		}
+		return nil
+	}
+	// The MCP producer event of a failed build must commit with the job
+	// completion, so that a retry of FailJob cannot find the job
+	// completed and the event missing. The job type decides, not the
+	// payload: provisionerd fails a build without a payload on its
+	// internal errors. The cost: an error in the event write also rolls
+	// back the completion, and the job reaper then fails the job later,
+	// with its own event.
+	recordProducerEvent := job.Type == database.ProvisionerJobTypeWorkspaceBuild &&
+		s.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents)
+	_, hasBuildPayload := failJob.Type.(*proto.FailedJob_WorkspaceBuild_)
+	switch {
+	case !recordProducerEvent:
+		if err := completeJob(s.Database); err != nil {
+			return nil, err
+		}
+	case !hasBuildPayload:
+		if err := s.completeFailedJob(ctx, job, completeParams); err != nil {
+			return nil, err
+		}
 	}
 	s.Telemetry.Report(&telemetry.Snapshot{
 		ProvisionerJobs: []telemetry.ProvisionerJob{telemetry.ConvertProvisionerJob(job)},
@@ -1392,12 +1486,27 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 		var input WorkspaceProvisionJob
 		err = json.Unmarshal(job.Input, &input)
 		if err != nil {
+			if recordProducerEvent {
+				// No build to record, but the job must still fail.
+				if cerr := completeJob(s.Database); cerr != nil {
+					return nil, cerr
+				}
+			}
 			return nil, xerrors.Errorf("unmarshal workspace provision input: %w", err)
 		}
 
 		var build database.WorkspaceBuild
 		var workspace database.Workspace
 		err = s.Database.InTx(func(db database.Store) error {
+			if recordProducerEvent {
+				if _, err := lockIncompleteJob(ctx, db, jobID); err != nil {
+					return err
+				}
+				if err := completeJob(db); err != nil {
+					return err
+				}
+			}
+
 			build, err = db.GetWorkspaceBuildByID(ctx, input.WorkspaceBuildID)
 			if err != nil {
 				return xerrors.Errorf("get workspace build: %w", err)
@@ -1435,6 +1544,16 @@ func (s *server) FailJob(ctx context.Context, failJob *proto.FailedJob) (*proto.
 				})
 				if err != nil {
 					return xerrors.Errorf("update workspace build deadline: %w", err)
+				}
+			}
+
+			if recordProducerEvent {
+				status := mcp.WorkspaceBuildStatusFailed
+				if job.CanceledAt.Valid {
+					status = mcp.WorkspaceBuildStatusCanceled
+				}
+				if err := producerevents.RecordWorkspaceBuildCompleted(ctx, db, workspace, build, status, job.ErrorCode.String); err != nil {
+					return xerrors.Errorf("record workspace build completed event: %w", err)
 				}
 			}
 
@@ -2214,6 +2333,26 @@ func (s *server) completeWorkspaceBuildJob(ctx context.Context, job database.Pro
 		// able to customize the current time from within tests.
 		now := s.timeNow()
 
+		// The event must match the final job state that this transaction
+		// writes: no error, so canceled when a cancel was requested, and
+		// succeeded otherwise. A retried CompleteJob finds the job already
+		// completed without an error and records no second event. A job
+		// that another writer, such as the job reaper, failed first is
+		// overwritten below, so it gets an event that corrects the failed
+		// one.
+		recordProducerEvent := false
+		completedStatus := mcp.WorkspaceBuildStatusSucceeded
+		if s.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+			locked, err := db.GetProvisionerJobByIDWithLock(ctx, jobID)
+			if err != nil {
+				return xerrors.Errorf("lock provisioner job: %w", err)
+			}
+			recordProducerEvent = !locked.CompletedAt.Valid || locked.Error.String != ""
+			if locked.CanceledAt.Valid {
+				completedStatus = mcp.WorkspaceBuildStatusCanceled
+			}
+		}
+
 		workspace, getWorkspaceError = db.GetWorkspaceByID(ctx, workspaceBuild.WorkspaceID)
 		if getWorkspaceError != nil {
 			s.Logger.Error(ctx,
@@ -2489,6 +2628,12 @@ func (s *server) completeWorkspaceBuildJob(ctx context.Context, job database.Pro
 			WorkspaceBuildID: workspaceBuild.ID,
 		}); err != nil {
 			return xerrors.Errorf("clear previous workspace secrets: %w", err)
+		}
+
+		if recordProducerEvent {
+			if err := producerevents.RecordWorkspaceBuildCompleted(ctx, db, workspace, workspaceBuild, completedStatus, ""); err != nil {
+				return xerrors.Errorf("record workspace build completed event: %w", err)
+			}
 		}
 
 		if workspaceBuild.Transition != database.WorkspaceTransitionDelete {

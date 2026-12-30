@@ -19,6 +19,9 @@ import (
 	"github.com/coder/coder/v2/aibridge/recorder"
 )
 
+// openAIStreamDone marks the end of an OpenAI-compatible SSE stream.
+const openAIStreamDone = "[DONE]"
+
 // Extractor provides a way to extract facts from a request and response body.
 // It is request-scoped. Each method runs at most once, in declaration order.
 // Methods only parse the bytes they are given and do no I/O, so they do not
@@ -26,8 +29,9 @@ import (
 type Extractor interface {
 	// ExtractRequest adds Model and CorrelatingToolCallID to the start record.
 	ExtractRequest(ctx context.Context, reqBody []byte, start *recorder.InterceptionRecord) error
-	// RewriteRequest returns the request body to forward upstream. reqBody
-	// must not be modified. On error, the caller forwards reqBody.
+	// RewriteRequest returns a rewritten request body, or nil when no
+	// rewrite is needed. It must not modify reqBody. On error, the caller
+	// forwards reqBody unchanged.
 	RewriteRequest(reqBody []byte) ([]byte, error)
 	// ExtractResponse returns the recording facts of the final upstream
 	// response. body is the completed capture, partial if capture failed, and

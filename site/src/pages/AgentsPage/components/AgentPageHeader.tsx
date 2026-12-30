@@ -5,6 +5,7 @@ import {
 	BellOffIcon,
 	EllipsisIcon,
 	FoldersIcon,
+	RotateCwFadingClockIcon,
 	SettingsIcon,
 	Volume2Icon,
 	VolumeOffIcon,
@@ -29,7 +30,10 @@ import { ProductLogo } from "#/components/Icons/ProductLogo";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
 import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { isNavbarLink } from "#/modules/dashboard/Navbar/NavbarView";
+import { UserDropdown } from "#/modules/dashboard/Navbar/UserDropdown/UserDropdown";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
@@ -62,11 +66,6 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 }) => {
 	const { isSidebarCollapsed, onExpandSidebar } =
 		useOutletContext<AgentsPageOutletContext>();
-	const location = useLocation();
-	// Projects need an organization, as in the sidebar.
-	const { organizations } = useDashboard();
-	const chatProjectsEnabled = organizations.length > 0;
-
 	const [internalChimeEnabled, setInternalChimeEnabled] =
 		useState(getChimeEnabled);
 	const internalWebPush = useWebpushNotifications();
@@ -146,80 +145,131 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 			)}
 			{/* Mobile: meatball menu with all actions */}
 			{!mobileBack && !isDesktop && (
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button
-							variant="subtle"
-							size="icon"
-							aria-label="More options"
-							className="pointer-events-auto size-7 text-content-secondary hover:text-content-primary sm:hidden"
-						>
-							<EllipsisIcon />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent
-						align="end"
-						className="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-sm"
-					>
-						{/* The sidebar's Projects item hides on a small screen. */}
-						{chatProjectsEnabled && (
-							<DropdownMenuItem asChild>
-								<Link
-									to={{
-										pathname: "/agents/projects",
-										search: normalizeLocationSearch(location.search),
-									}}
-								>
-									<FoldersIcon className="size-icon-sm" />
-									Projects
-								</Link>
-							</DropdownMenuItem>
-						)}
-						<DropdownMenuItem asChild>
-							<Link
-								to="/agents/settings"
-								state={{ from: location.pathname + location.search }}
+				<>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button
+								variant="subtle"
+								size="icon"
+								aria-label="More options"
+								className="pointer-events-auto size-7 text-content-secondary hover:text-content-primary sm:hidden"
 							>
-								<SettingsIcon className="size-icon-sm" />
-								Settings
-							</Link>
-						</DropdownMenuItem>
-						<DropdownMenuItem
-							onSelect={(e) => {
-								e.preventDefault();
-								handleChimeToggle();
-							}}
+								<EllipsisIcon />
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent
+							align="end"
+							className="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-sm"
 						>
-							{chimeEnabled ? (
-								<Volume2Icon className="size-icon-sm" />
-							) : (
-								<VolumeOffIcon className="size-icon-sm" />
-							)}
-							{chimeEnabled ? "Turn sound off" : "Turn sound on"}
-						</DropdownMenuItem>
-						{webPush.enabled && (
+							<AgentMobileNavigation />
 							<DropdownMenuItem
 								onSelect={(e) => {
 									e.preventDefault();
-									void handleNotificationToggle();
+									handleChimeToggle();
 								}}
-								disabled={webPush.loading}
 							>
-								{webPush.loading ? (
-									<Spinner size="sm" loading className="h-icon w-icon-sm" />
-								) : webPush.subscribed ? (
-									<BellIcon className="size-icon-sm" />
+								{chimeEnabled ? (
+									<Volume2Icon className="size-icon-sm" />
 								) : (
-									<BellOffIcon className="size-icon-sm" />
+									<VolumeOffIcon className="size-icon-sm" />
 								)}
-								{webPush.subscribed
-									? "Turn notifications off"
-									: "Turn notifications on"}
+								{chimeEnabled ? "Turn sound off" : "Turn sound on"}
 							</DropdownMenuItem>
-						)}
-					</DropdownMenuContent>
-				</DropdownMenu>
+							{webPush.enabled && (
+								<DropdownMenuItem
+									onSelect={(e) => {
+										e.preventDefault();
+										void handleNotificationToggle();
+									}}
+									disabled={webPush.loading}
+								>
+									{webPush.loading ? (
+										<Spinner size="sm" loading className="h-icon w-icon-sm" />
+									) : webPush.subscribed ? (
+										<BellIcon className="size-icon-sm" />
+									) : (
+										<BellOffIcon className="size-icon-sm" />
+									)}
+									{webPush.subscribed
+										? "Turn notifications off"
+										: "Turn notifications on"}
+								</DropdownMenuItem>
+							)}
+						</DropdownMenuContent>
+					</DropdownMenu>
+					<AgentMobileUserMenu />
+				</>
 			)}
 		</div>
+	);
+};
+
+// The sidebar's account footer hides on a small screen.
+const AgentMobileUserMenu: React.FC = () => {
+	const { appearance, buildInfo } = useDashboard();
+	const { user, permissions, signOut } = useAuthenticated();
+
+	return (
+		<div className="pointer-events-auto flex size-7 items-center justify-center sm:hidden">
+			<UserDropdown
+				user={user}
+				buildInfo={buildInfo}
+				supportLinks={
+					appearance.support_links?.filter((link) => !isNavbarLink(link)) ?? []
+				}
+				codernautsEnabled={appearance.codernauts_enabled}
+				onSignOut={signOut}
+				canViewLicenses={permissions.viewAllLicenses}
+				avatarSize="sm"
+			/>
+		</div>
+	);
+};
+
+const AgentMobileNavigation: React.FC = () => {
+	const location = useLocation();
+	// Projects need an organization, as in the sidebar.
+	const { organizations, experiments } = useDashboard();
+	const chatProjectsEnabled = organizations.length > 0;
+
+	return (
+		<>
+			{/* The sidebar's Projects item hides on a small screen. */}
+			{chatProjectsEnabled && (
+				<DropdownMenuItem asChild>
+					<Link
+						to={{
+							pathname: "/agents/projects",
+							search: normalizeLocationSearch(location.search),
+						}}
+					>
+						<FoldersIcon className="size-icon-sm" />
+						Projects
+					</Link>
+				</DropdownMenuItem>
+			)}
+			{experiments.includes("chat-automations") && (
+				<DropdownMenuItem asChild>
+					<Link
+						to={{
+							pathname: "/agents/automations",
+							search: normalizeLocationSearch(location.search),
+						}}
+					>
+						<RotateCwFadingClockIcon className="size-icon-sm" />
+						Automations
+					</Link>
+				</DropdownMenuItem>
+			)}
+			<DropdownMenuItem asChild>
+				<Link
+					to="/agents/settings"
+					state={{ from: location.pathname + location.search }}
+				>
+					<SettingsIcon className="size-icon-sm" />
+					Settings
+				</Link>
+			</DropdownMenuItem>
+		</>
 	);
 };
