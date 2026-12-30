@@ -1,14 +1,19 @@
 package coderd
 
 import (
+	"fmt"
+	"maps"
 	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/schedule"
 	"github.com/coder/coder/v2/codersdk"
+	entaudit "github.com/coder/coder/v2/enterprise/audit"
 	"github.com/coder/serpent"
 )
 
@@ -572,5 +577,39 @@ func TestResolveTemplateMetaUpdate_ModuleCacheDisabledByDeployment(t *testing.T)
 				t.Errorf("disableModuleCache = %t, want %t", got.disableModuleCache, tc.expected)
 			}
 		})
+	}
+}
+
+func TestResolveTemplateMetaUpdate_PreservesAuditACL(t *testing.T) {
+	t.Parallel()
+
+	tpl := baselineTemplate()
+	otherGroup := uuid.MustParse("00000000-0000-0000-0000-000000000003").String()
+	tpl.GroupACL[otherGroup] = []policy.Action{policy.ActionRead}
+	before := maps.Clone(tpl.GroupACL)
+	wantAfter := database.TemplateACL{otherGroup: {"read"}}
+
+	got, validErrs := resolveTemplateMetaUpdate(tpl, baselineScheduleOpts(), codersdk.UpdateTemplateMeta{
+		DisableEveryoneGroupAccess: new(true),
+		Description:                new("Updated description"),
+	}, nil)
+	if len(validErrs) != 0 {
+		t.Fatalf("unexpected validation errors: %+v", validErrs)
+	}
+
+	updated := tpl
+	updated.GroupACL = got.groupACL
+	updated.Description = got.description
+	diff := audit.Diff(entaudit.NewAuditor(nil, nil), tpl, updated)
+	t.Logf("template metadata audit diff: %+v", diff)
+	wantDiff := audit.OldNew{Old: fmt.Sprintf("%+v", before), New: fmt.Sprintf("%+v", wantAfter)}
+	if gotDiff, ok := diff["group_acl"]; !ok || !reflect.DeepEqual(gotDiff, wantDiff) {
+		t.Errorf("group_acl audit diff = %+v (present: %t), want %+v", gotDiff, ok, wantDiff)
+	}
+	if !reflect.DeepEqual(tpl.GroupACL, before) {
+		t.Errorf("original group ACL = %+v, want %+v", tpl.GroupACL, before)
+	}
+	if !reflect.DeepEqual(got.groupACL, wantAfter) {
+		t.Errorf("updated group ACL = %+v, want %+v", got.groupACL, wantAfter)
 	}
 }

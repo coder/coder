@@ -1,6 +1,7 @@
 package coderd
 
 import (
+	"maps"
 	"strings"
 	"time"
 
@@ -171,6 +172,8 @@ func resolveTemplateMetaUpdate(
 		// Remove the "everyone" group from the template. If this is set to false, the
 		// user needs to explicitly add the "everyone" group back to the ACL via the
 		// group ACL endpoints, so we don't treat false as a no-op.
+		// Copy the ACL so the original template remains available for audit logging.
+		out.groupACL = maps.Clone(out.groupACL)
 		delete(out.groupACL, template.OrganizationID.String())
 	}
 
