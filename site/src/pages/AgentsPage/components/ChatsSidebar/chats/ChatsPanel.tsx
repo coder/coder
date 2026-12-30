@@ -123,6 +123,7 @@ type ChatsPanelProps = {
 	readonly onArchiveSuccess?: (chatId: string) => void;
 	readonly navigateAfterArchive: (chatId: string) => void;
 	readonly onBeforeNewAgent?: () => void;
+	readonly onNewChatPointerActivation?: () => void;
 	readonly onOpenSearchDialog?: () => void;
 	readonly onOpenRenameDialog?: (chat: Chat) => void;
 	readonly isCreating: boolean;
@@ -161,6 +162,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	onArchiveSuccess,
 	navigateAfterArchive,
 	onBeforeNewAgent,
+	onNewChatPointerActivation,
 	onOpenSearchDialog,
 	onOpenRenameDialog,
 	isCreating,
@@ -825,7 +827,13 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					</DragDropProvider>
 				</ScrollArea>
 				<MobileNewChatButton
-					{...{ active: isChatsActive, isCreating, location, onBeforeNewAgent }}
+					{...{
+						active: isChatsActive,
+						isCreating,
+						location,
+						onBeforeNewAgent,
+						onNewChatPointerActivation,
+					}}
 				/>
 			</div>
 			<UserSidebarFooter />
@@ -838,6 +846,7 @@ type MobileNewChatButtonProps = {
 	isCreating: boolean;
 	location: Location;
 	onBeforeNewAgent?: () => void;
+	onNewChatPointerActivation?: () => void;
 };
 
 const MobileNewChatButton: React.FC<MobileNewChatButtonProps> = ({
@@ -845,6 +854,7 @@ const MobileNewChatButton: React.FC<MobileNewChatButtonProps> = ({
 	isCreating,
 	location,
 	onBeforeNewAgent,
+	onNewChatPointerActivation,
 }) => {
 	const navigate = useNavigate();
 
@@ -857,7 +867,10 @@ const MobileNewChatButton: React.FC<MobileNewChatButtonProps> = ({
 			variant="default"
 			size="xs"
 			disabled={isCreating}
-			onClick={() => {
+			onClick={(event) => {
+				if (event.detail > 0) {
+					onNewChatPointerActivation?.();
+				}
 				onBeforeNewAgent?.();
 				void navigate({
 					pathname: "/agents",
