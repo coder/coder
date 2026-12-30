@@ -16,10 +16,16 @@ import (
 type RecorderOptions struct {
 	ChatID  uuid.UUID
 	OwnerID uuid.UUID
+	// ErrorsOnly records only unexpected failures, and only under a
+	// context marked by WithErrorRunEnsurer. When false, every call is
+	// recorded into the run carried by the context.
+	ErrorsOnly bool
 }
 
-// WrapModel returns model unchanged when debug recording is disabled, or a
-// debug wrapper when a service is available.
+// WrapModel returns model unchanged when svc is nil, and a debug wrapper
+// otherwise. The wrapper records every call into the run carried by the
+// context, or with opts.ErrorsOnly, only unexpected failures under a context
+// marked by WithErrorRunEnsurer.
 func WrapModel(
 	model fantasy.LanguageModel,
 	svc *Service,

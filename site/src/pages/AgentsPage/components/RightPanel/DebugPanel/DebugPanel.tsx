@@ -164,7 +164,10 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
 						Debug logging captures LLM request/response data for each chat turn,
 						title generation, and compaction operation.
 					</p>
-					<p>Runs appear here once debug logging is on for this chat.</p>
+					<p>
+						Runs appear here once debug logging is on for this chat, or when a
+						model call in a chat turn fails with an unexpected error.
+					</p>
 				</div>
 			</>
 		);

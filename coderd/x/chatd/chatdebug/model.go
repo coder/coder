@@ -13,9 +13,13 @@ import (
 	"unicode/utf8"
 
 	"charm.land/fantasy"
+	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
 	stringutil "github.com/coder/coder/v2/coderd/util/strings"
+	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
+	"github.com/coder/coder/v2/codersdk"
 )
 
 type debugModel struct {
@@ -205,6 +209,13 @@ func (d *debugModel) Generate(
 	if d.svc == nil {
 		return d.inner.Generate(ctx, call)
 	}
+	if d.opts.ErrorsOnly {
+		resp, err := d.inner.Generate(ctx, call)
+		if failure := callFailure("Generate", resp, err); failure != nil {
+			d.captureError(ctx, OperationGenerate, failure, nil)
+		}
+		return resp, err
+	}
 	if _, ok := RunFromContext(ctx); !ok {
 		return d.inner.Generate(ctx, call)
 	}
@@ -237,6 +248,16 @@ func (d *debugModel) Stream(
 	if d.svc == nil {
 		return d.inner.Stream(ctx, call)
 	}
+	if d.opts.ErrorsOnly {
+		seq, err := d.inner.Stream(ctx, call)
+		if failure := callFailure("Stream", seq, err); failure != nil {
+			d.captureError(ctx, OperationStream, failure, nil)
+			return seq, err
+		}
+		return captureStreamErrors(ctx, d, OperationStream, seq, func(part fantasy.StreamPart) error {
+			return part.Error
+		}, nil), nil
+	}
 	if _, ok := RunFromContext(ctx); !ok {
 		return d.inner.Stream(ctx, call)
 	}
@@ -267,6 +288,13 @@ func (d *debugModel) GenerateObject(
 ) (*fantasy.ObjectResponse, error) {
 	if d.svc == nil {
 		return d.inner.GenerateObject(ctx, call)
+	}
+	if d.opts.ErrorsOnly {
+		resp, err := d.inner.GenerateObject(ctx, call)
+		if failure := callFailure("GenerateObject", resp, err); failure != nil {
+			d.captureError(ctx, OperationGenerate, failure, map[string]any{"structured_output": true})
+		}
+		return resp, err
 	}
 	if _, ok := RunFromContext(ctx); !ok {
 		return d.inner.GenerateObject(ctx, call)
@@ -303,6 +331,17 @@ func (d *debugModel) StreamObject(
 	if d.svc == nil {
 		return d.inner.StreamObject(ctx, call)
 	}
+	if d.opts.ErrorsOnly {
+		metadata := map[string]any{"structured_output": true}
+		seq, err := d.inner.StreamObject(ctx, call)
+		if failure := callFailure("StreamObject", seq, err); failure != nil {
+			d.captureError(ctx, OperationStream, failure, metadata)
+			return seq, err
+		}
+		return captureStreamErrors(ctx, d, OperationStream, seq, func(part fantasy.ObjectStreamPart) error {
+			return part.Error
+		}, metadata), nil
+	}
 	if _, ok := RunFromContext(ctx); !ok {
 		return d.inner.StreamObject(ctx, call)
 	}
@@ -327,6 +366,96 @@ func (d *debugModel) StreamObject(
 	}
 
 	return wrapObjectStreamSeq(ctx, handle, seq), nil
+}
+
+// callFailure returns the error a model call failed with, treating a nil
+// result as ErrNilModelResult. It returns nil for a successful call.
+func callFailure(method string, result any, err error) error {
+	if err == nil && isNilInterfaceValue(result) {
+		return xerrors.Errorf("%s: %w", method, ErrNilModelResult)
+	}
+	return err
+}
+
+// captureStreamErrors passes seq through unchanged and records the first
+// error part in error-only mode.
+func captureStreamErrors[T any](
+	ctx context.Context,
+	d *debugModel,
+	op Operation,
+	seq iter.Seq[T],
+	partError func(T) error,
+	metadata any,
+) iter.Seq[T] {
+	if _, ok := errorRunEnsurerFromContext(ctx); !ok {
+		return seq
+	}
+	return func(yield func(T) bool) {
+		captured := false
+		seq(func(part T) bool {
+			if err := partError(part); err != nil && !captured {
+				captured = true
+				d.captureError(ctx, op, err, metadata)
+			}
+			return yield(part)
+		})
+	}
+}
+
+// captureError records err as a failed step when ctx is marked for
+// error-only recording and err is an unexpected failure. Cancellations and
+// errors with a specific classification, such as auth, rate limits, or
+// timeouts, already explain themselves to the user and are skipped.
+func (d *debugModel) captureError(ctx context.Context, op Operation, err error, metadata any) {
+	if stepStatusForError(err) != StatusError ||
+		chaterror.Classify(err).Kind != codersdk.ChatErrorKindGeneric {
+		return
+	}
+	ensure, ok := errorRunEnsurerFromContext(ctx)
+	if !ok {
+		return
+	}
+	rc, ok := ensure(ctx)
+	if !ok || rc == nil || rc.RunID == uuid.Nil {
+		return
+	}
+	chatID := d.opts.ChatID
+	if chatID == uuid.Nil {
+		chatID = rc.ChatID
+	}
+
+	writeCtx, cancel := stepFinalizeContext(ctx)
+	defer cancel()
+	step, createErr := d.svc.CreateStep(writeCtx, CreateStepParams{
+		RunID:               rc.RunID,
+		ChatID:              chatID,
+		Operation:           op,
+		Status:              StatusError,
+		HistoryTipMessageID: rc.HistoryTipMessageID,
+	})
+	if createErr != nil {
+		d.svc.log.Warn(ctx, "failed to create chat debug error step",
+			slog.Error(createErr),
+			slog.F("chat_id", chatID),
+			slog.F("run_id", rc.RunID),
+			slog.F("operation", op),
+		)
+		return
+	}
+	if _, updateErr := d.svc.UpdateStep(writeCtx, UpdateStepParams{
+		ID:         step.ID,
+		ChatID:     chatID,
+		Status:     StatusError,
+		Error:      normalizeError(ctx, err),
+		Metadata:   metadata,
+		FinishedAt: d.svc.clock.Now(),
+	}); updateErr != nil {
+		d.svc.log.Warn(ctx, "failed to finalize chat debug error step",
+			slog.Error(updateErr),
+			slog.F("step_id", step.ID),
+			slog.F("chat_id", chatID),
+		)
+	}
 }
 
 func (d *debugModel) Provider() string {

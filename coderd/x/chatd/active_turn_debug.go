@@ -21,6 +21,11 @@ type runnerDebugTurn struct {
 	seedSummary map[string]any
 	service     *chatdebug.Service
 
+	// pendingChat and pendingDebug hold the run inputs from the latest
+	// error-only Ensure, so the first recorded error can create the run.
+	pendingChat  database.Chat
+	pendingDebug *generationDebug
+
 	created   bool
 	disabled  bool
 	finalized bool
@@ -60,15 +65,55 @@ func (d *runnerDebugTurn) ensureLocked(
 	if d.disabled || d.finalized {
 		return ctx
 	}
+	// Error-only contexts never carry the run, so callers that branch on
+	// RunFromContext, such as compaction, do not record full child runs.
+	errorsOnly := debug != nil && !debug.FullRecording
 	if d.created {
+		if errorsOnly {
+			return chatdebug.WithErrorRunEnsurer(ctx, d.ensureErrorRun)
+		}
 		return d.contextLocked(ctx)
 	}
-	if debug == nil || !debug.Enabled || debug.Service == nil ||
+	if debug == nil || debug.Service == nil ||
 		chat.ID == uuid.Nil || debug.TriggerMessageID == 0 {
 		d.disabled = true
 		return ctx
 	}
+	if errorsOnly {
+		// Defer the run until a model call fails, so error-only turns
+		// that succeed leave no debug rows.
+		d.pendingChat = chat
+		d.pendingDebug = debug
+		return chatdebug.WithErrorRunEnsurer(ctx, d.ensureErrorRun)
+	}
+	if !d.beginRunLocked(ctx, chat, debug) {
+		return ctx
+	}
+	return d.contextLocked(ctx)
+}
 
+// ensureErrorRun creates the run for an error-only turn on its first
+// recorded error and returns it.
+func (d *runnerDebugTurn) ensureErrorRun(ctx context.Context) (*chatdebug.RunContext, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.disabled || d.finalized {
+		return nil, false
+	}
+	if !d.created && (d.pendingDebug == nil || !d.beginRunLocked(ctx, d.pendingChat, d.pendingDebug)) {
+		return nil, false
+	}
+	runContext := d.runContext
+	return &runContext, true
+}
+
+// beginRunLocked creates the turn's debug run. It disables the turn when
+// creation fails.
+func (d *runnerDebugTurn) beginRunLocked(
+	ctx context.Context,
+	chat database.Chat,
+	debug *generationDebug,
+) bool {
 	seedSummary := chatdebug.SeedSummary(
 		chatdebug.TruncateLabel(debug.TriggerLabel, chatdebug.MaxLabelLength),
 	)
@@ -107,14 +152,15 @@ func (d *runnerDebugTurn) ensureLocked(
 	})
 	if !ok {
 		d.disabled = true
-		return ctx
+		return false
 	}
 
 	d.service = debug.Service
 	d.runContext = runContext
 	d.seedSummary = seedSummary
 	d.created = true
-	return d.contextLocked(ctx)
+	d.pendingDebug = nil
+	return true
 }
 
 func (d *runnerDebugTurn) Context(ctx context.Context) context.Context {
@@ -194,7 +240,9 @@ func (d *runnerDebugTurn) contextLocked(ctx context.Context) context.Context {
 		return ctx
 	}
 	runContext := d.runContext
-	return chatdebug.ContextWithRun(ctx, &runContext)
+	ctx = chatdebug.ContextWithRun(ctx, &runContext)
+	// Error-only model calls record into the existing run.
+	return chatdebug.WithErrorRunEnsurer(ctx, d.ensureErrorRun)
 }
 
 func (d *runnerDebugTurn) RecordOutcome(status chatdebug.Status) {
