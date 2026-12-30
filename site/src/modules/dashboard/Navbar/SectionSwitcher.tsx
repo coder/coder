@@ -1,5 +1,9 @@
 import { cn } from "cn";
-import { ChevronRightIcon, RadioIcon } from "lucide-react";
+import {
+	ChevronRightIcon,
+	RadioIcon,
+	RotateCwFadingClockIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
@@ -30,6 +34,12 @@ type SectionSwitcherProps = {
 	adminPermissions: AdminSettingsPermissions;
 	canCreateChat: boolean;
 	proxyContextValue?: ProxyContextValue;
+	agentsProjectsEnabled?: boolean;
+	agentsProjectsSearch?: string;
+	agentsSettingsState?: { from: string };
+	agentsAutomationsEnabled?: boolean;
+	agentsAutomationsSearch?: string;
+	triggerAriaLabel?: string;
 };
 
 const groupButtonClassName =
@@ -44,6 +54,12 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 	adminPermissions,
 	canCreateChat,
 	proxyContextValue,
+	agentsProjectsEnabled = true,
+	agentsProjectsSearch,
+	agentsSettingsState,
+	agentsAutomationsEnabled = false,
+	agentsAutomationsSearch,
+	triggerAriaLabel,
 }) => {
 	const location = useLocation();
 	const section = getSection(location.pathname);
@@ -68,6 +84,7 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 					variant="subtle"
 					size="sm"
 					className="min-w-0 gap-1 px-1.5 text-sm font-medium text-content-primary"
+					aria-label={triggerAriaLabel}
 				>
 					{section}
 					<ChevronDownIcon
@@ -115,16 +132,31 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 								>
 									Chats
 								</NavigationLink>
-								<NavigationLink
-									to="/agents/projects"
-									active={isPath(location.pathname, "/agents/projects")}
-									sub
-								>
-									Projects
-								</NavigationLink>
+								{agentsProjectsEnabled && (
+									<NavigationLink
+										to="/agents/projects"
+										active={isPath(location.pathname, "/agents/projects")}
+										search={agentsProjectsSearch}
+										sub
+									>
+										Projects
+									</NavigationLink>
+								)}
+								{agentsAutomationsEnabled && (
+									<NavigationLink
+										to="/agents/automations"
+										active={isPath(location.pathname, "/agents/automations")}
+										search={agentsAutomationsSearch}
+										sub
+									>
+										<RotateCwFadingClockIcon className="size-icon-sm" />
+										Automations
+									</NavigationLink>
+								)}
 								<NavigationLink
 									to="/agents/settings"
 									active={isPath(location.pathname, "/agents/settings")}
+									state={agentsSettingsState}
 									sub
 								>
 									Settings
@@ -289,6 +321,8 @@ const WorkspaceProxySection: React.FC<WorkspaceProxySectionProps> = ({
 type NavigationLinkProps = {
 	to: string;
 	active: boolean;
+	search?: string;
+	state?: { from: string };
 	sub?: boolean;
 	children: React.ReactNode;
 };
@@ -296,6 +330,8 @@ type NavigationLinkProps = {
 const NavigationLink: React.FC<NavigationLinkProps> = ({
 	to,
 	active,
+	search,
+	state,
 	sub = false,
 	children,
 }) => (
@@ -310,7 +346,11 @@ const NavigationLink: React.FC<NavigationLinkProps> = ({
 			active && sub && "border-content-primary font-semibold",
 		)}
 	>
-		<Link to={to} aria-current={active ? "page" : undefined}>
+		<Link
+			to={search ? { pathname: to, search } : to}
+			state={state}
+			aria-current={active ? "page" : undefined}
+		>
 			{children}
 		</Link>
 	</DropdownMenuItem>

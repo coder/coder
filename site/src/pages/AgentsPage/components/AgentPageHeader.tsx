@@ -1,16 +1,5 @@
 import { cn } from "cn";
-import {
-	ArrowLeftIcon,
-	BellIcon,
-	BellOffIcon,
-	EllipsisIcon,
-	FoldersIcon,
-	RotateCwFadingClockIcon,
-	SettingsIcon,
-	Volume2Icon,
-	VolumeOffIcon,
-} from "lucide-react";
-import { useState } from "react";
+import { ArrowLeftIcon } from "lucide-react";
 import {
 	Link,
 	NavLink,
@@ -18,95 +7,55 @@ import {
 	useLocation,
 	useOutletContext,
 } from "react-router";
-import { getErrorMessage } from "#/api/errors";
+import { API } from "#/api/api";
 import { Button } from "#/components/Button/Button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "#/components/DropdownMenu/DropdownMenu";
 import { ProductLogo } from "#/components/Icons/ProductLogo";
-import { Spinner } from "#/components/Spinner/Spinner";
-import { toast } from "#/components/Toaster/toast";
-import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
+import { useProxy } from "#/contexts/ProxyContext";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { isNavbarLink } from "#/modules/dashboard/Navbar/NavbarView";
+import { SectionSwitcher } from "#/modules/dashboard/Navbar/SectionSwitcher";
 import { UserDropdown } from "#/modules/dashboard/Navbar/UserDropdown/UserDropdown";
+import { useAdminSettingsPermissions } from "#/modules/dashboard/Navbar/useAdminSettingsPermissions";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { NotificationsInbox } from "#/modules/notifications/NotificationsInbox/NotificationsInbox";
+import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
-import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
 import { LeftSidebarToggle } from "./ChatsSidebar/LeftSidebarToggle";
 import { normalizeLocationSearch } from "./ChatsSidebar/locationSearch";
+import { StartNewChatButton } from "./StartNewChatButton";
 
 type AgentPageHeaderProps = {
 	children?: React.ReactNode;
-	/** When set, shows a back link on mobile instead of the logo
-	 *  and hides the mobile actions menu. `alignWithChatTopBar` gives the
-	 *  row the chat top bar's mobile padding, so both back links sit in the
-	 *  same place. */
+	/** Shows a mobile back link instead of the logo and section switcher. */
 	mobileBack?: { to: To; label: string; alignWithChatTopBar?: boolean };
+	/** Adds a centered mobile title and hides the mobile action row. */
+	mobileTitle?: string;
 	/** Overlays the page instead of taking its own row. */
 	floating?: boolean;
-	chimeEnabled?: boolean;
-	onToggleChime?: () => void;
-	webPush?: ReturnType<typeof useWebpushNotifications>;
-	onToggleNotifications?: () => Promise<void> | void;
 };
 
 export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 	children,
 	mobileBack,
+	mobileTitle,
 	floating = false,
-	chimeEnabled: controlledChimeEnabled,
-	onToggleChime,
-	webPush: controlledWebPush,
-	onToggleNotifications,
 }) => {
 	const { isSidebarCollapsed, onExpandSidebar } =
 		useOutletContext<AgentsPageOutletContext>();
-	const [internalChimeEnabled, setInternalChimeEnabled] =
-		useState(getChimeEnabled);
-	const internalWebPush = useWebpushNotifications();
-	const chimeEnabled = controlledChimeEnabled ?? internalChimeEnabled;
-	const webPush = controlledWebPush ?? internalWebPush;
-	const isDesktop = useMediaQuery("(min-width: 640px)");
+	const location = useLocation();
+	const { organizations, experiments } = useDashboard();
+	const { permissions } = useAuthenticated();
+	const chatProjectsEnabled = organizations.length > 0;
 
-	const handleChimeToggle = () => {
-		if (onToggleChime) {
-			onToggleChime();
-			return;
-		}
-		const next = !chimeEnabled;
-		setInternalChimeEnabled(next);
-		setChimeEnabled(next);
-	};
-
-	const handleNotificationToggle = async () => {
-		if (onToggleNotifications) {
-			await onToggleNotifications();
-			return;
-		}
-		try {
-			if (webPush.subscribed) {
-				await webPush.unsubscribe();
-			} else {
-				await webPush.subscribe();
-			}
-		} catch (error) {
-			const action = webPush.subscribed ? "disable" : "enable";
-			toast.error(getErrorMessage(error, `Failed to ${action} notifications.`));
-		}
-	};
+	const isDesktop = !useMediaQuery(belowMdViewportMediaQuery);
 
 	return (
 		<div
 			className={cn(
-				"order-first flex shrink-0 items-center gap-2 sm:order-0 sm:px-4 sm:py-1",
-				mobileBack?.alignWithChatTopBar
-					? "px-4 py-1.5"
-					: "pl-4 pr-2 pt-3 pb-0.5",
+				"order-first flex h-12 w-full shrink-0 items-center gap-2 border-b px-4 md:order-0 md:h-auto md:w-auto md:border-b-0 md:px-4 md:py-1",
+				mobileBack?.alignWithChatTopBar && "py-1.5",
+				mobileTitle && "relative",
 				// The row spans the page width, so only its buttons take clicks.
 				floating && "pointer-events-none absolute inset-x-0 top-0 z-10",
 			)}
@@ -117,100 +66,107 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					variant="subtle"
 					size="icon"
 					aria-label={mobileBack.label}
-					className="pointer-events-auto size-7 shrink-0 sm:hidden"
+					className="pointer-events-auto size-7 shrink-0 md:hidden"
 				>
 					<Link to={mobileBack.to}>
 						<ArrowLeftIcon />
 					</Link>
 				</Button>
 			) : (
-				<div className="pointer-events-auto inline-flex shrink-0 items-center gap-2 sm:hidden">
+				<div className="pointer-events-auto inline-flex shrink-0 items-center gap-2 md:hidden">
 					<NavLink to="/workspaces" className="inline-flex">
 						<ProductLogo className="size-6" />
 					</NavLink>
+					{!isDesktop && (
+						<AgentMobileSectionSwitcher
+							canCreateChat={permissions.createChat}
+							chatProjectsEnabled={chatProjectsEnabled}
+							agentsAutomationsEnabled={experiments.includes(
+								"chat-automations",
+							)}
+							location={location}
+						/>
+					)}
 				</div>
+			)}
+			{mobileTitle && (
+				<h1 className="pointer-events-none absolute inset-y-0 left-1/2 z-10 m-0 flex -translate-x-1/2 items-center whitespace-nowrap text-sm font-medium text-content-primary md:hidden">
+					{mobileTitle}
+				</h1>
 			)}
 			{isSidebarCollapsed && (
 				<LeftSidebarToggle
 					isOpen={false}
 					onToggle={onExpandSidebar}
-					className="pointer-events-auto hidden sm:inline-flex"
+					className="pointer-events-auto hidden md:inline-flex"
 				/>
 			)}
 			<div className="min-w-0 flex-1" />
 			{children && isDesktop && (
-				<div className="pointer-events-auto hidden items-center gap-2 sm:flex">
+				<div className="pointer-events-auto hidden items-center gap-2 md:flex">
 					{children}
 				</div>
 			)}
-			{/* Mobile: meatball menu with all actions */}
-			{!mobileBack && !isDesktop && (
-				<>
-					<DropdownMenu>
-						<DropdownMenuTrigger asChild>
-							<Button
-								variant="subtle"
-								size="icon"
-								aria-label="More options"
-								className="pointer-events-auto size-7 text-content-secondary hover:text-content-primary sm:hidden"
-							>
-								<EllipsisIcon />
-							</Button>
-						</DropdownMenuTrigger>
-						<DropdownMenuContent
-							align="end"
-							className="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-sm"
-						>
-							<AgentMobileNavigation />
-							<DropdownMenuItem
-								onSelect={(e) => {
-									e.preventDefault();
-									handleChimeToggle();
-								}}
-							>
-								{chimeEnabled ? (
-									<Volume2Icon className="size-icon-sm" />
-								) : (
-									<VolumeOffIcon className="size-icon-sm" />
-								)}
-								{chimeEnabled ? "Turn sound off" : "Turn sound on"}
-							</DropdownMenuItem>
-							{webPush.enabled && (
-								<DropdownMenuItem
-									onSelect={(e) => {
-										e.preventDefault();
-										void handleNotificationToggle();
-									}}
-									disabled={webPush.loading}
-								>
-									{webPush.loading ? (
-										<Spinner size="sm" loading className="h-icon w-icon-sm" />
-									) : webPush.subscribed ? (
-										<BellIcon className="size-icon-sm" />
-									) : (
-										<BellOffIcon className="size-icon-sm" />
-									)}
-									{webPush.subscribed
-										? "Turn notifications off"
-										: "Turn notifications on"}
-								</DropdownMenuItem>
-							)}
-						</DropdownMenuContent>
-					</DropdownMenu>
+			{!isDesktop && !mobileTitle && (
+				<div className="pointer-events-auto ml-auto flex items-center gap-1 md:hidden">
+					<StartNewChatButton
+						show={location.pathname !== "/agents"}
+						search={location.search}
+					/>
+					<NotificationsInbox
+						triggerVariant="mobile"
+						fetchNotifications={API.getInboxNotifications}
+						markAllAsRead={API.markAllInboxNotificationsAsRead}
+						markNotificationAsRead={(notificationId) =>
+							API.updateInboxNotificationReadStatus(notificationId, {
+								is_read: true,
+							})
+						}
+					/>
 					<AgentMobileUserMenu />
-				</>
+				</div>
 			)}
 		</div>
 	);
 };
 
-// The sidebar's account footer hides on a small screen.
+type AgentMobileSectionSwitcherProps = {
+	canCreateChat: boolean;
+	chatProjectsEnabled: boolean;
+	agentsAutomationsEnabled: boolean;
+	location: ReturnType<typeof useLocation>;
+};
+
+const AgentMobileSectionSwitcher: React.FC<AgentMobileSectionSwitcherProps> = ({
+	canCreateChat,
+	chatProjectsEnabled,
+	agentsAutomationsEnabled,
+	location,
+}) => {
+	const adminPermissions = useAdminSettingsPermissions();
+	const proxyContextValue = useProxy();
+
+	return (
+		<SectionSwitcher
+			adminPermissions={adminPermissions}
+			canCreateChat={canCreateChat}
+			proxyContextValue={proxyContextValue}
+			agentsProjectsEnabled={chatProjectsEnabled}
+			agentsProjectsSearch={normalizeLocationSearch(location.search)}
+			agentsSettingsState={{ from: location.pathname + location.search }}
+			agentsAutomationsEnabled={agentsAutomationsEnabled}
+			agentsAutomationsSearch={normalizeLocationSearch(location.search)}
+			triggerAriaLabel="Agents navigation"
+		/>
+	);
+};
+
 const AgentMobileUserMenu: React.FC = () => {
 	const { appearance, buildInfo } = useDashboard();
 	const { user, permissions, signOut } = useAuthenticated();
 
 	return (
-		<div className="pointer-events-auto flex size-7 items-center justify-center sm:hidden">
+		<div className="pointer-events-auto flex size-7 items-center justify-center md:hidden">
 			<UserDropdown
 				user={user}
 				buildInfo={buildInfo}
@@ -223,53 +179,5 @@ const AgentMobileUserMenu: React.FC = () => {
 				avatarSize="sm"
 			/>
 		</div>
-	);
-};
-
-const AgentMobileNavigation: React.FC = () => {
-	const location = useLocation();
-	// Projects need an organization, as in the sidebar.
-	const { organizations, experiments } = useDashboard();
-	const chatProjectsEnabled = organizations.length > 0;
-
-	return (
-		<>
-			{/* The sidebar's Projects item hides on a small screen. */}
-			{chatProjectsEnabled && (
-				<DropdownMenuItem asChild>
-					<Link
-						to={{
-							pathname: "/agents/projects",
-							search: normalizeLocationSearch(location.search),
-						}}
-					>
-						<FoldersIcon className="size-icon-sm" />
-						Projects
-					</Link>
-				</DropdownMenuItem>
-			)}
-			{experiments.includes("chat-automations") && (
-				<DropdownMenuItem asChild>
-					<Link
-						to={{
-							pathname: "/agents/automations",
-							search: normalizeLocationSearch(location.search),
-						}}
-					>
-						<RotateCwFadingClockIcon className="size-icon-sm" />
-						Automations
-					</Link>
-				</DropdownMenuItem>
-			)}
-			<DropdownMenuItem asChild>
-				<Link
-					to="/agents/settings"
-					state={{ from: location.pathname + location.search }}
-				>
-					<SettingsIcon className="size-icon-sm" />
-					Settings
-				</Link>
-			</DropdownMenuItem>
-		</>
 	);
 };
