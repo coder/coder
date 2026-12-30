@@ -4,8 +4,11 @@ import type { Chat, User } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { getOwnPinnedChats } from "../../utils/pinnedChats";
 import { LoadMoreSentinel } from "../ChatsSidebar/chats/LoadMoreSentinel";
+import { MobileChatListScrollArea } from "../MobileChatListScrollArea";
 import { ProjectChatRow, type ProjectChatRowActions } from "./ProjectChatRow";
 
 type ProjectChatsListViewProps = {
@@ -61,25 +64,53 @@ const ProjectChatRows: React.FC<ProjectChatRowsProps> = ({
 type ProjectChatsSectionProps = {
 	readonly title: string;
 	readonly className?: string;
+	/** On mobile, ProjectChatsFrame shows this title above the list. */
+	readonly hideTitleOnMobile?: boolean;
 	readonly children: React.ReactNode;
 };
 
 const ProjectChatsSection: React.FC<ProjectChatsSectionProps> = ({
 	title,
 	className,
+	hideTitleOnMobile = false,
 	children,
 }) => {
 	const headingId = useId();
+	const isMobileViewport = useMediaQuery(mobileViewportMediaQuery);
+	const hideTitle = hideTitleOnMobile && isMobileViewport;
 	return (
 		<section
-			aria-labelledby={headingId}
+			aria-label={hideTitle ? title : undefined}
+			aria-labelledby={hideTitle ? undefined : headingId}
 			className={cn("flex flex-col gap-3", className)}
 		>
-			<h2 id={headingId} className="m-0 text-sm text-content-primary">
-				{title}
-			</h2>
+			{!hideTitle && (
+				<h2 id={headingId} className="m-0 text-sm text-content-primary">
+					{title}
+				</h2>
+			)}
 			{children}
 		</section>
+	);
+};
+
+/** Keeps the Chats title above the scrolling list on mobile. */
+const ProjectChatsFrame: React.FC<React.PropsWithChildren> = ({ children }) => {
+	const isMobileViewport = useMediaQuery(mobileViewportMediaQuery);
+	if (!isMobileViewport) {
+		return <div className="flex flex-col gap-8">{children}</div>;
+	}
+	return (
+		<div className="flex min-h-0 flex-1 flex-col">
+			<div className="mx-4 mb-1.5 mt-3 flex h-7 shrink-0 items-center">
+				<h2 className="m-0 text-sm font-normal leading-6 text-content-secondary">
+					Chats
+				</h2>
+			</div>
+			<MobileChatListScrollArea active viewportClassName="pb-16">
+				<div className="flex flex-col gap-8 px-4 pb-3">{children}</div>
+			</MobileChatListScrollArea>
+		</div>
 	);
 };
 
@@ -144,14 +175,14 @@ export const ProjectChatsListView: React.FC<ProjectChatsListViewProps> = ({
 	);
 
 	return (
-		<div className="flex flex-col gap-8">
+		<ProjectChatsFrame>
 			{pinnedChats.length > 0 && (
 				<ProjectChatsSection title="Pinned">
 					<ProjectChatRows chats={pinnedChats} {...rowProps} />
 				</ProjectChatsSection>
 			)}
 			{isShowingChatsSection && (
-				<ProjectChatsSection title="Chats" className="flex-1">
+				<ProjectChatsSection title="Chats" className="flex-1" hideTitleOnMobile>
 					{chats === undefined ? (
 						errorAlert || (
 							<div className="flex flex-col">
@@ -192,6 +223,6 @@ export const ProjectChatsListView: React.FC<ProjectChatsListViewProps> = ({
 					)}
 				</ProjectChatsSection>
 			)}
-		</div>
+		</ProjectChatsFrame>
 	);
 };
