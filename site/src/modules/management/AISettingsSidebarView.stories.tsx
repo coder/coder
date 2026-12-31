@@ -47,6 +47,7 @@ const aiSettingsRoutes: [RouterRoute, ...RouterRoute[]] = [
 	{ path: "/ai/settings/templates", useStoryElement: true },
 	{ path: "/ai/settings/instructions", useStoryElement: true },
 	{ path: "/ai/settings/skills", useStoryElement: true },
+	{ path: "/ai/settings/mcp-events", useStoryElement: true },
 	{ path: "/ai/settings/lifecycle", useStoryElement: true },
 ];
 
@@ -378,6 +379,16 @@ export const SkillsForOrganizationAuditor: Story = {
 	},
 	parameters: {
 		reactRouter: atLocation("/ai/settings/skills"),
+	},
+};
+
+export const MCPEventsForOrganizationAdmin: Story = {
+	args: {
+		permissions: MockNoPermissions,
+		mcpEventOrganizations: [MockDefaultOrganization],
+	},
+	parameters: {
+		reactRouter: atLocation("/ai/settings/mcp-events"),
 	},
 };
 

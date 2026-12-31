@@ -183,6 +183,13 @@ const organizationSkillPreferencesPath = (
 	user: string,
 ) =>
 	`/api/experimental/organizations/${encodePathSegment(organizationId)}/members/${encodePathSegment(user)}/skill-preferences`;
+const organizationMCPEventSettingsPath = (organizationId: string) =>
+	`/api/experimental/organizations/${encodePathSegment(organizationId)}/mcp-event-settings`;
+const organizationMCPEventPreferencesPath = (
+	organizationId: string,
+	user: string,
+) =>
+	`/api/experimental/organizations/${encodePathSegment(organizationId)}/members/${encodePathSegment(user)}/mcp-event-preferences`;
 const chatProjectSkillsPath = (organizationId: string, projectId: string) =>
 	`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/projects/${encodePathSegment(projectId)}/skills`;
 const chatProjectSkillPath = (
@@ -4240,6 +4247,52 @@ class ExperimentalApiMethods {
 		const response =
 			await this.axios.patch<TypesGen.OrganizationSkillPreferences>(
 				organizationSkillPreferencesPath(organizationId, user),
+				req,
+			);
+		return response.data;
+	};
+
+	getOrganizationMCPEventSettings = async (
+		organizationId: string,
+	): Promise<TypesGen.OrganizationMCPEventSettings> => {
+		const response =
+			await this.axios.get<TypesGen.OrganizationMCPEventSettings>(
+				organizationMCPEventSettingsPath(organizationId),
+			);
+		return response.data;
+	};
+
+	updateOrganizationMCPEventSettings = async (
+		organizationId: string,
+		req: TypesGen.UpdateOrganizationMCPEventSettingsRequest,
+	): Promise<TypesGen.OrganizationMCPEventSettings> => {
+		const response =
+			await this.axios.put<TypesGen.OrganizationMCPEventSettings>(
+				organizationMCPEventSettingsPath(organizationId),
+				req,
+			);
+		return response.data;
+	};
+
+	getOrganizationMCPEventPreferences = async (
+		organizationId: string,
+		user = "me",
+	): Promise<TypesGen.OrganizationMCPEventPreferences> => {
+		const response =
+			await this.axios.get<TypesGen.OrganizationMCPEventPreferences>(
+				organizationMCPEventPreferencesPath(organizationId, user),
+			);
+		return response.data;
+	};
+
+	updateOrganizationMCPEventPreferences = async (
+		organizationId: string,
+		req: TypesGen.UpdateOrganizationMCPEventPreferencesRequest,
+		user = "me",
+	): Promise<TypesGen.OrganizationMCPEventPreferences> => {
+		const response =
+			await this.axios.patch<TypesGen.OrganizationMCPEventPreferences>(
+				organizationMCPEventPreferencesPath(organizationId, user),
 				req,
 			);
 		return response.data;

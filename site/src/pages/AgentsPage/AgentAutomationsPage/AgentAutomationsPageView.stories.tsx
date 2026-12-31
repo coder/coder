@@ -14,6 +14,7 @@ import {
 	MockEventChatAutomation,
 	MockNewChatAutomation,
 	MockSecondOrganizationAutomation,
+	MockStoppedEventChatAutomation,
 } from "#/testHelpers/chatEntities";
 import {
 	MockDefaultOrganization,
@@ -22,7 +23,10 @@ import {
 	MockUserOwner,
 	mockApiError,
 } from "#/testHelpers/entities";
-import { withAuthProvider } from "#/testHelpers/storybook";
+import {
+	withAuthProvider,
+	withDashboardProvider,
+} from "#/testHelpers/storybook";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
 const MockCoderOrganization = {
@@ -175,6 +179,7 @@ const meta = {
 	},
 	decorators: [
 		withAuthProvider,
+		withDashboardProvider,
 		(Story) => (
 			<div className="mx-auto w-full max-w-4xl pt-8">
 				<Story />
@@ -237,6 +242,71 @@ export const RunFailureReason: Story = {
 	play: async ({ canvasElement }) => {
 		within(canvasElement).getByRole("button", { name: "Failed" }).focus();
 		await screen.findByText("model unavailable");
+	},
+};
+
+export const StoppedCoderEvent: Story = {
+	args: {
+		automations: [MockStoppedEventChatAutomation],
+	},
+	parameters: { experiments: ["mcp-server-producer-events"] },
+	play: async ({ canvasElement }) => {
+		within(canvasElement).getByRole("button", { name: "Failed" }).focus();
+		await screen.findByRole("link", { name: "Open MCP events settings" });
+	},
+};
+
+const MockStoppedMemberEventAutomation: ChatAutomation = {
+	...MockStoppedEventChatAutomation,
+	owner_id: MockUserMember.id,
+	owner: {
+		id: MockUserMember.id,
+		username: MockUserMember.username,
+		name: MockUserMember.name,
+		avatar_url: "",
+	},
+};
+
+export const StoppedCoderEventOfAnotherOwner: Story = {
+	...StoppedCoderEvent,
+	args: {
+		automations: [MockStoppedMemberEventAutomation],
+	},
+	play: async ({ canvasElement }) => {
+		within(canvasElement).getByRole("button", { name: "Failed" }).focus();
+		await screen.findByText("This automation stopped");
+	},
+};
+
+export const StoppedEventWithoutCoderEvents: Story = {
+	args: {
+		automations: [MockStoppedEventChatAutomation],
+	},
+	play: async ({ canvasElement }) => {
+		within(canvasElement).getByRole("button", { name: "Failed" }).focus();
+		await screen.findByText("This automation stopped");
+	},
+};
+
+const MockMissingCoderEventAutomation: ChatAutomation = {
+	...MockStoppedEventChatAutomation,
+	last_run: {
+		at: "2026-12-17T10:00:00Z",
+		outcome: "refused",
+		reason: "mcp_event_not_found",
+		chat_id: null,
+		unaccepted_count: 1,
+	},
+};
+
+export const MissingCoderEvent: Story = {
+	args: {
+		automations: [MockMissingCoderEventAutomation],
+	},
+	parameters: { experiments: ["mcp-server-producer-events"] },
+	play: async ({ canvasElement }) => {
+		within(canvasElement).getByRole("button", { name: "Failed" }).focus();
+		await screen.findByText("This automation stopped");
 	},
 };
 

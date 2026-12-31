@@ -439,6 +439,12 @@ const AgentSettingsMCPConnectionsPage = lazy(
 			"./pages/AgentsPage/AgentSettingsPage/AgentSettingsMCPConnectionsPage/AgentSettingsMCPConnectionsPage"
 		),
 );
+const AgentSettingsMCPEventsPage = lazy(
+	() =>
+		import(
+			"./pages/AgentsPage/AgentSettingsPage/AgentSettingsMCPEventsPage/AgentSettingsMCPEventsPage"
+		),
+);
 const AgentSettingsAPIKeysPage = lazy(
 	() =>
 		import(
@@ -531,6 +537,9 @@ const AISettingsUpdateMCPServerPage = lazy(
 
 const AISettingsSkillsPage = lazy(
 	() => import("./pages/AISettingsPage/SkillsPage/SkillsPage"),
+);
+const AISettingsMCPEventsPage = lazy(
+	() => import("./pages/AISettingsPage/MCPEventsPage/MCPEventsPage"),
 );
 
 const GlobalLayout = () => {
@@ -846,6 +855,7 @@ export const router = createBrowserRouter(
 							element={<AISettingsUpdateMCPServerPage />}
 						/>
 						<Route path="skills" element={<AISettingsSkillsPage />} />
+						<Route path="mcp-events" element={<AISettingsMCPEventsPage />} />
 						<Route path="providers" element={<AISettingsProvidersPage />} />
 						<Route
 							path="providers/add"
@@ -946,6 +956,7 @@ export const router = createBrowserRouter(
 							path="mcp-connections"
 							element={<AgentSettingsMCPConnectionsPage />}
 						/>
+						<Route path="mcp-events" element={<AgentSettingsMCPEventsPage />} />
 						<Route
 							path="personal-skills"
 							element={<Navigate to="/agents/settings/skills" replace />}

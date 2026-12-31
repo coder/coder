@@ -332,23 +332,22 @@ export const permittedOrganizations = (
 	};
 };
 
+/** Key of the permissions of the given organizations, in any order. */
+export const organizationsPermissionsKey = (
+	organizationIds: string[] | undefined,
+) => ["organizations", (organizationIds ?? []).toSorted(), "permissions"];
+
 /**
  * Fetch permissions for all provided organizations.
  *
  * If organizations are undefined, return a disabled query.
  */
-const organizationsPermissionsKey = ["organizations"] as const;
-
 export const organizationsPermissions = (
 	organizationIds: string[] | undefined,
 ) => {
 	return {
 		enabled: Boolean(organizationIds),
-		queryKey: [
-			...organizationsPermissionsKey,
-			[...(organizationIds ?? []).sort()],
-			"permissions",
-		],
+		queryKey: organizationsPermissionsKey(organizationIds),
 		queryFn: async () => {
 			// Only request what we need for the sidebar, which is one edit permission
 			// per sub-link (settings, groups, roles, and members pages) that tells us

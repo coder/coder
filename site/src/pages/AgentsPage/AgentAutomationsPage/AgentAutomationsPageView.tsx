@@ -56,6 +56,7 @@ import { LinkWithSearch } from "../components/LinkWithSearch";
 import { SectionHeader } from "../components/SectionHeader";
 import { onRemovalWhileFocused } from "../utils/focus";
 import { AutomationActions } from "./AutomationActions";
+import { AutomationRunReason } from "./AutomationRunReason";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -429,7 +430,11 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 			</TableCell>
 			<TableCell className="min-w-32 whitespace-nowrap">
 				<div className="text-sm">
-					<RunOutcome lastRun={lastRun} />
+					<RunOutcome
+						automation={automation}
+						ownerName={ownerName}
+						organization={organization}
+					/>
 				</div>
 				<AutomationTime
 					{...timeProps}
@@ -451,10 +456,17 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 };
 
 type RunOutcomeProps = {
-	lastRun: ChatAutomation["last_run"];
+	automation: ChatAutomation;
+	ownerName: string;
+	organization: Organization | undefined;
 };
 
-const RunOutcome: React.FC<RunOutcomeProps> = ({ lastRun }) => {
+const RunOutcome: React.FC<RunOutcomeProps> = ({
+	automation,
+	ownerName,
+	organization,
+}) => {
+	const lastRun = automation.last_run;
 	if (!lastRun) {
 		return "No runs yet";
 	}
@@ -472,7 +484,14 @@ const RunOutcome: React.FC<RunOutcomeProps> = ({ lastRun }) => {
 	return (
 		<Tooltip interactive>
 			<TooltipTrigger className="cursor-help">{status}</TooltipTrigger>
-			<TooltipContent>{lastRun.reason.replaceAll("_", " ")}</TooltipContent>
+			<TooltipContent className="max-w-[min(24rem,var(--radix-popper-available-width))]">
+				<AutomationRunReason
+					reason={lastRun.reason}
+					automation={automation}
+					ownerName={ownerName}
+					organization={organization}
+				/>
+			</TooltipContent>
 		</Tooltip>
 	);
 };
