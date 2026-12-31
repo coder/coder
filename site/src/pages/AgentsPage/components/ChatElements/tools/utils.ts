@@ -202,6 +202,23 @@ export const parseStringList = (value: unknown): string[] | null =>
 		typeof item === "string" ? item.trim() : null,
 	)?.filter(Boolean) ?? null;
 
+/**
+ * Error text of a tool result record. Plain-string results count only when
+ * fallbackToString is set.
+ */
+export const getResultErrorMessage = (
+	result: unknown,
+	fallbackToString = false,
+): string | undefined => {
+	const rec = asRecord(result);
+	if (rec) {
+		return asString(rec.error || rec.message) || undefined;
+	}
+	return fallbackToString && typeof result === "string"
+		? result || undefined
+		: undefined;
+};
+
 const getToolInputPayload = (args: unknown): unknown => {
 	const rec = asRecord(args);
 	if (!rec || typeof rec.model_intent !== "string") {

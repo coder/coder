@@ -31,7 +31,7 @@ func newMemoryStore(n int) *memoryStore {
 	store := &memoryStore{memories: make(map[string]chattool.Memory, n)}
 	for i := range n {
 		name := fmt.Sprintf("seeded-%03d", i)
-		store.memories[name] = chattool.Memory{Name: name}
+		store.memories[name] = chattool.Memory{Name: name, Description: name + " description"}
 	}
 	return store
 }
@@ -50,36 +50,43 @@ func (s *memoryStore) Get(_ context.Context, name string) (chattool.Memory, erro
 func (*memoryStore) List(context.Context) ([]chattool.MemoryIndexEntry, error) { return nil, nil }
 
 func (s *memoryStore) Insert(ctx context.Context, input chattool.MemoryInput) (int64, error) {
-	return s.Consolidate(ctx, nil, []chattool.MemoryInput{input})
+	_, count, err := s.Consolidate(ctx, nil, []chattool.MemoryInput{input})
+	return count, err
 }
 
-func (s *memoryStore) Delete(ctx context.Context, name string) error {
-	_, err := s.Consolidate(ctx, []string{name}, nil)
-	return err
+func (s *memoryStore) Delete(ctx context.Context, name string) (chattool.MemoryIndexEntry, error) {
+	deleted, _, err := s.Consolidate(ctx, []string{name}, nil)
+	if err != nil {
+		return chattool.MemoryIndexEntry{}, err
+	}
+	return deleted[0], nil
 }
 
-func (s *memoryStore) Consolidate(_ context.Context, deleteNames []string, saves []chattool.MemoryInput) (int64, error) {
+func (s *memoryStore) Consolidate(_ context.Context, deleteNames []string, saves []chattool.MemoryInput) ([]chattool.MemoryIndexEntry, int64, error) {
 	next := make(map[string]chattool.Memory, len(s.memories))
 	for name, memory := range s.memories {
 		next[name] = memory
 	}
-	for _, name := range deleteNames {
-		if _, ok := next[name]; !ok {
-			return 0, chattool.ErrMemoryNotFound
+	deleted := make([]chattool.MemoryIndexEntry, len(deleteNames))
+	for i, name := range deleteNames {
+		memory, ok := next[name]
+		if !ok {
+			return nil, 0, chattool.ErrMemoryNotFound
 		}
+		deleted[i] = chattool.MemoryIndexEntry{Name: memory.Name, Description: memory.Description}
 		delete(next, name)
 	}
 	for _, input := range saves {
 		if _, ok := next[input.Name]; ok {
-			return 0, chattool.ErrMemoryExists
+			return nil, 0, chattool.ErrMemoryExists
 		}
 		next[input.Name] = chattool.Memory{Name: input.Name, Description: input.Description, Body: input.Body}
 	}
 	if len(next) > chattool.MaxMemories {
-		return 0, chattool.ErrMemoryLimit
+		return nil, 0, chattool.ErrMemoryLimit
 	}
 	s.memories = next
-	return int64(len(next)), nil
+	return deleted, int64(len(next)), nil
 }
 
 func runMemoryTool(t *testing.T, tool fantasy.AgentTool, input string) (fantasy.ToolResponse, map[string]any) {
@@ -91,6 +98,13 @@ func runMemoryTool(t *testing.T, tool fantasy.AgentTool, input string) (fantasy.
 		require.NoError(t, json.Unmarshal([]byte(response.Content), &result))
 	}
 	return response, result
+}
+
+func userResult(t *testing.T, response fantasy.ToolResponse) string {
+	t.Helper()
+	result, err := chattool.UserResultFromMetadata(response.Metadata)
+	require.NoError(t, err)
+	return string(result)
 }
 
 func TestNormalizeMemoryInput(t *testing.T) {
@@ -230,6 +244,16 @@ func TestSaveMemory(t *testing.T) {
 	})
 }
 
+func TestDeleteMemory(t *testing.T) {
+	t.Parallel()
+	store := newMemoryStore(1)
+	response, result := runMemoryTool(t, chattool.DeleteMemory(store, "platform"), `{"name": "SEEDED-000"}`)
+	require.False(t, response.IsError, response.Content)
+	require.Equal(t, map[string]any{"deleted": "seeded-000"}, result, "the model does not get the description again")
+	require.JSONEq(t, `{"deleted": {"name": "seeded-000", "description": "seeded-000 description"}}`, userResult(t, response))
+	require.Empty(t, store.memories)
+}
+
 func TestConsolidateMemory(t *testing.T) {
 	t.Parallel()
 	t.Run("MergesAndMakesRoom", func(t *testing.T) {
@@ -244,6 +268,15 @@ func TestConsolidateMemory(t *testing.T) {
 		}`)
 		require.False(t, response.IsError, response.Content)
 		require.EqualValues(t, chattool.MaxMemories-1, result["count"])
+		require.Equal(t, []any{"seeded-000", "seeded-001", "seeded-002"}, result["deleted"], "the model does not get the descriptions again")
+		require.JSONEq(t, `{
+			"deleted": [
+				{"name": "seeded-000", "description": "seeded-000 description"},
+				{"name": "seeded-001", "description": "seeded-001 description"},
+				{"name": "seeded-002", "description": "seeded-002 description"}
+			],
+			"saved": ["merged", "new-fact"]
+		}`, userResult(t, response))
 		require.Contains(t, result, "warning", "still over the threshold")
 		require.NotContains(t, store.memories, "seeded-000")
 		require.Contains(t, store.memories, "merged")
@@ -326,20 +359,24 @@ func TestProjectMemoryStoreConsolidateIsAtomic(t *testing.T) {
 	require.Equal(t, []string{"create alpha", "create beta"}, takeAudited())
 
 	// A missing delete rolls back the deletes and saves before it.
-	_, err = store.Consolidate(ctx, []string{"alpha", "missing"}, []chattool.MemoryInput{input("gamma")})
+	_, _, err = store.Consolidate(ctx, []string{"alpha", "missing"}, []chattool.MemoryInput{input("gamma")})
 	require.ErrorIs(t, err, chattool.ErrMemoryNotFound)
 	require.Equal(t, []string{"alpha", "beta"}, names())
 
 	// A duplicate save rolls back the deletes before it.
-	_, err = store.Consolidate(ctx, []string{"alpha"}, []chattool.MemoryInput{input("gamma"), input("gamma")})
+	_, _, err = store.Consolidate(ctx, []string{"alpha"}, []chattool.MemoryInput{input("gamma"), input("gamma")})
 	require.ErrorIs(t, err, chattool.ErrMemoryExists)
 	require.Equal(t, []string{"alpha", "beta"}, names())
 	require.Empty(t, takeAudited(), "rolled-back consolidations are not audited")
 
 	// Deletes run first, so a save may reuse a deleted name.
-	count, err := store.Consolidate(ctx, []string{"alpha", "beta"}, []chattool.MemoryInput{input("alpha"), input("merged")})
+	deleted, count, err := store.Consolidate(ctx, []string{"alpha", "beta"}, []chattool.MemoryInput{input("alpha"), input("merged")})
 	require.NoError(t, err)
 	require.EqualValues(t, 2, count)
+	require.Equal(t, []chattool.MemoryIndexEntry{
+		{Name: "alpha", Description: "alpha description"},
+		{Name: "beta", Description: "beta description"},
+	}, deleted)
 	require.Equal(t, []string{"alpha", "merged"}, names())
 	require.Equal(t, []string{"delete alpha", "delete beta", "create alpha", "create merged"}, takeAudited())
 
@@ -348,16 +385,19 @@ func TestProjectMemoryStoreConsolidateIsAtomic(t *testing.T) {
 	for i := range saves {
 		saves[i] = input(fmt.Sprintf("fill-%03d", i))
 	}
-	_, err = store.Consolidate(ctx, nil, saves)
+	_, _, err = store.Consolidate(ctx, nil, saves)
 	require.ErrorIs(t, err, chattool.ErrMemoryLimit)
 	require.Equal(t, []string{"alpha", "merged"}, names())
 	require.Empty(t, takeAudited())
-	count, err = store.Consolidate(ctx, []string{"merged"}, saves)
+	_, count, err = store.Consolidate(ctx, []string{"merged"}, saves)
 	require.NoError(t, err)
 	require.EqualValues(t, chattool.MaxMemories, count)
 	require.Len(t, takeAudited(), 1+len(saves))
 
-	require.NoError(t, store.Delete(ctx, "alpha"))
-	require.ErrorIs(t, store.Delete(ctx, "alpha"), chattool.ErrMemoryNotFound)
+	deletedAlpha, err := store.Delete(ctx, "alpha")
+	require.NoError(t, err)
+	require.Equal(t, chattool.MemoryIndexEntry{Name: "alpha", Description: "alpha description"}, deletedAlpha)
+	_, err = store.Delete(ctx, "alpha")
+	require.ErrorIs(t, err, chattool.ErrMemoryNotFound)
 	require.Equal(t, []string{"delete alpha"}, takeAudited())
 }
