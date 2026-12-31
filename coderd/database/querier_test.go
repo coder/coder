@@ -22049,6 +22049,150 @@ func TestGetAIModels(t *testing.T) {
 	require.Equal(t, []uuid.UUID{repriced.ID, unpriced.ID, retired.ID}, modelIDs(all))
 }
 
+func TestAIModelAllowedGroups(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	model := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID})
+	beta := dbgen.Group(t, db, database.Group{OrganizationID: org.ID, Name: "beta"})
+	alpha := dbgen.Group(t, db, database.Group{OrganizationID: org.ID, Name: "alpha"})
+	deleted := dbgen.Group(t, db, database.Group{OrganizationID: org.ID, Name: "deleted"})
+	otherOrgGroup := dbgen.Group(t, db, database.Group{OrganizationID: otherOrg.ID})
+
+	allowed := func() []uuid.UUID {
+		rows, err := db.GetAIModelAllowedGroups(ctx, model.ID)
+		require.NoError(t, err)
+		ids := make([]uuid.UUID, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.Group.ID)
+		}
+		return ids
+	}
+	insert := func(groupIDs ...uuid.UUID) error {
+		return db.InsertAIModelAllowedGroups(ctx, database.InsertAIModelAllowedGroupsParams{AIModelID: model.ID, GroupIds: groupIDs})
+	}
+
+	require.Empty(t, allowed())
+	require.NoError(t, insert(beta.ID, alpha.ID, deleted.ID))
+	require.Equal(t, []uuid.UUID{alpha.ID, beta.ID, deleted.ID}, allowed(), "ordered by group name")
+
+	// Adding a group that is already on the allowlist keeps its entry.
+	before, err := db.GetAIModelAllowedGroups(ctx, model.ID)
+	require.NoError(t, err)
+	require.NoError(t, insert(alpha.ID))
+	after, err := db.GetAIModelAllowedGroups(ctx, model.ID)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+
+	// A group of another organization cannot be added, and nothing from the
+	// failed insert is kept.
+	err = insert(otherOrgGroup.ID, beta.ID)
+	require.True(t, database.IsForeignKeyViolation(err, database.ForeignKeyAIModelAllowedGroupsGroupIDOrganizationID), "got %v", err)
+	require.Equal(t, []uuid.UUID{alpha.ID, beta.ID, deleted.ID}, allowed())
+
+	// Deleting a group removes it from the allowlist.
+	require.NoError(t, db.DeleteGroupByID(ctx, deleted.ID))
+	require.Equal(t, []uuid.UUID{alpha.ID, beta.ID}, allowed())
+
+	require.NoError(t, db.DeleteAIModelAllowedGroup(ctx, database.DeleteAIModelAllowedGroupParams{AIModelID: model.ID, GroupID: alpha.ID}))
+	require.Equal(t, []uuid.UUID{beta.ID}, allowed())
+
+	require.NoError(t, db.DeleteAIModelAllowedGroups(ctx, model.ID))
+	require.Empty(t, allowed())
+
+	// A retired model keeps its entries, and no groups can be added to it.
+	require.NoError(t, insert(alpha.ID))
+	_, err = db.RetireAIModel(ctx, model.ID)
+	require.NoError(t, err)
+	require.NoError(t, insert(beta.ID))
+	require.Equal(t, []uuid.UUID{alpha.ID}, allowed())
+}
+
+// The group-side lookup lists only active models on providers that are not
+// deleted.
+func TestGetAIModelsAllowedForGroup(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	deletedProvider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	group := dbgen.Group(t, db, database.Group{OrganizationID: org.ID})
+	otherGroup := dbgen.Group(t, db, database.Group{OrganizationID: org.ID})
+
+	modelB := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-b"})
+	modelA := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a"})
+	retired := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-c"})
+	onDeletedProvider := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: deletedProvider.ID, Model: "model-a"})
+	notAllowed := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-d"})
+	for _, m := range []database.AIModel{modelB, modelA, retired, onDeletedProvider} {
+		require.NoError(t, db.InsertAIModelAllowedGroups(ctx, database.InsertAIModelAllowedGroupsParams{AIModelID: m.ID, GroupIds: []uuid.UUID{group.ID}}))
+	}
+	require.NoError(t, db.InsertAIModelAllowedGroups(ctx, database.InsertAIModelAllowedGroupsParams{AIModelID: notAllowed.ID, GroupIds: []uuid.UUID{otherGroup.ID}}))
+	_, err := db.RetireAIModel(ctx, retired.ID)
+	require.NoError(t, err)
+	require.NoError(t, db.DeleteAIProviderByID(ctx, deletedProvider.ID))
+
+	rows, err := db.GetAIModelsAllowedForGroup(ctx, group.ID)
+	require.NoError(t, err)
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.AIModel.ID)
+		require.Equal(t, provider.Name, row.ProviderName)
+	}
+	require.Equal(t, []uuid.UUID{modelA.ID, modelB.ID}, ids)
+}
+
+// Holding the allowlist lock on a model makes a retirement wait until the
+// lock is released.
+func TestGetAIModelByIDForUpdateBlocksRetire(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	model := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID})
+
+	locked := make(chan struct{})
+	release := make(chan struct{})
+	releaseLock := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseLock)
+	lockErr := make(chan error, 1)
+	go func() {
+		lockErr <- db.InTx(func(tx database.Store) error {
+			if _, err := tx.GetAIModelByIDForUpdate(ctx, model.ID); err != nil {
+				return err
+			}
+			close(locked)
+			<-release
+			return nil
+		}, nil)
+	}()
+	testutil.TryReceive(ctx, t, locked)
+
+	retireErr := make(chan error, 1)
+	go func() {
+		_, err := db.RetireAIModel(ctx, model.ID)
+		retireErr <- err
+	}()
+	testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+		var waiting int
+		err := sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'
+			AND query LIKE '%name: RetireAIModel%'`).Scan(&waiting)
+		return err == nil && waiting == 1
+	}, testutil.IntervalFast, "the retirement waits for the lock")
+
+	releaseLock()
+	require.NoError(t, testutil.TryReceive(ctx, t, lockErr))
+	require.NoError(t, testutil.TryReceive(ctx, t, retireErr))
+}
+
 // Retiring a model makes the price lookup fall back to the site-wide price,
 // which the retirement leaves in place.
 func TestGetAIModelPriceForProviderAfterRetire(t *testing.T) {

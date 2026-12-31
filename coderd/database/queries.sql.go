@@ -5066,6 +5066,195 @@ func (q *sqlQuerier) UpsertUserAIBudgetOverride(ctx context.Context, arg UpsertU
 	return i, err
 }
 
+const deleteAIModelAllowedGroup = `-- name: DeleteAIModelAllowedGroup :exec
+DELETE FROM ai_model_allowed_groups
+WHERE ai_model_id = $1::uuid
+	AND group_id = $2::uuid
+`
+
+type DeleteAIModelAllowedGroupParams struct {
+	AIModelID uuid.UUID `db:"ai_model_id" json:"ai_model_id"`
+	GroupID   uuid.UUID `db:"group_id" json:"group_id"`
+}
+
+// Removes one group from a model's allowlist. Removing a group that is not on
+// it succeeds without a change.
+func (q *sqlQuerier) DeleteAIModelAllowedGroup(ctx context.Context, arg DeleteAIModelAllowedGroupParams) error {
+	_, err := q.db.ExecContext(ctx, deleteAIModelAllowedGroup, arg.AIModelID, arg.GroupID)
+	return err
+}
+
+const deleteAIModelAllowedGroups = `-- name: DeleteAIModelAllowedGroups :exec
+DELETE FROM ai_model_allowed_groups
+WHERE ai_model_id = $1::uuid
+`
+
+// Clears a model's allowlist.
+func (q *sqlQuerier) DeleteAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, deleteAIModelAllowedGroups, aiModelID)
+	return err
+}
+
+const getAIModelAllowedGroups = `-- name: GetAIModelAllowedGroups :many
+SELECT
+	ai_model_allowed_groups.created_at AS added_at,
+	groups.id, groups.name, groups.organization_id, groups.avatar_url, groups.quota_allowance, groups.display_name, groups.source, groups.chat_spend_limit_micros
+FROM ai_model_allowed_groups
+JOIN groups ON groups.id = ai_model_allowed_groups.group_id
+WHERE ai_model_allowed_groups.ai_model_id = $1::uuid
+ORDER BY groups.name ASC
+`
+
+type GetAIModelAllowedGroupsRow struct {
+	AddedAt time.Time `db:"added_at" json:"added_at"`
+	Group   Group     `db:"group" json:"group"`
+}
+
+// Returns the groups on a model's allowlist, with when each was added.
+func (q *sqlQuerier) GetAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) ([]GetAIModelAllowedGroupsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIModelAllowedGroups, aiModelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetAIModelAllowedGroupsRow
+	for rows.Next() {
+		var i GetAIModelAllowedGroupsRow
+		if err := rows.Scan(
+			&i.AddedAt,
+			&i.Group.ID,
+			&i.Group.Name,
+			&i.Group.OrganizationID,
+			&i.Group.AvatarURL,
+			&i.Group.QuotaAllowance,
+			&i.Group.DisplayName,
+			&i.Group.Source,
+			&i.Group.ChatSpendLimitMicros,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getAIModelByIDForUpdate = `-- name: GetAIModelByIDForUpdate :one
+SELECT id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+FROM ai_models
+WHERE id = $1::uuid
+FOR UPDATE
+`
+
+// Returns one AI Governance model in any state and locks its row until the
+// transaction ends. Allowlist writes take this lock first, so concurrent
+// changes to one model's allowlist run one after the other, and the model
+// cannot be retired while its allowlist is being changed.
+func (q *sqlQuerier) GetAIModelByIDForUpdate(ctx context.Context, id uuid.UUID) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, getAIModelByIDForUpdate, id)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
+	)
+	return i, err
+}
+
+const getAIModelsAllowedForGroup = `-- name: GetAIModelsAllowedForGroup :many
+SELECT
+	ai_model_allowed_groups.created_at AS added_at,
+	ai_models.id, ai_models.organization_id, ai_models.provider_id, ai_models.model, ai_models.created_at, ai_models.updated_at, ai_models.display_name, ai_models.state,
+	providers.name AS provider_name,
+	providers.display_name AS provider_display_name
+FROM ai_model_allowed_groups
+JOIN ai_models ON ai_models.id = ai_model_allowed_groups.ai_model_id
+JOIN ai_providers AS providers ON providers.id = ai_models.provider_id
+WHERE ai_model_allowed_groups.group_id = $1::uuid
+	AND ai_models.state = 'active'
+	AND NOT providers.deleted
+ORDER BY providers.name ASC, ai_models.model ASC, ai_models.id ASC
+`
+
+type GetAIModelsAllowedForGroupRow struct {
+	AddedAt             time.Time      `db:"added_at" json:"added_at"`
+	AIModel             AIModel        `db:"aimodel" json:"aimodel"`
+	ProviderName        string         `db:"provider_name" json:"provider_name"`
+	ProviderDisplayName sql.NullString `db:"provider_display_name" json:"provider_display_name"`
+}
+
+// Returns the active models whose allowlist includes the group, on providers
+// that are not deleted, with when the group was added.
+func (q *sqlQuerier) GetAIModelsAllowedForGroup(ctx context.Context, groupID uuid.UUID) ([]GetAIModelsAllowedForGroupRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIModelsAllowedForGroup, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetAIModelsAllowedForGroupRow
+	for rows.Next() {
+		var i GetAIModelsAllowedForGroupRow
+		if err := rows.Scan(
+			&i.AddedAt,
+			&i.AIModel.ID,
+			&i.AIModel.OrganizationID,
+			&i.AIModel.ProviderID,
+			&i.AIModel.Model,
+			&i.AIModel.CreatedAt,
+			&i.AIModel.UpdatedAt,
+			&i.AIModel.DisplayName,
+			&i.AIModel.State,
+			&i.ProviderName,
+			&i.ProviderDisplayName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertAIModelAllowedGroups = `-- name: InsertAIModelAllowedGroups :exec
+INSERT INTO ai_model_allowed_groups (ai_model_id, group_id, organization_id)
+SELECT ai_models.id, group_ids.group_id, ai_models.organization_id
+FROM ai_models
+CROSS JOIN unnest($1::uuid[]) AS group_ids(group_id)
+WHERE ai_models.id = $2::uuid
+	AND ai_models.state = 'active'
+ON CONFLICT (ai_model_id, group_id) DO NOTHING
+`
+
+type InsertAIModelAllowedGroupsParams struct {
+	GroupIds  []uuid.UUID `db:"group_ids" json:"group_ids"`
+	AIModelID uuid.UUID   `db:"ai_model_id" json:"ai_model_id"`
+}
+
+// Adds groups to the allowlist of an active model. Groups already on it keep
+// their entry. The organization is taken from the model, so a group of another
+// organization fails the group foreign key. Nothing is inserted for a retired
+// or unknown model, and no error is returned, so callers that need to report
+// that must check the model with GetAIModelByIDForUpdate first.
+func (q *sqlQuerier) InsertAIModelAllowedGroups(ctx context.Context, arg InsertAIModelAllowedGroupsParams) error {
+	_, err := q.db.ExecContext(ctx, insertAIModelAllowedGroups, pq.Array(arg.GroupIds), arg.AIModelID)
+	return err
+}
+
 const getActiveAISeatCount = `-- name: GetActiveAISeatCount :one
 SELECT
 	COUNT(*)

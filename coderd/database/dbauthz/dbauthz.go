@@ -328,6 +328,16 @@ func (q *querier) authorizeAIProviderMetadata(ctx context.Context) error {
 	return err
 }
 
+// authorizeAIModel authorizes an action on one AI Governance model, for queries
+// on rows that belong to the model.
+func (q *querier) authorizeAIModel(ctx context.Context, action policy.Action, aiModelID uuid.UUID) error {
+	model, err := q.db.GetAIModelByID(ctx, aiModelID)
+	if err != nil {
+		return err
+	}
+	return q.authorizeContext(ctx, action, model)
+}
+
 func workspaceTransitionAction(transition database.WorkspaceTransition) (policy.Action, error) {
 	switch transition {
 	case database.WorkspaceTransitionStart:
@@ -2595,6 +2605,24 @@ func (q *querier) DeleteAIGatewayKey(ctx context.Context, id uuid.UUID) (databas
 	return q.db.DeleteAIGatewayKey(ctx, id)
 }
 
+// DeleteAIModelAllowedGroup changes the model's allowlist, so it is authorized
+// as an update of the model.
+func (q *querier) DeleteAIModelAllowedGroup(ctx context.Context, arg database.DeleteAIModelAllowedGroupParams) error {
+	if err := q.authorizeAIModel(ctx, policy.ActionUpdate, arg.AIModelID); err != nil {
+		return err
+	}
+	return q.db.DeleteAIModelAllowedGroup(ctx, arg)
+}
+
+// DeleteAIModelAllowedGroups changes the model's allowlist, so it is authorized
+// as an update of the model.
+func (q *querier) DeleteAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) error {
+	if err := q.authorizeAIModel(ctx, policy.ActionUpdate, aiModelID); err != nil {
+		return err
+	}
+	return q.db.DeleteAIModelAllowedGroups(ctx, aiModelID)
+}
+
 func (q *querier) DeleteAIProviderByID(ctx context.Context, id uuid.UUID) error {
 	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceAIProvider); err != nil {
 		return err
@@ -3448,8 +3476,21 @@ func (q *querier) GetAIGatewayKeyByHashedSecret(ctx context.Context, hashedSecre
 	return q.db.GetAIGatewayKeyByHashedSecret(ctx, hashedSecret)
 }
 
+// GetAIModelAllowedGroups reads the model's allowlist, so it is authorized as a
+// read of the model.
+func (q *querier) GetAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) ([]database.GetAIModelAllowedGroupsRow, error) {
+	if err := q.authorizeAIModel(ctx, policy.ActionRead, aiModelID); err != nil {
+		return nil, err
+	}
+	return q.db.GetAIModelAllowedGroups(ctx, aiModelID)
+}
+
 func (q *querier) GetAIModelByID(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
 	return fetch(q.log, q.auth, q.db.GetAIModelByID)(ctx, id)
+}
+
+func (q *querier) GetAIModelByIDForUpdate(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
+	return fetch(q.log, q.auth, q.db.GetAIModelByIDForUpdate)(ctx, id)
 }
 
 // GetAIModelPriceForProvider reads organization prices when given an
@@ -3477,6 +3518,22 @@ func (q *querier) GetAIModels(ctx context.Context, arg database.GetAIModelsParam
 		return nil, err
 	}
 	return q.db.GetAIModels(ctx, arg)
+}
+
+// GetAIModelsAllowedForGroup requires read on the group and on the AI
+// Governance models of the group's organization.
+func (q *querier) GetAIModelsAllowedForGroup(ctx context.Context, groupID uuid.UUID) ([]database.GetAIModelsAllowedForGroupRow, error) {
+	group, err := q.db.GetGroupByID(ctx, groupID)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionRead, group); err != nil {
+		return nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAIModelConfig.InOrg(group.OrganizationID)); err != nil {
+		return nil, err
+	}
+	return q.db.GetAIModelsAllowedForGroup(ctx, groupID)
 }
 
 func (q *querier) GetAIProviderByID(ctx context.Context, id uuid.UUID) (database.AIProvider, error) {
@@ -7045,6 +7102,15 @@ func (q *querier) InsertAIGatewayKey(ctx context.Context, arg database.InsertAIG
 
 func (q *querier) InsertAIModel(ctx context.Context, arg database.InsertAIModelParams) (database.AIModel, error) {
 	return insert(q.log, q.auth, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID), q.db.InsertAIModel)(ctx, arg)
+}
+
+// InsertAIModelAllowedGroups changes the model's allowlist, so it is authorized
+// as an update of the model.
+func (q *querier) InsertAIModelAllowedGroups(ctx context.Context, arg database.InsertAIModelAllowedGroupsParams) error {
+	if err := q.authorizeAIModel(ctx, policy.ActionUpdate, arg.AIModelID); err != nil {
+		return err
+	}
+	return q.db.InsertAIModelAllowedGroups(ctx, arg)
 }
 
 // InsertAIModelOrgPrice changes the price of the model, so it is authorized as
