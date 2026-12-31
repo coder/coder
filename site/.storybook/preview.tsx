@@ -20,18 +20,8 @@ DecoratorHelpers.initializeThemeState(Object.keys(themes), "dark");
 
 MotionGlobalConfig.skipAnimations = isPixel();
 
-// Two Radix modal-layer behaviors race play functions under pixel, so both
-// are neutralized there only; vitest, Storybook dev, and the app keep their
-// animations and layer behavior.
-// 1. Exit-animating layers stay mounted (with body pointer-events locked and
-//    background aria-hidden) until their CSS animation ends, so animations
-//    are disabled outright and open/close becomes synchronous. Near-zero
-//    durations are not enough: the cleanup then lands one frame after a
-//    play's next query.
-// 2. Opening a modal locks body pointer-events in an effect but re-renders
-//    the dialog content with inline pointer-events auto one commit later; a
-//    play's first interaction can land inside that window, so dialog
-//    surfaces are pre-granted pointer-events auto.
+// Radix exit animations and modal pointer-event setup can race Pixel play interactions.
+// Disable both only for Pixel; normal Storybook and app behavior stays unchanged.
 if (isPixel()) {
 	const style = document.createElement("style");
 	style.textContent = `
@@ -71,6 +61,14 @@ export const parameters: Parameters = {
 				styles: {
 					height: "844px",
 					width: "390px",
+				},
+				type: "mobile",
+			},
+			shortMobile256: {
+				name: "Short mobile (320x256)",
+				styles: {
+					height: "256px",
+					width: "320px",
 				},
 				type: "mobile",
 			},

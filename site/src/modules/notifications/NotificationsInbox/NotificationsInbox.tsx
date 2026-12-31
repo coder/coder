@@ -8,6 +8,7 @@ import type {
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { createStreamNotice } from "#/utils/streamNotice";
+import type { InboxButtonVariant } from "./InboxButton";
 import { InboxPopover } from "./InboxPopover";
 
 /** Query key for loaded inbox rows, including live rows and "load more" pages. */
@@ -47,6 +48,7 @@ function mergeNewestPage(
 
 type NotificationsInboxProps = {
 	defaultOpen?: boolean;
+	triggerVariant?: InboxButtonVariant;
 	fetchNotifications: (
 		startingBeforeId?: string,
 	) => Promise<ListInboxNotificationsResponse>;
@@ -58,6 +60,7 @@ type NotificationsInboxProps = {
 
 export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 	defaultOpen,
+	triggerVariant,
 	fetchNotifications,
 	markAllAsRead,
 	markNotificationAsRead,
@@ -194,6 +197,7 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 	return (
 		<InboxPopover
 			defaultOpen={defaultOpen}
+			triggerVariant={triggerVariant}
 			notifications={inboxRes?.notifications}
 			unreadCount={inboxRes?.unread_count ?? 0}
 			error={error}
