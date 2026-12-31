@@ -35226,7 +35226,7 @@
 					"type": "string"
 				},
 				"share_end_cause": {
-					"enum": ["expired", "revoked", "workspace_deleted"],
+					"enum": ["expired", "revoked", "workspace_deleted", "replaced"],
 					"allOf": [
 						{
 							"$ref": "#/definitions/codersdk.WorkspaceShareEndCause"
@@ -36741,11 +36741,12 @@
 		},
 		"codersdk.WorkspaceShareEndCause": {
 			"type": "string",
-			"enum": ["expired", "revoked", "workspace_deleted"],
+			"enum": ["expired", "revoked", "workspace_deleted", "replaced"],
 			"x-enum-varnames": [
 				"WorkspaceShareEndCauseExpired",
 				"WorkspaceShareEndCauseRevoked",
-				"WorkspaceShareEndCauseWorkspaceDeleted"
+				"WorkspaceShareEndCauseWorkspaceDeleted",
+				"WorkspaceShareEndCauseReplaced"
 			]
 		},
 		"codersdk.WorkspaceSharingSettings": {

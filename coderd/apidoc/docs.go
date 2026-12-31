@@ -38018,7 +38018,8 @@ const docTemplate = `{
                     "enum": [
                         "expired",
                         "revoked",
-                        "workspace_deleted"
+                        "workspace_deleted",
+                        "replaced"
                     ],
                     "allOf": [
                         {
@@ -39591,12 +39592,14 @@ const docTemplate = `{
             "enum": [
                 "expired",
                 "revoked",
-                "workspace_deleted"
+                "workspace_deleted",
+                "replaced"
             ],
             "x-enum-varnames": [
                 "WorkspaceShareEndCauseExpired",
                 "WorkspaceShareEndCauseRevoked",
-                "WorkspaceShareEndCauseWorkspaceDeleted"
+                "WorkspaceShareEndCauseWorkspaceDeleted",
+                "WorkspaceShareEndCauseReplaced"
             ]
         },
         "codersdk.WorkspaceSharingSettings": {

@@ -283,9 +283,25 @@ func removedShareUsers(req codersdk.UpdateWorkspaceACL) []uuid.UUID {
 	return removed
 }
 
-// endRequestedShares records on accepted requests that their access was
-// removed before its end time. A nil list of requesters means all of them.
-func (api *API) endRequestedShares(ctx context.Context, tx database.Store, workspaceID uuid.UUID, requesters []uuid.UUID) ([]database.WorkspaceAccessRequest, error) {
+// replacedShareUsers returns the users a share update writes an entry for.
+// A new entry replaces whatever entry the user had.
+func replacedShareUsers(req codersdk.UpdateWorkspaceACL) []uuid.UUID {
+	replaced := []uuid.UUID{}
+	for id, role := range req.UserRoles {
+		if role == codersdk.WorkspaceRoleDeleted {
+			continue
+		}
+		if userID, err := uuid.Parse(id); err == nil {
+			replaced = append(replaced, userID)
+		}
+	}
+	return replaced
+}
+
+// endRequestedShares records on accepted requests that their access ended
+// before its end time, for the given cause. A nil list of requesters means
+// all of them.
+func (api *API) endRequestedShares(ctx context.Context, tx database.Store, workspaceID uuid.UUID, requesters []uuid.UUID, cause database.WorkspaceShareEndCause) ([]database.WorkspaceAccessRequest, error) {
 	if !api.Experiments.Enabled(codersdk.ExperimentWorkspaceAccessRequests) {
 		return nil, nil
 	}
@@ -297,7 +313,7 @@ func (api *API) endRequestedShares(ctx context.Context, tx database.Store, works
 		AllRequesters: requesters == nil,
 		RequesterIds:  requesters,
 		EndedAt:       sql.NullTime{Time: dbtime.Now(), Valid: true},
-		Cause:         database.NullWorkspaceShareEndCause{WorkspaceShareEndCause: database.WorkspaceShareEndCauseRevoked, Valid: true},
+		Cause:         database.NullWorkspaceShareEndCause{WorkspaceShareEndCause: cause, Valid: true},
 	})
 	if err != nil {
 		return nil, xerrors.Errorf("end requested shares: %w", err)
@@ -305,14 +321,14 @@ func (api *API) endRequestedShares(ctx context.Context, tx database.Store, works
 	return ended, nil
 }
 
-// auditRevokedShares records that requested access was taken back early.
-// The share list change itself is already in the audit entry of the call
-// that removed the entry.
-func (api *API) auditRevokedShares(ctx context.Context, r *http.Request, workspace database.WorkspaceTable, ended []database.WorkspaceAccessRequest) {
+// auditEndedShares records that requested access was taken back or replaced
+// early. The share list change itself is already in the audit entry of the
+// call that changed the entry.
+func (api *API) auditEndedShares(ctx context.Context, r *http.Request, workspace database.WorkspaceTable, ended []database.WorkspaceAccessRequest) {
 	for _, request := range ended {
 		api.auditWorkspaceAccess(ctx, r, workspace, workspace, shareexpiry.AuditFields{
 			Event:     shareexpiry.EventShareEnded,
-			Cause:     string(database.WorkspaceShareEndCauseRevoked),
+			Cause:     string(request.ShareEndCause.WorkspaceShareEndCause),
 			UserID:    request.RequesterID,
 			RequestID: request.ID,
 			ExpiresAt: request.ShareExpiresAt.Time,

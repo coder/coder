@@ -855,7 +855,8 @@ CREATE TYPE workspace_secret_source AS ENUM (
 CREATE TYPE workspace_share_end_cause AS ENUM (
     'expired',
     'revoked',
-    'workspace_deleted'
+    'workspace_deleted',
+    'replaced'
 );
 
 CREATE TYPE workspace_transition AS ENUM (

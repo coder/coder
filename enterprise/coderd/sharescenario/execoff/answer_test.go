@@ -190,20 +190,30 @@ func TestOwnerSharesAgainOverRequestedAccess(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.Accept(uma, request))
 
-	// The owner decides the admin can stay, and shares with no end.
+	// The owner decides the admin can stay, and shares with no end. That is
+	// the owner's own share, so the request ends here.
 	require.NoError(t, s.Share(uma, ws, ana, codersdk.WorkspaceRoleUse))
+	s.Assert(
+		s.EntryHasNoEnd(ws, ana),
+		s.RequestedShareEnded(uma, ws, ana, codersdk.WorkspaceShareEndCauseReplaced),
+		s.Audited(ws, shareexpiry.EventShareEnded, ana, string(codersdk.WorkspaceShareEndCauseReplaced), 1),
+	)
+
 	s.Advance(2 * time.Hour)
 	require.Zero(t, s.Cleanup().SharesEnded)
 	s.Assert(
 		s.EntryHasNoEnd(ws, ana),
 		s.Allowed(s.CanSSH(ana, ws)),
-		// The request stays open for as long as the entry it gave exists.
-		s.RequestIs(uma, ws, ana, accepted),
 	)
-	s.Assert(s.Refused(s.Requested(ana, ws, "More.", time.Hour), http.StatusConflict))
 
+	// Removing the owner's share is an ordinary unshare. The request keeps
+	// the cause it ended with.
 	require.NoError(t, s.Unshare(uma, ws, ana))
-	s.Assert(s.RequestedShareEnded(uma, ws, ana, codersdk.WorkspaceShareEndCauseRevoked))
+	s.Assert(
+		s.NoEntry(ws, ana),
+		s.RequestedShareEnded(uma, ws, ana, codersdk.WorkspaceShareEndCauseReplaced),
+		s.Audited(ws, shareexpiry.EventShareEnded, ana, string(codersdk.WorkspaceShareEndCauseRevoked), 0),
+	)
 }
 
 //nolint:paralleltest // Owner access off changes the built-in roles for the process.

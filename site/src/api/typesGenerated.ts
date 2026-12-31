@@ -14756,11 +14756,13 @@ export const WorkspaceSecretRemovalWithFieldsDetail =
 // From codersdk/workspaceaccessrequests.go
 export type WorkspaceShareEndCause =
 	| "expired"
+	| "replaced"
 	| "revoked"
 	| "workspace_deleted";
 
 export const WorkspaceShareEndCauses: WorkspaceShareEndCause[] = [
 	"expired",
+	"replaced",
 	"revoked",
 	"workspace_deleted",
 ];

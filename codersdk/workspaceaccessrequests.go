@@ -30,6 +30,10 @@ const (
 	// WorkspaceShareEndCauseWorkspaceDeleted is access that was still
 	// running when its workspace was deleted.
 	WorkspaceShareEndCauseWorkspaceDeleted WorkspaceShareEndCause = "workspace_deleted"
+	// WorkspaceShareEndCauseReplaced is access that the workspace owner
+	// replaced by sharing with the requester again. The requester keeps
+	// the access the owner gave, which no longer belongs to the request.
+	WorkspaceShareEndCauseReplaced WorkspaceShareEndCause = "replaced"
 )
 
 // WorkspaceAccessRequest is a request by one user for time-limited access
@@ -54,7 +58,7 @@ type WorkspaceAccessRequest struct {
 	// ShareEndedAt is when that access was removed, at its end time or
 	// earlier.
 	ShareEndedAt  *time.Time             `json:"share_ended_at,omitempty" format:"date-time"`
-	ShareEndCause WorkspaceShareEndCause `json:"share_end_cause,omitempty" enums:"expired,revoked,workspace_deleted"`
+	ShareEndCause WorkspaceShareEndCause `json:"share_end_cause,omitempty" enums:"expired,revoked,workspace_deleted,replaced"`
 }
 
 type CreateWorkspaceAccessRequest struct {

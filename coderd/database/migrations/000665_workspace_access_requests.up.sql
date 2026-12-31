@@ -10,7 +10,8 @@ CREATE TYPE workspace_access_request_status AS ENUM (
 CREATE TYPE workspace_share_end_cause AS ENUM (
 	'expired',
 	'revoked',
-	'workspace_deleted'
+	'workspace_deleted',
+	'replaced'
 );
 
 CREATE TABLE workspace_access_requests (

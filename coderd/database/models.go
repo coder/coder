@@ -5587,6 +5587,7 @@ const (
 	WorkspaceShareEndCauseExpired          WorkspaceShareEndCause = "expired"
 	WorkspaceShareEndCauseRevoked          WorkspaceShareEndCause = "revoked"
 	WorkspaceShareEndCauseWorkspaceDeleted WorkspaceShareEndCause = "workspace_deleted"
+	WorkspaceShareEndCauseReplaced         WorkspaceShareEndCause = "replaced"
 )
 
 func (e *WorkspaceShareEndCause) Scan(src interface{}) error {
@@ -5628,7 +5629,8 @@ func (e WorkspaceShareEndCause) Valid() bool {
 	switch e {
 	case WorkspaceShareEndCauseExpired,
 		WorkspaceShareEndCauseRevoked,
-		WorkspaceShareEndCauseWorkspaceDeleted:
+		WorkspaceShareEndCauseWorkspaceDeleted,
+		WorkspaceShareEndCauseReplaced:
 		return true
 	}
 	return false
@@ -5639,6 +5641,7 @@ func AllWorkspaceShareEndCauseValues() []WorkspaceShareEndCause {
 		WorkspaceShareEndCauseExpired,
 		WorkspaceShareEndCauseRevoked,
 		WorkspaceShareEndCauseWorkspaceDeleted,
+		WorkspaceShareEndCauseReplaced,
 	}
 }
 
