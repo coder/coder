@@ -42,7 +42,7 @@ const BREADCRUMB_SEGMENT_CLASS = cn(
 	"m-0 p-0 bg-transparent text-inherit rounded-sm",
 	"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
 );
-const BREADCRUMB_TEXT_CLASS = "overflow-x-hidden text-ellipsis";
+const BREADCRUMB_TEXT_CLASS = "overflow-hidden text-ellipsis";
 
 type WorkspaceTopbarProps = {
 	isUpdating: boolean;
