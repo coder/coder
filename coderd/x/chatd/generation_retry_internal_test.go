@@ -126,6 +126,20 @@ func TestRetryGenerationPhase(t *testing.T) {
 		require.Equal(t, 1, calls)
 	})
 
+	t.Run("StaleHistoryExitsWithoutRetry", func(t *testing.T) {
+		t.Parallel()
+		starter := newGenerationPhaseTestStarter(t, quartz.NewMock(t).WithLogger(quartz.NoOpLogger))
+		ctx := testutil.Context(t, testutil.WaitShort)
+		calls := 0
+		stale := xerrors.Errorf("history version changed: %w", errTaskExpectedExit)
+		_, err := retryGenerationPhase(ctx, starter, "decide", func() (generationDecision, error) {
+			calls++
+			return generationDecision{}, stale
+		})
+		require.ErrorIs(t, err, stale)
+		require.Equal(t, 1, calls)
+	})
+
 	t.Run("ContextCanceledExitsCleanly", func(t *testing.T) {
 		t.Parallel()
 		starter := newGenerationPhaseTestStarter(t, quartz.NewMock(t).WithLogger(quartz.NoOpLogger))

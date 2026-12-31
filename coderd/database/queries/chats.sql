@@ -3246,3 +3246,145 @@ SELECT (
 FROM chats c
 CROSS JOIN active
 WHERE c.id = @chat_id::uuid;
+
+-- name: GetChatGenerationState :one
+-- The real prompt, last assistant, and compaction marker can all belong
+-- to different revisions. Only the most recent assistant needs a body.
+-- Bind the chat ID as a subquery to favor per-chat indexes over walking
+-- the global primary key backwards for large chats with no recent rows.
+WITH visible AS NOT MATERIALIZED (
+    SELECT *
+    FROM chat_messages
+    WHERE chat_id = (SELECT @chat_id::uuid)
+      AND NOT deleted
+      AND visibility IN ('user', 'both')
+), prompts AS MATERIALIZED (
+    SELECT id, created_at
+    FROM visible
+    WHERE NOT compressed AND role = 'user'
+    ORDER BY id DESC
+    LIMIT 2
+), assistant AS MATERIALIZED (
+    SELECT
+        id,
+        CASE WHEN content IS NULL THEN 1::smallint ELSE content_version END AS content_version,
+        (CASE
+            WHEN content_version = 1 AND jsonb_typeof(content) = 'array'
+            THEN COALESCE(
+                (SELECT jsonb_agg(
+                    CASE WHEN item->>'type' = 'tool-result' AND item->>'tool_name' <> 'advisor'
+                         THEN item - 'result'
+                         ELSE item
+                    END ORDER BY ord)
+                 FROM jsonb_array_elements(content) WITH ORDINALITY x(item, ord)),
+                '[]'::jsonb)
+            ELSE content
+        END)::jsonb AS content
+    FROM visible
+    WHERE NOT compressed AND role = 'assistant'
+    ORDER BY id DESC
+    LIMIT 1
+), turn AS (
+    SELECT
+        COALESCE(MAX(id), 0)::bigint AS latest_user_id,
+        (CASE WHEN COUNT(*) > 1 THEN MIN(id) ELSE 0 END)::bigint AS prior_user_id
+    FROM prompts
+)
+SELECT
+    turn.latest_user_id,
+    turn.prior_user_id,
+    COALESCE((SELECT created_at FROM prompts ORDER BY id DESC LIMIT 1), 'epoch')::timestamptz AS latest_prompt_time,
+    EXISTS(SELECT 1 FROM visible WHERE role = 'assistant') AS any_assistant_exists,
+    COALESCE((SELECT id FROM visible WHERE NOT compressed ORDER BY id DESC LIMIT 1), 0)::bigint AS latest_visible_id,
+    COALESCE(assistant.id, 0)::bigint AS latest_assistant_id,
+    COALESCE(assistant.content_version, 1)::smallint AS latest_assistant_content_version,
+    COALESCE(assistant.content, '[]'::jsonb)::jsonb AS latest_assistant_content,
+    (SELECT COUNT(*)::bigint FROM visible WHERE NOT compressed AND role = 'assistant' AND id > turn.latest_user_id) AS step_count
+FROM turn
+LEFT JOIN assistant ON true;
+
+-- name: GetChatGenerationToolResults :many
+-- Only advisor accounting inspects the result body. Keep call IDs, errors,
+-- and part order for every tool, including calls rejected by hooks. This
+-- projection must never be used to build the provider prompt.
+SELECT
+    id,
+    created_at,
+    (CASE WHEN content IS NULL THEN 1 ELSE content_version END)::smallint AS content_version,
+    (CASE
+        WHEN content IS NULL THEN '[]'::jsonb
+        WHEN content_version = 1 AND jsonb_typeof(content) = 'array'
+        THEN COALESCE(
+            (SELECT jsonb_agg(
+                CASE WHEN item->>'type' = 'tool-result' AND item->>'tool_name' <> 'advisor'
+                     THEN item - 'result'
+                     ELSE item
+                END ORDER BY ord)
+             FROM jsonb_array_elements(content) WITH ORDINALITY x(item, ord)),
+            '[]'::jsonb)
+        ELSE content
+    END)::jsonb AS content
+FROM chat_messages
+WHERE chat_id = (SELECT @chat_id::uuid)
+  AND NOT deleted
+  AND NOT compressed
+  AND role = 'tool'
+  AND visibility IN ('user', 'both')
+  AND id > @after_id::bigint
+ORDER BY id ASC
+LIMIT @page_size::int;
+
+-- name: GetChatGenerationBoundaries :many
+-- Returns the latest visible compressed rows strictly before @before_id
+-- (pass 0 for no upper bound), newest first. Used by the generation loop
+-- to locate the compaction context boundary.
+SELECT
+    id,
+    role,
+    content_version,
+    content
+FROM chat_messages
+WHERE chat_id = (SELECT @chat_id::uuid)
+  AND compressed
+  AND NOT deleted
+  AND visibility IN ('user', 'both')
+  AND CASE WHEN @before_id::bigint > 0 THEN id < @before_id::bigint ELSE true END
+ORDER BY id DESC
+LIMIT @page_size::int;
+
+-- name: GetChatGenerationFirstAssistant :one
+-- Returns the earliest uncompressed visible assistant message after @after_id.
+-- Only the token-count fields are needed (usage accounting).
+SELECT
+    id,
+    input_tokens,
+    output_tokens,
+    total_tokens,
+    reasoning_tokens,
+    cache_creation_tokens,
+    cache_read_tokens
+FROM chat_messages
+WHERE chat_id = (SELECT @chat_id::uuid)
+  AND role = 'assistant'
+  AND NOT compressed
+  AND NOT deleted
+  AND visibility IN ('user', 'both')
+  AND id > @after_id::bigint
+ORDER BY id ASC
+LIMIT 1;
+
+-- name: GetChatGenerationPromptID :one
+-- Returns the ID of the last real (non-compressed, visible, role=user)
+-- prompt message. Returns 0 when no such message exists.
+SELECT COALESCE(
+    (SELECT id
+     FROM chat_messages
+     WHERE chat_id = (SELECT @chat_id::uuid)
+       AND role = 'user'
+       AND NOT compressed
+       AND NOT deleted
+       AND visibility IN ('user', 'both')
+     ORDER BY id DESC
+     LIMIT 1),
+    0
+)::bigint AS id;

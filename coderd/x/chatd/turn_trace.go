@@ -323,8 +323,7 @@ func triggerMessageTime(messages []database.ChatMessage, dynamicTools map[string
 	return triggerAt
 }
 
-func turnTriggerTime(chat database.Chat, messages []database.ChatMessage) time.Time {
-	triggerAt := triggerMessageTime(messages, dynamicToolNamesFromChat(chat))
+func turnTriggerTime(chat database.Chat, triggerAt time.Time) time.Time {
 	if chat.CompactionRequestedAt.Valid && chat.CompactionRequestedAt.Time.After(triggerAt) {
 		triggerAt = chat.CompactionRequestedAt.Time
 	}

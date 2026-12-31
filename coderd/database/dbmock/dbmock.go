@@ -3595,6 +3595,81 @@ func (mr *MockStoreMockRecorder) GetChatGatewayAPIKey(ctx, arg any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatGatewayAPIKey", reflect.TypeOf((*MockStore)(nil).GetChatGatewayAPIKey), ctx, arg)
 }
 
+// GetChatGenerationBoundaries mocks base method.
+func (m *MockStore) GetChatGenerationBoundaries(ctx context.Context, arg database.GetChatGenerationBoundariesParams) ([]database.GetChatGenerationBoundariesRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatGenerationBoundaries", ctx, arg)
+	ret0, _ := ret[0].([]database.GetChatGenerationBoundariesRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatGenerationBoundaries indicates an expected call of GetChatGenerationBoundaries.
+func (mr *MockStoreMockRecorder) GetChatGenerationBoundaries(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatGenerationBoundaries", reflect.TypeOf((*MockStore)(nil).GetChatGenerationBoundaries), ctx, arg)
+}
+
+// GetChatGenerationFirstAssistant mocks base method.
+func (m *MockStore) GetChatGenerationFirstAssistant(ctx context.Context, arg database.GetChatGenerationFirstAssistantParams) (database.GetChatGenerationFirstAssistantRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatGenerationFirstAssistant", ctx, arg)
+	ret0, _ := ret[0].(database.GetChatGenerationFirstAssistantRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatGenerationFirstAssistant indicates an expected call of GetChatGenerationFirstAssistant.
+func (mr *MockStoreMockRecorder) GetChatGenerationFirstAssistant(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatGenerationFirstAssistant", reflect.TypeOf((*MockStore)(nil).GetChatGenerationFirstAssistant), ctx, arg)
+}
+
+// GetChatGenerationPromptID mocks base method.
+func (m *MockStore) GetChatGenerationPromptID(ctx context.Context, chatID uuid.UUID) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatGenerationPromptID", ctx, chatID)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatGenerationPromptID indicates an expected call of GetChatGenerationPromptID.
+func (mr *MockStoreMockRecorder) GetChatGenerationPromptID(ctx, chatID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatGenerationPromptID", reflect.TypeOf((*MockStore)(nil).GetChatGenerationPromptID), ctx, chatID)
+}
+
+// GetChatGenerationState mocks base method.
+func (m *MockStore) GetChatGenerationState(ctx context.Context, chatID uuid.UUID) (database.GetChatGenerationStateRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatGenerationState", ctx, chatID)
+	ret0, _ := ret[0].(database.GetChatGenerationStateRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatGenerationState indicates an expected call of GetChatGenerationState.
+func (mr *MockStoreMockRecorder) GetChatGenerationState(ctx, chatID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatGenerationState", reflect.TypeOf((*MockStore)(nil).GetChatGenerationState), ctx, chatID)
+}
+
+// GetChatGenerationToolResults mocks base method.
+func (m *MockStore) GetChatGenerationToolResults(ctx context.Context, arg database.GetChatGenerationToolResultsParams) ([]database.GetChatGenerationToolResultsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatGenerationToolResults", ctx, arg)
+	ret0, _ := ret[0].([]database.GetChatGenerationToolResultsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatGenerationToolResults indicates an expected call of GetChatGenerationToolResults.
+func (mr *MockStoreMockRecorder) GetChatGenerationToolResults(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatGenerationToolResults", reflect.TypeOf((*MockStore)(nil).GetChatGenerationToolResults), ctx, arg)
+}
+
 // GetChatHeartbeat mocks base method.
 func (m *MockStore) GetChatHeartbeat(ctx context.Context, arg database.GetChatHeartbeatParams) (database.ChatHeartbeat, error) {
 	m.ctrl.T.Helper()

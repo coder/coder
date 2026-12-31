@@ -90,16 +90,6 @@ type stopNudgeTracker struct {
 	pending bool
 }
 
-// stopNudgeKey identifies the current turn by its prompt row. Model
-// visibility user rows are hook context, not prompts.
-func stopNudgeKey(messages []database.ChatMessage) int64 {
-	index := lastUserPromptIndex(messages)
-	if index == -1 {
-		return 0
-	}
-	return messages[index].ID
-}
-
 func (t *stopNudgeTracker) claim(turnKey int64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()

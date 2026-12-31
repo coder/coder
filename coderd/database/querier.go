@@ -578,6 +578,25 @@ type sqlcQuerier interface {
 	GetChatFileMetadataByChatID(ctx context.Context, chatID uuid.UUID) ([]GetChatFileMetadataByChatIDRow, error)
 	GetChatFilesByIDs(ctx context.Context, ids []uuid.UUID) ([]ChatFile, error)
 	GetChatGatewayAPIKey(ctx context.Context, arg GetChatGatewayAPIKeyParams) (APIKey, error)
+	// Returns the latest visible compressed rows strictly before @before_id
+	// (pass 0 for no upper bound), newest first. Used by the generation loop
+	// to locate the compaction context boundary.
+	GetChatGenerationBoundaries(ctx context.Context, arg GetChatGenerationBoundariesParams) ([]GetChatGenerationBoundariesRow, error)
+	// Returns the earliest uncompressed visible assistant message after @after_id.
+	// Only the token-count fields are needed (usage accounting).
+	GetChatGenerationFirstAssistant(ctx context.Context, arg GetChatGenerationFirstAssistantParams) (GetChatGenerationFirstAssistantRow, error)
+	// Returns the ID of the last real (non-compressed, visible, role=user)
+	// prompt message. Returns 0 when no such message exists.
+	GetChatGenerationPromptID(ctx context.Context, chatID uuid.UUID) (int64, error)
+	// The real prompt, last assistant, and compaction marker can all belong
+	// to different revisions. Only the most recent assistant needs a body.
+	// Bind the chat ID as a subquery to favor per-chat indexes over walking
+	// the global primary key backwards for large chats with no recent rows.
+	GetChatGenerationState(ctx context.Context, chatID uuid.UUID) (GetChatGenerationStateRow, error)
+	// Only advisor accounting inspects the result body. Keep call IDs, errors,
+	// and part order for every tool, including calls rejected by hooks. This
+	// projection must never be used to build the provider prompt.
+	GetChatGenerationToolResults(ctx context.Context, arg GetChatGenerationToolResultsParams) ([]GetChatGenerationToolResultsRow, error)
 	GetChatHeartbeat(ctx context.Context, arg GetChatHeartbeatParams) (ChatHeartbeat, error)
 	// GetChatIncludeDefaultSystemPrompt preserves the legacy default
 	// for deployments created before the explicit include-default toggle.
