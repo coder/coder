@@ -128,7 +128,7 @@ func TestStageSpanRoundTripper(t *testing.T) {
 			base.seen = &seen
 			transport := &stageSpanRoundTripper{base: base, stages: tracer, stageModel: stageModel}
 
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://provider.example/v1/messages", nil)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://provider.example/v1/messages", strings.NewReader("{}"))
 			require.NoError(t, err)
 			resp, err := transport.RoundTrip(req)
 			if test.wantErr {
@@ -154,6 +154,7 @@ func TestStageSpanRoundTripper(t *testing.T) {
 			}
 			require.Subset(t, span.Attributes(), []attribute.KeyValue{
 				attribute.String(chatloop.AttrHTTPMethod, http.MethodPost),
+				attribute.Int64("http.request.body.size", 2),
 				attribute.String(chatloop.AttrProviderType, stageModel.ProviderType),
 				attribute.String(chatloop.AttrModel, stageModel.Model),
 				attribute.String(chatloop.AttrReasoningEffort, stageModel.Effort),

@@ -125,6 +125,9 @@ func (t *stageSpanRoundTripper) RoundTrip(req *http.Request) (*http.Response, er
 		attribute.String(chatloop.AttrHTTPMethod, req.Method),
 	)
 	span.SetModel(t.stageModel)
+	if req.ContentLength > 0 {
+		span.SetAttributes(attribute.Int64("http.request.body.size", req.ContentLength))
+	}
 	resp, err := t.base.RoundTrip(req.WithContext(ctx))
 	if resp != nil {
 		span.SetAttributes(attribute.Int(chatloop.AttrHTTPStatusCode, resp.StatusCode))

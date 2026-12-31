@@ -2,9 +2,11 @@ package chatd
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -23,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatretry"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatsanitize"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
@@ -294,6 +297,57 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 	}
 }
 
+// A provider's byte limit can bind before the token threshold. Require
+// fresh assistant history so a rejected continuation cannot compact the
+// same summary and pending user messages forever.
+func hasCompactableHistory(prepared turnEnvironment) bool {
+	if prepared.Compaction == nil {
+		return false
+	}
+	_, fresh := firstUncompressedAssistantAfter(prepared.Messages, latestContextBoundaryIndex(prepared.Messages))
+	return fresh && !pendingPromptDominates(prepared)
+}
+
+func automaticCompactionEnabled(compaction *generationCompaction) bool {
+	trigger := compactionTrigger{
+		thresholdPercent: generationCompactionThreshold(compaction),
+		contextLimit:     generationCompactionContextLimit(compaction),
+	}
+	return trigger.enabled()
+}
+
+// Compaction replays the pending tail unchanged. Avoid a lossy summary
+// when that tail is at least as large as the history we can replace.
+// System instructions are rebuilt on every turn, not compressed away.
+func pendingPromptDominates(prepared turnEnvironment) bool {
+	history := prepared.Compaction.Options.Messages
+	if len(history) >= len(prepared.Prompt) {
+		return false
+	}
+	// A 413 need not report the provider limit. Prefer keeping history
+	// when most bytes would be replayed even after compaction.
+	pendingBytes := estimatedConversationBytes(prepared.Prompt[len(history):])
+	return pendingBytes > 0 && pendingBytes >= estimatedConversationBytes(history)
+}
+
+func estimatedConversationBytes(messages []fantasy.Message) int {
+	var size int
+	for _, msg := range messages {
+		if msg.Role == fantasy.MessageRoleSystem {
+			continue
+		}
+		for _, part := range msg.Content {
+			// Tool media is already base64, but uploads hold raw bytes.
+			if file, ok := fantasy.AsMessagePart[fantasy.FilePart](part); ok {
+				size += base64.StdEncoding.EncodedLen(len(file.Data))
+			} else {
+				size += chatloop.ContentPartSize(part) + chatsanitize.EncryptedReasoningBytes(part)
+			}
+		}
+	}
+	return size
+}
+
 func generationCompactionThreshold(compaction *generationCompaction) int32 {
 	if compaction == nil {
 		return 0
@@ -526,6 +580,7 @@ func (s *taskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskS
 		input.TurnID = uuid.New()
 	}
 	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID)
+	input.summaryRetry = &chatloop.SummaryRetryState{}
 	deletedToolCallsChecked := false
 	for {
 		chat, messages, err := loadGenerationState(ctx, machine, input)
@@ -697,6 +752,13 @@ func (s *taskStarter) runGenerationStep(
 		return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
 	}
 
+	// Retry a transient summary failure without resending the rejected
+	// assistant request. Recheck eligibility after reloading the turn.
+	if decision.kind == generationActionGenerateAssistant && input.oversizedHistoryVersion != 0 &&
+		input.oversizedHistoryVersion == input.HistoryVersion && hasCompactableHistory(prepared) && automaticCompactionEnabled(prepared.Compaction) {
+		decision.kind = generationActionCompact
+		prepared.Compaction.Options.Force = true
+	}
 	stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(decision.kind)))
 	var actionErr error
 	switch decision.kind {
@@ -708,6 +770,34 @@ func (s *taskStarter) runGenerationStep(
 		return input, false, s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
 	case generationActionGenerateAssistant:
 		actionErr = s.generateAssistant(ctx, machine, input, prepared)
+		providerErr, ok := errors.AsType[*fantasy.ProviderError](actionErr)
+		if !ok || providerErr.StatusCode != http.StatusRequestEntityTooLarge {
+			break
+		}
+		compactable := hasCompactableHistory(prepared)
+		if !compactable || !automaticCompactionEnabled(prepared.Compaction) {
+			classified := chaterror.Classify(actionErr)
+			classified.Message = "The request is too large. Send /clear to keep the transcript and start with fresh context, or start a new conversation."
+			if compactable {
+				classified.Message = "The request is too large. Try /compact to summarize earlier messages, or send /clear to keep the transcript and start with fresh context."
+			} else if n := len(prepared.Messages); n > 0 && prepared.Messages[n-1].Role == database.ChatMessageRoleUser {
+				classified.Message = "The request is too large. Sending another message still includes unanswered messages and their attachments. " +
+					"Edit the oversized message to shorten it or remove attachments. Editing deletes later messages. " +
+					"To keep the transcript and start with fresh context, send /clear."
+			}
+			actionErr = chaterror.WithClassification(actionErr, classified)
+			break
+		}
+		input.oversizedHistoryVersion = input.HistoryVersion
+		s.opts.Logger.Warn(ctx, "compacting chat after provider rejected oversized request",
+			slog.F("chat_id", input.ChatID),
+			slog.F("provider", prepared.ResolvedProvider),
+			slog.F("status_code", providerErr.StatusCode),
+		)
+		decision.kind = generationActionCompact
+		stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(decision.kind)))
+		prepared.Compaction.Options.Force = true
+		actionErr = s.generateCompaction(ctx, machine, input, prepared, chatloop.CompactionSourceAutomatic)
 	case generationActionExecuteLocalTools:
 		actionErr = s.executeLocalTools(ctx, machine, input, prepared, decision)
 	case generationActionCompact:
@@ -1314,7 +1404,9 @@ func (s *taskStarter) generateCompaction(
 	compactionOpts.PublishMessagePart = attempt.publish
 	compactionOpts.OnModelStreamStart = attempt.startModelInvocation
 	compactionOpts.Source = source
-	compactionOpts.Force = source == chatloop.CompactionSourceManual
+	compactionOpts.RetryState = input.summaryRetry
+	compactionOpts.HistoryVersion = input.HistoryVersion
+	compactionOpts.Force = compactionOpts.Force || source == chatloop.CompactionSourceManual
 	compactionOpts.Clock = s.opts.Clock
 	compactionOpts.Logger = logger
 	// Attach the turn debug run so the compaction call records a child
