@@ -8288,6 +8288,54 @@ func (s *MethodTestSuite) TestAIBridge() {
 		}).Asserts(model, policy.ActionUpdate).Returns(price)
 	}))
 
+	s.Run("GetAIModelByIDForUpdate", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		db.EXPECT().GetAIModelByIDForUpdate(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		check.Args(model.ID).Asserts(model, policy.ActionRead).Returns(model)
+	}))
+
+	s.Run("GetAIModelAllowedGroups", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		rows := []database.GetAIModelAllowedGroupsRow{{Group: testutil.Fake(s.T(), faker, database.Group{OrganizationID: model.OrganizationID})}}
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		db.EXPECT().GetAIModelAllowedGroups(gomock.Any(), model.ID).Return(rows, nil).AnyTimes()
+		check.Args(model.ID).Asserts(model, policy.ActionRead).Returns(rows)
+	}))
+
+	s.Run("InsertAIModelAllowedGroups", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		arg := database.InsertAIModelAllowedGroupsParams{AIModelID: model.ID, GroupIds: []uuid.UUID{uuid.New()}}
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		db.EXPECT().InsertAIModelAllowedGroups(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(model, policy.ActionUpdate).Returns()
+	}))
+
+	s.Run("DeleteAIModelAllowedGroup", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		arg := database.DeleteAIModelAllowedGroupParams{AIModelID: model.ID, GroupID: uuid.New()}
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		db.EXPECT().DeleteAIModelAllowedGroup(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(model, policy.ActionUpdate).Returns()
+	}))
+
+	s.Run("DeleteAIModelAllowedGroups", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		db.EXPECT().DeleteAIModelAllowedGroups(gomock.Any(), model.ID).Return(nil).AnyTimes()
+		check.Args(model.ID).Asserts(model, policy.ActionUpdate).Returns()
+	}))
+
+	s.Run("GetAIModelsAllowedForGroup", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		g := testutil.Fake(s.T(), faker, database.Group{})
+		rows := []database.GetAIModelsAllowedForGroupRow{{AIModel: database.AIModel{ID: uuid.New(), OrganizationID: g.OrganizationID, State: "active"}}}
+		db.EXPECT().GetGroupByID(gomock.Any(), g.ID).Return(g, nil).AnyTimes()
+		db.EXPECT().GetAIModelsAllowedForGroup(gomock.Any(), g.ID).Return(rows, nil).AnyTimes()
+		check.Args(g.ID).Asserts(
+			g, policy.ActionRead,
+			rbac.ResourceAIModelConfig.InOrg(g.OrganizationID), policy.ActionRead,
+		).Returns(rows)
+	}))
+
 	s.Run("GetAIModelPrices", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		db.EXPECT().GetAIModelPrices(gomock.Any(), gomock.Any()).Return([]database.AIModelPrice{}, nil).AnyTimes()
 		check.Args(database.GetAIModelPricesParams{}).Asserts(rbac.ResourceAiModelPrice, policy.ActionRead)

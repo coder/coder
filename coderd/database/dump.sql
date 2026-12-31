@@ -1881,6 +1881,15 @@ COMMENT ON TABLE ai_gateway_keys IS 'Hashed bearer secrets used by AI Gateway st
 
 COMMENT ON COLUMN ai_gateway_keys.secret_prefix IS 'Public token prefix for display and audit correlation. Auth uses hashed_secret.';
 
+CREATE TABLE ai_model_allowed_groups (
+    ai_model_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+COMMENT ON TABLE ai_model_allowed_groups IS 'Group allowlist of an AI Governance model. Members of a listed group may use the model through AI Gateway in the model''s organization. An empty allowlist means only users with the unrestricted organization role can use the model. A retired model keeps its entries.';
+
 CREATE TABLE ai_model_org_prices (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     ai_model_id uuid NOT NULL,
@@ -5103,6 +5112,9 @@ ALTER TABLE ONLY workspace_agent_stats
 ALTER TABLE ONLY ai_gateway_keys
     ADD CONSTRAINT ai_gateway_keys_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY ai_model_allowed_groups
+    ADD CONSTRAINT ai_model_allowed_groups_pkey PRIMARY KEY (ai_model_id, group_id);
+
 ALTER TABLE ONLY ai_model_org_prices
     ADD CONSTRAINT ai_model_org_prices_pkey PRIMARY KEY (id);
 
@@ -5111,6 +5123,9 @@ ALTER TABLE ONLY ai_model_prices
 
 ALTER TABLE ONLY ai_models
     ADD CONSTRAINT ai_models_id_key_unique UNIQUE (id, organization_id, provider_id, model);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_id_organization_id_key UNIQUE (id, organization_id);
 
 ALTER TABLE ONLY ai_models
     ADD CONSTRAINT ai_models_pkey PRIMARY KEY (id);
@@ -5288,6 +5303,9 @@ ALTER TABLE ONLY group_ai_budgets
 
 ALTER TABLE ONLY group_members
     ADD CONSTRAINT group_members_user_id_group_id_key UNIQUE (user_id, group_id);
+
+ALTER TABLE ONLY groups
+    ADD CONSTRAINT groups_id_organization_id_key UNIQUE (id, organization_id);
 
 ALTER TABLE ONLY groups
     ADD CONSTRAINT groups_name_organization_id_key UNIQUE (name, organization_id);
@@ -5644,6 +5662,8 @@ CREATE INDEX chats_automation_id_idx ON chats USING btree (automation_id) WHERE 
 CREATE INDEX idx_agent_stats_created_at ON workspace_agent_stats USING btree (created_at);
 
 CREATE INDEX idx_agent_stats_user_id ON workspace_agent_stats USING btree (user_id);
+
+CREATE INDEX idx_ai_model_allowed_groups_group_id ON ai_model_allowed_groups USING btree (group_id);
 
 CREATE INDEX idx_ai_model_org_prices_model_created ON ai_model_org_prices USING btree (ai_model_id, created_at DESC, id DESC);
 
@@ -6124,6 +6144,15 @@ CREATE TRIGGER workspace_agent_name_unique_trigger BEFORE INSERT OR UPDATE OF na
 COMMENT ON TRIGGER workspace_agent_name_unique_trigger ON workspace_agents IS 'Use a trigger instead of a unique constraint because existing data may violate
 the uniqueness requirement. A trigger allows us to enforce uniqueness going
 forward without requiring a migration to clean up historical data.';
+
+ALTER TABLE ONLY ai_model_allowed_groups
+    ADD CONSTRAINT ai_model_allowed_groups_ai_model_id_organization_id_fkey FOREIGN KEY (ai_model_id, organization_id) REFERENCES ai_models(id, organization_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_model_allowed_groups
+    ADD CONSTRAINT ai_model_allowed_groups_group_id_organization_id_fkey FOREIGN KEY (group_id, organization_id) REFERENCES groups(id, organization_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_model_allowed_groups
+    ADD CONSTRAINT ai_model_allowed_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY ai_model_org_prices
     ADD CONSTRAINT ai_model_org_prices_ai_model_id_fkey FOREIGN KEY (ai_model_id) REFERENCES ai_models(id) ON DELETE CASCADE;

@@ -5703,6 +5703,14 @@ type AIModel struct {
 	State string `db:"state" json:"state"`
 }
 
+// Group allowlist of an AI Governance model. Members of a listed group may use the model through AI Gateway in the model's organization. An empty allowlist means only users with the unrestricted organization role can use the model. A retired model keeps its entries.
+type AIModelAllowedGroup struct {
+	AIModelID      uuid.UUID `db:"ai_model_id" json:"ai_model_id"`
+	GroupID        uuid.UUID `db:"group_id" json:"group_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+}
+
 // The latest ai_model_org_prices row of each AI Governance model, which is its organization price. A row with every price NULL means the model has no organization price.
 type AIModelLatestOrgPrice struct {
 	ID              uuid.UUID     `db:"id" json:"id"`

@@ -869,6 +869,34 @@ func (mr *MockStoreMockRecorder) DeleteAIGatewayKey(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAIGatewayKey", reflect.TypeOf((*MockStore)(nil).DeleteAIGatewayKey), ctx, id)
 }
 
+// DeleteAIModelAllowedGroup mocks base method.
+func (m *MockStore) DeleteAIModelAllowedGroup(ctx context.Context, arg database.DeleteAIModelAllowedGroupParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteAIModelAllowedGroup", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteAIModelAllowedGroup indicates an expected call of DeleteAIModelAllowedGroup.
+func (mr *MockStoreMockRecorder) DeleteAIModelAllowedGroup(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAIModelAllowedGroup", reflect.TypeOf((*MockStore)(nil).DeleteAIModelAllowedGroup), ctx, arg)
+}
+
+// DeleteAIModelAllowedGroups mocks base method.
+func (m *MockStore) DeleteAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteAIModelAllowedGroups", ctx, aiModelID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteAIModelAllowedGroups indicates an expected call of DeleteAIModelAllowedGroups.
+func (mr *MockStoreMockRecorder) DeleteAIModelAllowedGroups(ctx, aiModelID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAIModelAllowedGroups", reflect.TypeOf((*MockStore)(nil).DeleteAIModelAllowedGroups), ctx, aiModelID)
+}
+
 // DeleteAIProviderByID mocks base method.
 func (m *MockStore) DeleteAIProviderByID(ctx context.Context, id uuid.UUID) error {
 	m.ctrl.T.Helper()
@@ -2380,6 +2408,21 @@ func (mr *MockStoreMockRecorder) GetAIGatewayKeyByHashedSecret(ctx, hashedSecret
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIGatewayKeyByHashedSecret", reflect.TypeOf((*MockStore)(nil).GetAIGatewayKeyByHashedSecret), ctx, hashedSecret)
 }
 
+// GetAIModelAllowedGroups mocks base method.
+func (m *MockStore) GetAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) ([]database.GetAIModelAllowedGroupsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIModelAllowedGroups", ctx, aiModelID)
+	ret0, _ := ret[0].([]database.GetAIModelAllowedGroupsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIModelAllowedGroups indicates an expected call of GetAIModelAllowedGroups.
+func (mr *MockStoreMockRecorder) GetAIModelAllowedGroups(ctx, aiModelID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIModelAllowedGroups", reflect.TypeOf((*MockStore)(nil).GetAIModelAllowedGroups), ctx, aiModelID)
+}
+
 // GetAIModelByID mocks base method.
 func (m *MockStore) GetAIModelByID(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
 	m.ctrl.T.Helper()
@@ -2393,6 +2436,21 @@ func (m *MockStore) GetAIModelByID(ctx context.Context, id uuid.UUID) (database.
 func (mr *MockStoreMockRecorder) GetAIModelByID(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIModelByID", reflect.TypeOf((*MockStore)(nil).GetAIModelByID), ctx, id)
+}
+
+// GetAIModelByIDForUpdate mocks base method.
+func (m *MockStore) GetAIModelByIDForUpdate(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIModelByIDForUpdate", ctx, id)
+	ret0, _ := ret[0].(database.AIModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIModelByIDForUpdate indicates an expected call of GetAIModelByIDForUpdate.
+func (mr *MockStoreMockRecorder) GetAIModelByIDForUpdate(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIModelByIDForUpdate", reflect.TypeOf((*MockStore)(nil).GetAIModelByIDForUpdate), ctx, id)
 }
 
 // GetAIModelPriceForProvider mocks base method.
@@ -2438,6 +2496,21 @@ func (m *MockStore) GetAIModels(ctx context.Context, arg database.GetAIModelsPar
 func (mr *MockStoreMockRecorder) GetAIModels(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIModels", reflect.TypeOf((*MockStore)(nil).GetAIModels), ctx, arg)
+}
+
+// GetAIModelsAllowedForGroup mocks base method.
+func (m *MockStore) GetAIModelsAllowedForGroup(ctx context.Context, groupID uuid.UUID) ([]database.GetAIModelsAllowedForGroupRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIModelsAllowedForGroup", ctx, groupID)
+	ret0, _ := ret[0].([]database.GetAIModelsAllowedForGroupRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIModelsAllowedForGroup indicates an expected call of GetAIModelsAllowedForGroup.
+func (mr *MockStoreMockRecorder) GetAIModelsAllowedForGroup(ctx, groupID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIModelsAllowedForGroup", reflect.TypeOf((*MockStore)(nil).GetAIModelsAllowedForGroup), ctx, groupID)
 }
 
 // GetAIProviderByID mocks base method.
@@ -9007,6 +9080,20 @@ func (m *MockStore) InsertAIModel(ctx context.Context, arg database.InsertAIMode
 func (mr *MockStoreMockRecorder) InsertAIModel(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertAIModel", reflect.TypeOf((*MockStore)(nil).InsertAIModel), ctx, arg)
+}
+
+// InsertAIModelAllowedGroups mocks base method.
+func (m *MockStore) InsertAIModelAllowedGroups(ctx context.Context, arg database.InsertAIModelAllowedGroupsParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertAIModelAllowedGroups", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertAIModelAllowedGroups indicates an expected call of InsertAIModelAllowedGroups.
+func (mr *MockStoreMockRecorder) InsertAIModelAllowedGroups(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertAIModelAllowedGroups", reflect.TypeOf((*MockStore)(nil).InsertAIModelAllowedGroups), ctx, arg)
 }
 
 // InsertAIModelOrgPrice mocks base method.

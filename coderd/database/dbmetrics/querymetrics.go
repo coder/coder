@@ -528,6 +528,22 @@ func (m queryMetricsStore) DeleteAIGatewayKey(ctx context.Context, id uuid.UUID)
 	return r0, r1
 }
 
+func (m queryMetricsStore) DeleteAIModelAllowedGroup(ctx context.Context, arg database.DeleteAIModelAllowedGroupParams) error {
+	start := time.Now()
+	r0 := m.s.DeleteAIModelAllowedGroup(ctx, arg)
+	m.queryLatencies.WithLabelValues("DeleteAIModelAllowedGroup").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DeleteAIModelAllowedGroup").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) DeleteAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) error {
+	start := time.Now()
+	r0 := m.s.DeleteAIModelAllowedGroups(ctx, aiModelID)
+	m.queryLatencies.WithLabelValues("DeleteAIModelAllowedGroups").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DeleteAIModelAllowedGroups").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) DeleteAIProviderByID(ctx context.Context, id uuid.UUID) error {
 	start := time.Now()
 	r0 := m.s.DeleteAIProviderByID(ctx, id)
@@ -1352,11 +1368,27 @@ func (m queryMetricsStore) GetAIGatewayKeyByHashedSecret(ctx context.Context, ha
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) ([]database.GetAIModelAllowedGroupsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIModelAllowedGroups(ctx, aiModelID)
+	m.queryLatencies.WithLabelValues("GetAIModelAllowedGroups").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIModelAllowedGroups").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetAIModelByID(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetAIModelByID(ctx, id)
 	m.queryLatencies.WithLabelValues("GetAIModelByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIModelByID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAIModelByIDForUpdate(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIModelByIDForUpdate(ctx, id)
+	m.queryLatencies.WithLabelValues("GetAIModelByIDForUpdate").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIModelByIDForUpdate").Inc()
 	return r0, r1
 }
 
@@ -1381,6 +1413,14 @@ func (m queryMetricsStore) GetAIModels(ctx context.Context, arg database.GetAIMo
 	r0, r1 := m.s.GetAIModels(ctx, arg)
 	m.queryLatencies.WithLabelValues("GetAIModels").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIModels").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAIModelsAllowedForGroup(ctx context.Context, groupID uuid.UUID) ([]database.GetAIModelsAllowedForGroupRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIModelsAllowedForGroup(ctx, groupID)
+	m.queryLatencies.WithLabelValues("GetAIModelsAllowedForGroup").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIModelsAllowedForGroup").Inc()
 	return r0, r1
 }
 
@@ -4734,6 +4774,14 @@ func (m queryMetricsStore) InsertAIModel(ctx context.Context, arg database.Inser
 	m.queryLatencies.WithLabelValues("InsertAIModel").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertAIModel").Inc()
 	return r0, r1
+}
+
+func (m queryMetricsStore) InsertAIModelAllowedGroups(ctx context.Context, arg database.InsertAIModelAllowedGroupsParams) error {
+	start := time.Now()
+	r0 := m.s.InsertAIModelAllowedGroups(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertAIModelAllowedGroups").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertAIModelAllowedGroups").Inc()
+	return r0
 }
 
 func (m queryMetricsStore) InsertAIModelOrgPrice(ctx context.Context, arg database.InsertAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {

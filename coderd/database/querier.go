@@ -167,6 +167,11 @@ type sqlcQuerier interface {
 	CreateUserSecret(ctx context.Context, arg CreateUserSecretParams) (UserSecret, error)
 	CustomRoles(ctx context.Context, arg CustomRolesParams) ([]CustomRole, error)
 	DeleteAIGatewayKey(ctx context.Context, id uuid.UUID) (DeleteAIGatewayKeyRow, error)
+	// Removes one group from a model's allowlist. Removing a group that is not on
+	// it succeeds without a change.
+	DeleteAIModelAllowedGroup(ctx context.Context, arg DeleteAIModelAllowedGroupParams) error
+	// Clears a model's allowlist.
+	DeleteAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) error
 	DeleteAIProviderByID(ctx context.Context, id uuid.UUID) error
 	DeleteAIProviderKey(ctx context.Context, id uuid.UUID) error
 	DeleteAPIKeyByID(ctx context.Context, id string) error
@@ -406,8 +411,15 @@ type sqlcQuerier interface {
 	// returning the matched key. The lookup is an exact match on a unique index,
 	// so a returned row is itself proof the secret is valid.
 	GetAIGatewayKeyByHashedSecret(ctx context.Context, hashedSecret []byte) (AIGatewayKey, error)
+	// Returns the groups on a model's allowlist, with when each was added.
+	GetAIModelAllowedGroups(ctx context.Context, aiModelID uuid.UUID) ([]GetAIModelAllowedGroupsRow, error)
 	// Returns one AI Governance model in any state.
 	GetAIModelByID(ctx context.Context, id uuid.UUID) (AIModel, error)
+	// Returns one AI Governance model in any state and locks its row until the
+	// transaction ends. Allowlist writes take this lock first, so concurrent
+	// changes to one model's allowlist run one after the other, and the model
+	// cannot be retired while its allowlist is being changed.
+	GetAIModelByIDForUpdate(ctx context.Context, id uuid.UUID) (AIModel, error)
 	// Returns the price in effect for the model served by the configured provider.
 	// The requested model is preferred over the model reported by the provider,
 	// whatever the kind of price. For each model, the lookup order is:
@@ -438,6 +450,9 @@ type sqlcQuerier interface {
 	// sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
 	// sqlc.narg('model') selects one provider and model. NULL skips a filter.
 	GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]GetAIModelsRow, error)
+	// Returns the active models whose allowlist includes the group, on providers
+	// that are not deleted, with when the group was added.
+	GetAIModelsAllowedForGroup(ctx context.Context, groupID uuid.UUID) ([]GetAIModelsAllowedForGroupRow, error)
 	GetAIProviderByID(ctx context.Context, id uuid.UUID) (AIProvider, error)
 	GetAIProviderByName(ctx context.Context, name string) (AIProvider, error)
 	GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (AIProviderKey, error)
@@ -1396,6 +1411,10 @@ type sqlcQuerier interface {
 	// organization already has an active model for the provider and model.
 	// Retired models do not block it.
 	InsertAIModel(ctx context.Context, arg InsertAIModelParams) (AIModel, error)
+	// Adds groups to a model's allowlist. Groups already on it keep their entry.
+	// The organization is taken from the model, so a group of another
+	// organization fails the group foreign key.
+	InsertAIModelAllowedGroups(ctx context.Context, arg InsertAIModelAllowedGroupsParams) error
 	// Sets a model's organization price by inserting a new row, which becomes the
 	// latest. A NULL price is unknown, and a row with every price NULL clears the
 	// organization price.
