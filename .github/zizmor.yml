@@ -1,9 +1,8 @@
 rules:
   dangerous-triggers:
     ignore:
-      # Both workflows use pull_request_target intentionally: they need
-      # write access to create backport/cherry-pick branches and PRs.
-      # They only run after merge (merged == true) and do not check out
-      # or execute untrusted PR code.
+      # This workflow uses pull_request_target intentionally: it needs
+      # write access to create backport branches and PRs. It only runs
+      # after merge (merged == true) and does not check out or execute
+      # untrusted PR code.
       - "backport.yaml"
-      - "cherry-pick.yaml"
