@@ -41,6 +41,7 @@ import (
 	"github.com/coder/coder/v2/coderd/externalauth"
 	"github.com/coder/coder/v2/coderd/externalauth/gitprovider"
 	"github.com/coder/coder/v2/coderd/promoauth"
+	"github.com/coder/coder/v2/coderd/util/xhttp"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -1878,6 +1879,34 @@ func TestValidateToken(t *testing.T) {
 		assert.True(t, valid, "200 means the provider confirmed the token")
 		assert.Empty(t, rateLimitWarnings(t, logs.String()), "a confirmed validation should not log a rate-limit warning")
 	})
+
+	// OversizedResponse: a provider returning a body past the response
+	// limit must not have the whole body read. The token is still valid per
+	// the status code, but the user payload is not decoded.
+	t.Run("OversizedResponse", func(t *testing.T) {
+		t.Parallel()
+
+		var read atomic.Int64
+		body := []byte(`{"login":"` + strings.Repeat("a", xhttp.MaxResponseBodyBytes*3) + `"}`)
+		client := &http.Client{Transport: roundTripper(func(req *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(countingReader{r: bytes.NewReader(body), n: &read}),
+				Request:    req,
+			}, nil
+		})}
+		ctx := oidc.ClientContext(testutil.Context(t, testutil.WaitLong), client)
+
+		config, _ := newLoggedConfig(t, "https://example.com/user")
+		valid, user, err := config.ValidateToken(ctx, newToken())
+
+		require.NoError(t, err)
+		assert.True(t, valid, "200 means the provider confirmed the token")
+		assert.Nil(t, user)
+		assert.LessOrEqual(t, read.Load(), int64(xhttp.MaxResponseBodyBytes)+1,
+			"the response body must not be read past the limit")
+	})
 }
 
 func TestRevokeToken(t *testing.T) {
@@ -2026,6 +2055,42 @@ func TestRevokeToken(t *testing.T) {
 		require.Contains(t, err.Error(), "basic auth failed")
 		require.False(t, revoked)
 	})
+
+	t.Run("RevokeToken_OversizedResponse", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(bytes.Repeat([]byte("a"), xhttp.MaxResponseBodyBytes+1))
+		}))
+		t.Cleanup(srv.Close)
+
+		config := &externalauth.Config{
+			InstrumentedOAuth2Config: &testutil.OAuth2Config{},
+			RevokeURL:                srv.URL,
+			RevokeTimeout:            testutil.WaitShort,
+		}
+		revoked, err := config.RevokeToken(ctx, database.ExternalAuthLink{OAuthAccessToken: "token"})
+		require.ErrorIs(t, err, xhttp.ErrResponseBodyTooLarge)
+		require.False(t, revoked)
+	})
+}
+
+func TestAuthorizeDeviceOversizedResponse(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(bytes.Repeat([]byte("a"), xhttp.MaxResponseBodyBytes+1))
+	}))
+	t.Cleanup(srv.Close)
+
+	deviceAuth := &externalauth.DeviceAuth{
+		Config:  &testutil.OAuth2Config{},
+		CodeURL: srv.URL,
+	}
+	_, err := deviceAuth.AuthorizeDevice(testutil.Context(t, testutil.WaitShort))
+	require.ErrorIs(t, err, xhttp.ErrResponseBodyTooLarge)
 }
 
 func TestExchangeWithClientSecret(t *testing.T) {
@@ -2492,6 +2557,18 @@ type roundTripper func(req *http.Request) (*http.Response, error)
 
 func (r roundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	return r(req)
+}
+
+// countingReader records how many bytes have been read from r.
+type countingReader struct {
+	r io.Reader
+	n *atomic.Int64
+}
+
+func (c countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n.Add(int64(n))
+	return n, err
 }
 
 var _ externalauth.SingleflightGroup = (*group)(nil)

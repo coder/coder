@@ -2,7 +2,6 @@ package authlink
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/util/xhttp"
 )
 
 // OIDCLinkAnalysis contains the results of analyzing OIDC user links
@@ -107,7 +107,7 @@ func ResolveIssuer(ctx context.Context, cli *http.Client, issuerURL string) (str
 	var discovery struct {
 		Issuer string `json:"issuer"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&discovery); err != nil {
+	if err := xhttp.DecodeJSON(resp.Body, &discovery); err != nil {
 		return "", xerrors.Errorf("decode OIDC discovery document: %w", err)
 	}
 	if discovery.Issuer == "" {
