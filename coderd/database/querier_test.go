@@ -4089,6 +4089,28 @@ func TestAuditLogCount(t *testing.T) {
 	require.Equal(t, int64(1), count)
 }
 
+func TestAuditLogResourceTargetFilter(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.SkipNow()
+	}
+
+	db := database.New(testSQLDB(t))
+	ctx := testutil.Context(t, testutil.WaitLong)
+	target := "Platform-Team-" + uuid.NewString()
+	matched := dbgen.AuditLog(t, db, database.AuditLog{ResourceTarget: target})
+	dbgen.AuditLog(t, db, database.AuditLog{ResourceTarget: target + "-next"})
+
+	filter := strings.ToLower(target)
+	count, err := db.CountAuditLogs(ctx, database.CountAuditLogsParams{ResourceTarget: filter})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count)
+
+	logs, err := db.GetAuditLogsOffset(ctx, database.GetAuditLogsOffsetParams{ResourceTarget: filter})
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{matched.ID}, auditOnlyIDs(logs))
+}
+
 func TestWorkspaceQuotas(t *testing.T) {
 	t.Parallel()
 	orgMemberIDs := func(o database.OrganizationMember) uuid.UUID {

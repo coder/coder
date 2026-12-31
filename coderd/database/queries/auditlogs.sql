@@ -55,7 +55,7 @@ WHERE
 	END
 	-- Filter by resource_target
 	AND CASE
-		WHEN @resource_target::text != '' THEN resource_target = @resource_target
+		WHEN @resource_target::text != '' THEN lower(resource_target) = lower(@resource_target)
 		ELSE true
 	END
 	-- Filter action
@@ -187,7 +187,7 @@ SELECT COUNT(*) FROM (
 		END
 		-- Filter by resource_target
 		AND CASE
-			WHEN @resource_target::text != '' THEN resource_target = @resource_target
+			WHEN @resource_target::text != '' THEN lower(resource_target) = lower(@resource_target)
 			ELSE true
 		END
 		-- Filter action
