@@ -965,6 +965,12 @@ export const MockPendingProvisionerJob: TypesGen.ProvisionerJob = {
 	queue_position: 2,
 	queue_size: 4,
 };
+/** A published Markdown tab with a link back to the README. */
+export const MockTemplateVersionDocument: TypesGen.TemplateVersionDocument = {
+	name: "Remote access.md",
+	content: "## Desktop\n\n[Overview](./README.md#readme)",
+};
+
 export const MockTemplateVersion: TypesGen.TemplateVersion = {
 	id: "test-template-version",
 	created_at: "2022-05-17T17:39:01.382927298Z",

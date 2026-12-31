@@ -36,6 +36,7 @@ import (
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/templatedocs"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/coderd/util/namesgenerator"
 	"github.com/coder/coder/v2/coderd/util/ptr"
@@ -1683,6 +1684,17 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 		}
 	}
 
+	// Snapshot published documents now so that every source path, including
+	// examples, applies the same opt-in rules before the version exists.
+	documents, err := templatedocs.Extract(file.Mimetype, file.Data)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: fmt.Sprintf("Cannot publish the template version's root Markdown documents. Fix them, or remove %q from the README.md front matter.", templatedocs.PublishFrontMatterKey),
+			Detail:  err.Error(),
+		})
+		return
+	}
+
 	var parsedTags map[string]string
 	var ok bool
 	if dynamicTemplate {
@@ -1704,7 +1716,7 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 
 	var warnings []codersdk.TemplateVersionWarning
 	templateVersion, provisionerJob, matchedProvisioners, err := insertTemplateVersion(
-		ctx, api.Database, api.Logger, organization.ID, apiKey.UserID, file.ID, &req, tags,
+		ctx, api.Database, api.Logger, organization.ID, apiKey.UserID, file.ID, &req, tags, documents,
 	)
 	if err != nil {
 		if database.IsUniqueViolation(err, database.UniqueTemplateVersionsTemplateIDNameKey) {
@@ -1740,9 +1752,9 @@ func (api *API) postTemplateVersionsByOrganization(rw http.ResponseWriter, r *ht
 		warnings))
 }
 
-// insertTemplateVersion creates a template version and its import job in a
-// transaction. It tries up to three transactions on generated-name collisions,
-// updating the request's name for each attempt.
+// insertTemplateVersion creates a template version, its published documents,
+// and its import job in a transaction. It tries up to three transactions on
+// generated-name collisions, updating the request's name for each attempt.
 func insertTemplateVersion(
 	ctx context.Context,
 	db database.Store,
@@ -1750,6 +1762,7 @@ func insertTemplateVersion(
 	organizationID, userID, fileID uuid.UUID,
 	req *codersdk.CreateTemplateVersionRequest,
 	tags map[string]string,
+	documents []templatedocs.Document,
 ) (database.TemplateVersion, database.ProvisionerJob, codersdk.MatchedProvisioners, error) {
 	var templateVersion database.TemplateVersion
 	var provisionerJob database.ProvisionerJob
@@ -1852,6 +1865,22 @@ func insertTemplateVersion(
 		})
 		if err != nil {
 			return xerrors.Errorf("insert template version: %w", err)
+		}
+
+		if len(documents) > 0 {
+			params := database.InsertTemplateVersionDocumentsParams{
+				TemplateVersionID: templateVersionID,
+				Names:             make([]string, 0, len(documents)),
+				Contents:          make([]string, 0, len(documents)),
+			}
+			for _, document := range documents {
+				params.Names = append(params.Names, document.Name)
+				params.Contents = append(params.Contents, document.Content)
+			}
+			err = tx.InsertTemplateVersionDocuments(ctx, params)
+			if err != nil {
+				return xerrors.Errorf("insert template version documents: %w", err)
+			}
 		}
 
 		templateVersion, err = tx.GetTemplateVersionByID(ctx, templateVersionID)
@@ -2068,6 +2097,50 @@ func (api *API) templateVersionLogs(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.provisionerJobLogs(rw, r, job)
+}
+
+// templateVersionDocuments returns the documents that a template version
+// published when it was created.
+//
+// @Summary Get published documents by template version
+// @Description Returns the root-level Markdown documents that a template version publishes alongside its README, sorted by file name.
+// @Description A version publishes documents only when the front matter of its `README.md` set `coder_publish_root_markdown: true` when the version was created.
+// @Description The response excludes `README.md`, which is returned as `readme` on the template version, and is an empty array when the version publishes no documents.
+// @Description Requires permission to read the template version, and returns `404` when the template version does not belong to the organization.
+// @ID get-published-documents-by-template-version
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Templates
+// @Param organization path string true "Organization ID, name, or `default` for the default organization."
+// @Param templateversion path string true "Template version ID" format(uuid)
+// @Success 200 {array} codersdk.TemplateVersionDocument
+// @Router /api/v2/organizations/{organization}/templateversions/{templateversion}/docs [get]
+func (api *API) templateVersionDocuments(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx             = r.Context()
+		organization    = httpmw.OrganizationParam(r)
+		templateVersion = httpmw.TemplateVersionParam(r)
+	)
+
+	if templateVersion.OrganizationID != organization.ID {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+
+	documents, err := api.Database.GetTemplateVersionDocumentsByTemplateVersionID(ctx, templateVersion.ID)
+	if httpapi.Is404Error(err) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching template version documents.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+
+	httpapi.Write(ctx, rw, http.StatusOK, db2sdk.TemplateVersionDocuments(documents))
 }
 
 func convertTemplateVersion(version database.TemplateVersion, job codersdk.ProvisionerJob, matchedProvisioners *codersdk.MatchedProvisioners, warnings []codersdk.TemplateVersionWarning) codersdk.TemplateVersion {

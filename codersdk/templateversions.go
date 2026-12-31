@@ -85,6 +85,17 @@ type TemplateVersionParameterOption struct {
 	Icon        string `json:"icon"`
 }
 
+// TemplateVersionDocument is a Markdown document that a template version
+// publishes alongside its README. A version publishes the regular root-level
+// ".md" files of its source archive only when its README.md front matter sets
+// `coder_publish_root_markdown: true`.
+type TemplateVersionDocument struct {
+	// Name is the file name of the document, such as `RDP.md`.
+	Name string `json:"name"`
+	// Content is the raw Markdown content of the document.
+	Content string `json:"content"`
+}
+
 // TemplateVersionVariable represents a managed template variable.
 type TemplateVersionVariable struct {
 	Name         string `json:"name"`
@@ -182,6 +193,21 @@ func (c *Client) TemplateVersionVariables(ctx context.Context, version uuid.UUID
 	}
 	var variables []TemplateVersionVariable
 	return variables, ReadBodyAsJSON(res, &variables)
+}
+
+// TemplateVersionDocuments returns the documents that a template version in
+// the organization publishes, sorted by name and excluding README.md.
+func (c *Client) TemplateVersionDocuments(ctx context.Context, organizationID, version uuid.UUID) ([]TemplateVersionDocument, error) {
+	res, err := c.Request(ctx, http.MethodGet, fmt.Sprintf("/api/v2/organizations/%s/templateversions/%s/docs", organizationID, version), nil)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, ReadBodyAsError(res)
+	}
+	var documents []TemplateVersionDocument
+	return documents, ReadBodyAsJSON(res, &documents)
 }
 
 // TemplateVersionLogsAfter streams logs for a template version that occurred after a specific log ID.

@@ -817,6 +817,62 @@ Requires permission to create templates in the organization.
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Get published documents by template version
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/templateversions/{templateversion}/docs \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/organizations/{organization}/templateversions/{templateversion}/docs`
+
+Returns the root-level Markdown documents that a template version publishes alongside its README, sorted by file name.
+A version publishes documents only when the front matter of its `README.md` set `coder_publish_root_markdown: true` when the version was created.
+The response excludes `README.md`, which is returned as `readme` on the template version, and is an empty array when the version publishes no documents.
+Requires permission to read the template version, and returns `404` when the template version does not belong to the organization.
+
+### Parameters
+
+| Name              | In   | Type         | Required | Description                                                       |
+|-------------------|------|--------------|----------|-------------------------------------------------------------------|
+| `organization`    | path | string       | true     | Organization ID, name, or `default` for the default organization. |
+| `templateversion` | path | string(uuid) | true     | Template version ID                                               |
+
+### Example responses
+
+> 200 Response
+
+```json
+[
+  {
+    "content": "string",
+    "name": "string"
+  }
+]
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                  |
+|--------|---------------------------------------------------------|-------------|-----------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | array of [codersdk.TemplateVersionDocument](schemas.md#codersdktemplateversiondocument) |
+
+<h3 id="get-published-documents-by-template-version-responseschema">Response Schema</h3>
+
+Status Code **200**
+
+| Name           | Type   | Required | Restrictions | Description                                              |
+|----------------|--------|----------|--------------|----------------------------------------------------------|
+| `[array item]` | array  | false    |              |                                                          |
+| `» content`    | string | false    |              | Content is the raw Markdown content of the document.     |
+| `» name`       | string | false    |              | Name is the file name of the document, such as `RDP.md`. |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Get all templates
 
 ### Code samples

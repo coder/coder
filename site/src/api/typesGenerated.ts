@@ -11895,6 +11895,24 @@ export interface TemplateVersion {
 }
 
 // From codersdk/templateversions.go
+/**
+ * TemplateVersionDocument is a Markdown document that a template version
+ * publishes alongside its README. A version publishes the regular root-level
+ * ".md" files of its source archive only when its README.md front matter sets
+ * `coder_publish_root_markdown: true`.
+ */
+export interface TemplateVersionDocument {
+	/**
+	 * Name is the file name of the document, such as `RDP.md`.
+	 */
+	readonly name: string;
+	/**
+	 * Content is the raw Markdown content of the document.
+	 */
+	readonly content: string;
+}
+
+// From codersdk/templateversions.go
 export interface TemplateVersionExternalAuth {
 	readonly id: string;
 	readonly type: string;

@@ -7245,6 +7245,13 @@ type TemplateVersion struct {
 	CreatedByName              string          `db:"created_by_name" json:"created_by_name"`
 }
 
+// Markdown documents published from the root of a template version source archive, excluding README.md. Rows exist only when the README.md front matter of the version sets coder_publish_root_markdown to true when the version is created.
+type TemplateVersionDocument struct {
+	TemplateVersionID uuid.UUID `db:"template_version_id" json:"template_version_id"`
+	Name              string    `db:"name" json:"name"`
+	Content           string    `db:"content" json:"content"`
+}
+
 type TemplateVersionParameter struct {
 	TemplateVersionID uuid.UUID `db:"template_version_id" json:"template_version_id"`
 	// Parameter name

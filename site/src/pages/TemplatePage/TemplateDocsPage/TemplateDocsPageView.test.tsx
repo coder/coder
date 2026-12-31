@@ -1,6 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
+import type { TemplateVersionDocument } from "#/api/typesGenerated";
+import { MockTemplateVersionDocument } from "#/testHelpers/entities";
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
 import { TemplateDocsPageView } from "./TemplateDocsPageView";
 
@@ -20,13 +22,50 @@ const readme = `# README
 # Ignore this
 \`\`\``;
 
-const renderView = (route = "/docs") =>
+const renderView = (
+	route = "/docs",
+	documents: TemplateVersionDocument[] = [],
+) =>
 	renderWithRouter(
 		createMemoryRouter(
-			[{ path: "/docs", element: <TemplateDocsPageView readme={readme} /> }],
+			[
+				{
+					path: "/docs",
+					element: (
+						<TemplateDocsPageView readme={readme} documents={documents} />
+					),
+				},
+			],
 			{ initialEntries: [route] },
 		),
 	);
+
+it("opens the linked document, clears stale fragments on tab change and restores history", async () => {
+	const user = userEvent.setup();
+	const { router } = renderView("/docs?foo=1&doc=Remote+access.md#desktop", [
+		MockTemplateVersionDocument,
+	]);
+	await waitFor(() =>
+		expect(screen.getByRole("heading", { name: "Desktop" })).toHaveFocus(),
+	);
+	await user.click(screen.getByRole("link", { name: "Overview" }));
+	await waitFor(() =>
+		expect(screen.getByRole("heading", { name: "README" })).toHaveFocus(),
+	);
+	expect(router.state.location.search).toBe("?foo=1");
+	await user.click(screen.getByRole("link", { name: "Remote access.md" }));
+	expect(router.state.location).toMatchObject({
+		search: "?foo=1&doc=Remote+access.md",
+		hash: "",
+	});
+	await act(() => router.navigate(-1));
+	expect(screen.getByRole("heading", { name: "README" })).toHaveFocus();
+});
+
+it("does not send a missing document's fragment to the README", () => {
+	renderView("/docs?doc=missing.md#readme");
+	expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
+});
 
 it("focuses the README heading rather than the page wrapper on load", () => {
 	renderView("/docs#readme");

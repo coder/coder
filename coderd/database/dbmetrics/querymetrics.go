@@ -3664,6 +3664,14 @@ func (m queryMetricsStore) GetTemplateVersionByTemplateIDAndName(ctx context.Con
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetTemplateVersionDocumentsByTemplateVersionID(ctx context.Context, templateVersionID uuid.UUID) ([]database.TemplateVersionDocument, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetTemplateVersionDocumentsByTemplateVersionID(ctx, templateVersionID)
+	m.queryLatencies.WithLabelValues("GetTemplateVersionDocumentsByTemplateVersionID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTemplateVersionDocumentsByTemplateVersionID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetTemplateVersionParameters(ctx context.Context, templateVersionID uuid.UUID) ([]database.TemplateVersionParameter, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetTemplateVersionParameters(ctx, templateVersionID)
@@ -5229,6 +5237,14 @@ func (m queryMetricsStore) InsertTemplateVersion(ctx context.Context, arg databa
 	r0 := m.s.InsertTemplateVersion(ctx, arg)
 	m.queryLatencies.WithLabelValues("InsertTemplateVersion").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertTemplateVersion").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) InsertTemplateVersionDocuments(ctx context.Context, arg database.InsertTemplateVersionDocumentsParams) error {
+	start := time.Now()
+	r0 := m.s.InsertTemplateVersionDocuments(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertTemplateVersionDocuments").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertTemplateVersionDocuments").Inc()
 	return r0
 }
 

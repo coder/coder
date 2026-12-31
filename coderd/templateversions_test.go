@@ -2807,3 +2807,103 @@ func TestTemplateVersionHasExternalAgent(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, version.HasExternalAgent)
 }
+
+func TestTemplateVersionDocuments(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+	owner := coderdtest.CreateFirstUser(t, client)
+	templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
+	member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	outsider, _ := coderdtest.CreateAnotherUser(t, client, otherOrg.ID)
+
+	// The first version has no README, like versions created before
+	// publication existed.
+	firstVersion := coderdtest.CreateTemplateVersion(t, templateAdmin, owner.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, templateAdmin, firstVersion.ID)
+	template := coderdtest.CreateTemplate(t, templateAdmin, owner.OrganizationID, firstVersion.ID)
+
+	createVersion := func(t *testing.T, files map[string]string) (codersdk.TemplateVersion, error) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+		file, err := templateAdmin.Upload(ctx, codersdk.ContentTypeTar, bytes.NewReader(testutil.CreateTar(t, files)))
+		require.NoError(t, err)
+		return templateAdmin.CreateTemplateVersion(ctx, owner.OrganizationID, codersdk.CreateTemplateVersionRequest{
+			TemplateID:    template.ID,
+			StorageMethod: codersdk.ProvisionerStorageMethodFile,
+			FileID:        file.ID,
+			Provisioner:   codersdk.ProvisionerTypeEcho,
+		})
+	}
+	published, err := createVersion(t, map[string]string{
+		"README.md":      "---\ncoder_publish_root_markdown: true\n---\n# Template\n",
+		"RDP.md":         "# Remote desktop",
+		"INTERNAL.md":    "# Maintainer notes",
+		"docs/NESTED.md": "# Nested",
+	})
+	require.NoError(t, err)
+	unpublished, err := createVersion(t, map[string]string{
+		"README.md": "---\ncoder_publish_root_markdown: false\n---\n# Template\n",
+		"RDP.md":    "# Remote desktop",
+	})
+	require.NoError(t, err)
+
+	t.Run("ReaderGetsPublishedDocuments", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		docs, err := member.TemplateVersionDocuments(ctx, owner.OrganizationID, published.ID)
+		require.NoError(t, err)
+		require.Equal(t, []codersdk.TemplateVersionDocument{
+			{Name: "INTERNAL.md", Content: "# Maintainer notes"},
+			{Name: "RDP.md", Content: "# Remote desktop"},
+		}, docs)
+	})
+
+	t.Run("NoPublishedDocuments", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		for _, versionID := range []uuid.UUID{firstVersion.ID, unpublished.ID} {
+			docs, err := member.TemplateVersionDocuments(ctx, owner.OrganizationID, versionID)
+			require.NoError(t, err)
+			// The response must be an empty array, not null.
+			require.NotNil(t, docs)
+			require.Empty(t, docs)
+		}
+	})
+
+	t.Run("InvalidDocumentsRejectVersion", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := createVersion(t, map[string]string{
+			"README.md": "---\ncoder_publish_root_markdown: true\n---\n",
+			"RDP.md":    "\xff\xfe",
+		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
+	})
+
+	t.Run("OtherOrganization", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		_, err := client.TemplateVersionDocuments(ctx, otherOrg.ID, published.ID)
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+	})
+
+	t.Run("UnauthorizedUser", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		for _, orgID := range []uuid.UUID{owner.OrganizationID, otherOrg.ID} {
+			_, err := outsider.TemplateVersionDocuments(ctx, orgID, published.ID)
+			var apiErr *codersdk.Error
+			require.ErrorAs(t, err, &apiErr)
+			require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+		}
+	})
+}

@@ -445,7 +445,7 @@
 						},
 						{
 							"title": "Template docs",
-							"description": "Add a workspace app that opens a section of the template's README on the template's Docs page.",
+							"description": "Add a workspace app that opens a section of the template's README or another published Markdown file on the template's Docs page.",
 							"path": "./templates/extending-templates/template-docs.md"
 						},
 						{

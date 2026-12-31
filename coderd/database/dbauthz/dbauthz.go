@@ -5831,6 +5831,15 @@ func (q *querier) GetTemplateVersionByTemplateIDAndName(ctx context.Context, arg
 	return tv, nil
 }
 
+func (q *querier) GetTemplateVersionDocumentsByTemplateVersionID(ctx context.Context, templateVersionID uuid.UUID) ([]database.TemplateVersionDocument, error) {
+	// Published documents have the same audience as the template version
+	// README, so defer to the template version read checks.
+	if _, err := q.GetTemplateVersionByID(ctx, templateVersionID); err != nil {
+		return nil, err
+	}
+	return q.db.GetTemplateVersionDocumentsByTemplateVersionID(ctx, templateVersionID)
+}
+
 func (q *querier) GetTemplateVersionParameters(ctx context.Context, templateVersionID uuid.UUID) ([]database.TemplateVersionParameter, error) {
 	// An actor can read template version parameters if they can read the related template.
 	tv, err := q.db.GetTemplateVersionByID(ctx, templateVersionID)
@@ -7586,6 +7595,32 @@ func (q *querier) InsertTemplateVersion(ctx context.Context, arg database.Insert
 	}
 
 	return q.db.InsertTemplateVersion(ctx, arg)
+}
+
+func (q *querier) InsertTemplateVersionDocuments(ctx context.Context, arg database.InsertTemplateVersionDocumentsParams) error {
+	// Publishing documents is part of creating the template version, so
+	// require the same permission as InsertTemplateVersion.
+	tv, err := q.db.GetTemplateVersionByID(ctx, arg.TemplateVersionID)
+	if err != nil {
+		return err
+	}
+	if !tv.TemplateID.Valid {
+		err = q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceTemplate.InOrg(tv.OrganizationID))
+		if err != nil {
+			return err
+		}
+	} else {
+		// Must do an authorized fetch to prevent leaking template ids this way.
+		tpl, err := q.GetTemplateByID(ctx, tv.TemplateID.UUID)
+		if err != nil {
+			return err
+		}
+		err = q.authorizeContext(ctx, policy.ActionCreate, tpl)
+		if err != nil {
+			return err
+		}
+	}
+	return q.db.InsertTemplateVersionDocuments(ctx, arg)
 }
 
 func (q *querier) InsertTemplateVersionParameter(ctx context.Context, arg database.InsertTemplateVersionParameterParams) (database.TemplateVersionParameter, error) {

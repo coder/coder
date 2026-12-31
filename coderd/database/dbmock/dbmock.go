@@ -6985,6 +6985,21 @@ func (mr *MockStoreMockRecorder) GetTemplateVersionByTemplateIDAndName(ctx, arg 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateVersionByTemplateIDAndName", reflect.TypeOf((*MockStore)(nil).GetTemplateVersionByTemplateIDAndName), ctx, arg)
 }
 
+// GetTemplateVersionDocumentsByTemplateVersionID mocks base method.
+func (m *MockStore) GetTemplateVersionDocumentsByTemplateVersionID(ctx context.Context, templateVersionID uuid.UUID) ([]database.TemplateVersionDocument, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTemplateVersionDocumentsByTemplateVersionID", ctx, templateVersionID)
+	ret0, _ := ret[0].([]database.TemplateVersionDocument)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTemplateVersionDocumentsByTemplateVersionID indicates an expected call of GetTemplateVersionDocumentsByTemplateVersionID.
+func (mr *MockStoreMockRecorder) GetTemplateVersionDocumentsByTemplateVersionID(ctx, templateVersionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateVersionDocumentsByTemplateVersionID", reflect.TypeOf((*MockStore)(nil).GetTemplateVersionDocumentsByTemplateVersionID), ctx, templateVersionID)
+}
+
 // GetTemplateVersionParameters mocks base method.
 func (m *MockStore) GetTemplateVersionParameters(ctx context.Context, templateVersionID uuid.UUID) ([]database.TemplateVersionParameter, error) {
 	m.ctrl.T.Helper()
@@ -9924,6 +9939,20 @@ func (m *MockStore) InsertTemplateVersion(ctx context.Context, arg database.Inse
 func (mr *MockStoreMockRecorder) InsertTemplateVersion(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTemplateVersion", reflect.TypeOf((*MockStore)(nil).InsertTemplateVersion), ctx, arg)
+}
+
+// InsertTemplateVersionDocuments mocks base method.
+func (m *MockStore) InsertTemplateVersionDocuments(ctx context.Context, arg database.InsertTemplateVersionDocumentsParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertTemplateVersionDocuments", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertTemplateVersionDocuments indicates an expected call of InsertTemplateVersionDocuments.
+func (mr *MockStoreMockRecorder) InsertTemplateVersionDocuments(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTemplateVersionDocuments", reflect.TypeOf((*MockStore)(nil).InsertTemplateVersionDocuments), ctx, arg)
 }
 
 // InsertTemplateVersionParameter mocks base method.

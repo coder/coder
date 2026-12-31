@@ -54,7 +54,7 @@ func TestInsertTemplateVersionRetries(t *testing.T) {
 			)
 
 			_, _, _, err := insertTemplateVersion(
-				t.Context(), db, testutil.Logger(t), uuid.New(), uuid.New(), uuid.New(), &req, nil,
+				t.Context(), db, testutil.Logger(t), uuid.New(), uuid.New(), uuid.New(), &req, nil, nil,
 			)
 			if wantErr := tt.txErrors[len(tt.txErrors)-1]; wantErr != nil {
 				require.ErrorIs(t, err, wantErr)

@@ -3900,6 +3900,14 @@ COMMENT ON COLUMN template_usage_stats_session_apps.app_name IS 'App name as the
 
 COMMENT ON COLUMN template_usage_stats_session_apps.usage_mins IS 'Total minutes the user has been using the app. A minute counts once however many sessions were open.';
 
+CREATE TABLE template_version_documents (
+    template_version_id uuid NOT NULL,
+    name text NOT NULL,
+    content text NOT NULL
+);
+
+COMMENT ON TABLE template_version_documents IS 'Markdown documents published from the root of a template version source archive, excluding README.md. Rows exist only when the README.md front matter of the version sets coder_publish_root_markdown to true when the version is created.';
+
 CREATE TABLE template_version_parameters (
     template_version_id uuid NOT NULL,
     name text NOT NULL,
@@ -5421,6 +5429,9 @@ ALTER TABLE ONLY template_usage_stats
 ALTER TABLE ONLY template_usage_stats_session_apps
     ADD CONSTRAINT template_usage_stats_session_apps_pkey PRIMARY KEY (start_time, user_id, template_id, app_name);
 
+ALTER TABLE ONLY template_version_documents
+    ADD CONSTRAINT template_version_documents_pkey PRIMARY KEY (template_version_id, name);
+
 ALTER TABLE ONLY template_version_parameters
     ADD CONSTRAINT template_version_parameters_template_version_id_name_key UNIQUE (template_version_id, name);
 
@@ -6523,6 +6534,9 @@ ALTER TABLE ONLY tailnet_tunnels
 
 ALTER TABLE ONLY template_usage_stats_session_apps
     ADD CONSTRAINT template_usage_stats_session__start_time_template_id_user__fkey FOREIGN KEY (start_time, template_id, user_id) REFERENCES template_usage_stats(start_time, template_id, user_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY template_version_documents
+    ADD CONSTRAINT template_version_documents_template_version_id_fkey FOREIGN KEY (template_version_id) REFERENCES template_versions(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY template_version_parameters
     ADD CONSTRAINT template_version_parameters_template_version_id_fkey FOREIGN KEY (template_version_id) REFERENCES template_versions(id) ON DELETE CASCADE;
