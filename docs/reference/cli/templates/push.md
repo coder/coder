@@ -73,6 +73,14 @@ Always prompt all parameters. Does not pull parameter values from active templat
 
 Whether the new template will be marked active.
 
+### --failure-ttl
+
+| Property | Value                 |
+|----------|-----------------------|
+| Type     | <code>duration</code> |
+
+Set the failure cleanup delay after a failed start or stop. Use at least 1m, or 0s to turn it off. Applies even with --activate=false. Default: off for new templates, unchanged for existing ones. Requires Advanced Template Scheduling.
+
 ### --private
 
 | Property | Value             |

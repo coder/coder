@@ -23,6 +23,12 @@ OPTIONS:
           Specify a display name for the template. Takes precedence over
           display_name in README.md front matter, if present.
 
+      --failure-ttl duration
+          Set the failure cleanup delay after a failed start or stop. Use at
+          least 1m, or 0s to turn it off. Applies even with --activate=false.
+          Default: off for new templates, unchanged for existing ones. Requires
+          Advanced Template Scheduling.
+
       --icon string
           Specify an icon path or external URL for the template. Takes
           precedence over icon in README.md front matter, if present.

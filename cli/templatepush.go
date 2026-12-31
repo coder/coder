@@ -40,6 +40,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 		uploadFlags          templateUploadFlags
 		activate             bool
 		disableEveryone      bool
+		failureTTL           time.Duration
 		displayName          string
 		icon                 string
 		orgContext           = NewOrganizationContext()
@@ -54,6 +55,22 @@ func (r *RootCmd) templatePush() *serpent.Command {
 			client, err := r.InitClient(inv)
 			if err != nil {
 				return err
+			}
+			failureTTLSet := userSetOption(inv, "failure-ttl")
+			// A shorter TTL would block later metadata updates.
+			if failureTTL != 0 && failureTTL < time.Minute {
+				return xerrors.Errorf("--failure-ttl must be zero or at least one minute")
+			}
+			if failureTTLSet {
+				entitlements, err := client.Entitlements(inv.Context())
+				if cerr, ok := codersdk.AsError(err); ok && cerr.StatusCode() == http.StatusNotFound {
+					return xerrors.Errorf("--failure-ttl requires a license and isn't available on AGPL deployments")
+				} else if err != nil {
+					return xerrors.Errorf("get entitlements: %w", err)
+				}
+				if !entitlements.Features[codersdk.FeatureAdvancedTemplateScheduling].Enabled {
+					return xerrors.Errorf("--failure-ttl requires Advanced Template Scheduling")
+				}
 			}
 			uploadFlags.setWorkdir(workdir)
 
@@ -216,6 +233,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 					Description:                description,
 					Icon:                       icon,
 					DisableEveryoneGroupAccess: disableEveryone,
+					FailureTTLMillis:           new(failureTTL.Milliseconds()),
 				})
 				if err != nil {
 					return err
@@ -228,7 +246,16 @@ func (r *RootCmd) templatePush() *serpent.Command {
 			} else {
 				meta := codersdk.UpdateTemplateMeta{}
 				shouldUpdateMeta := false
-				// Access applies to the template, even when the new version stays inactive.
+				// These template settings apply even with --activate=false.
+				if failureTTLSet {
+					meta.FailureTTLMillis = new(failureTTL.Milliseconds())
+					shouldUpdateMeta = true
+					if failureTTL == 0 {
+						cliui.Info(inv.Stderr, "turning off template failure cleanup")
+					} else {
+						cliui.Infof(inv.Stderr, "setting template failure cleanup delay to %s", failureTTL)
+					}
+				}
 				if disableEveryone {
 					meta.DisableEveryoneGroupAccess = &disableEveryone
 					shouldUpdateMeta = true
@@ -325,6 +352,13 @@ func (r *RootCmd) templatePush() *serpent.Command {
 			Description: "Whether the new template will be marked active.",
 			Default:     "true",
 			Value:       serpent.BoolOf(&activate),
+		},
+		{
+			Flag: "failure-ttl",
+			Description: "Set the failure cleanup delay after a failed start or stop. Use at least 1m, or 0s to turn it off. " +
+				"Applies even with --activate=false. Default: off for new templates, unchanged for existing ones. " +
+				"Requires Advanced Template Scheduling.",
+			Value: serpent.DurationOf(&failureTTL),
 		},
 		{
 			Flag: "private",

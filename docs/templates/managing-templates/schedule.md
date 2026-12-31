@@ -32,8 +32,12 @@ Admins can restrict the days of the week a workspace should automatically start 
 > Failure cleanup is a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-Failure cleanup defines how long a workspace is permitted to remain in the failed state prior to being automatically stopped.
-Failure cleanup is only available for licensed customers.
+Failure cleanup controls how long Coder waits before it stops a workspace after a failed start.
+If a stop fails, Coder waits the same time before it retries.
+
+Set the delay with [`coder templates push --failure-ttl`](../../reference/cli/templates/push.md#--failure-ttl).
+The change applies to existing workspaces even with `--activate=false`.
+If you shorten the delay, Coder can stop affected workspaces on the next scheduling check.
 
 ## Dormancy threshold
 
