@@ -83,6 +83,10 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 	switch {
 	case reason == "":
 		validErrs = append(validErrs, codersdk.ValidationError{Field: "reason", Detail: "A reason is required."})
+	case strings.ContainsAny(reason, "\r\n"):
+		// A reason on several lines can look like a separate part of the
+		// notification the owner reads.
+		validErrs = append(validErrs, codersdk.ValidationError{Field: "reason", Detail: "The reason must be on one line."})
 	case len(reason) > workspaceAccessRequestReasonMaxLength:
 		validErrs = append(validErrs, codersdk.ValidationError{Field: "reason", Detail: fmt.Sprintf("The reason must be at most %d characters.", workspaceAccessRequestReasonMaxLength)})
 	}
@@ -91,7 +95,7 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 	case req.DurationSeconds <= 0:
 		validErrs = append(validErrs, codersdk.ValidationError{Field: "duration_seconds", Detail: "The duration must be more than zero."})
 	case duration > WorkspaceShareMaxDuration:
-		validErrs = append(validErrs, codersdk.ValidationError{Field: "duration_seconds", Detail: fmt.Sprintf("The duration is longer than the maximum of %s.", WorkspaceShareMaxDuration)})
+		validErrs = append(validErrs, codersdk.ValidationError{Field: "duration_seconds", Detail: fmt.Sprintf("The duration is longer than the maximum of %s.", humanDuration(WorkspaceShareMaxDuration))})
 	}
 	if len(validErrs) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
@@ -137,7 +141,10 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 	api.notifyWorkspaceAccess(ctx, workspace.OwnerID, notifications.TemplateWorkspaceAccessRequested, workspace, map[string]string{
 		"requester": converted[0].RequesterName,
 		"duration":  humanDuration(duration),
-		"reason":    notificationReason(request.Reason),
+		"reason":    request.Reason,
+		// The owner answers with this ID. Nothing else in the notification
+		// leads to the request.
+		"access_request_id": request.ID.String(),
 	})
 
 	httpapi.Write(ctx, rw, http.StatusCreated, converted[0])
@@ -276,9 +283,25 @@ func removedShareUsers(req codersdk.UpdateWorkspaceACL) []uuid.UUID {
 	return removed
 }
 
-// endRequestedShares records on accepted requests that their access was
-// removed before its end time. A nil list of requesters means all of them.
-func (api *API) endRequestedShares(ctx context.Context, tx database.Store, workspaceID uuid.UUID, requesters []uuid.UUID) ([]database.WorkspaceAccessRequest, error) {
+// replacedShareUsers returns the users a share update writes an entry for.
+// A new entry replaces whatever entry the user had.
+func replacedShareUsers(req codersdk.UpdateWorkspaceACL) []uuid.UUID {
+	replaced := []uuid.UUID{}
+	for id, role := range req.UserRoles {
+		if role == codersdk.WorkspaceRoleDeleted {
+			continue
+		}
+		if userID, err := uuid.Parse(id); err == nil {
+			replaced = append(replaced, userID)
+		}
+	}
+	return replaced
+}
+
+// endRequestedShares records on accepted requests that their access ended
+// before its end time, for the given cause. A nil list of requesters means
+// all of them.
+func (api *API) endRequestedShares(ctx context.Context, tx database.Store, workspaceID uuid.UUID, requesters []uuid.UUID, cause database.WorkspaceShareEndCause) ([]database.WorkspaceAccessRequest, error) {
 	if !api.Experiments.Enabled(codersdk.ExperimentWorkspaceAccessRequests) {
 		return nil, nil
 	}
@@ -290,7 +313,7 @@ func (api *API) endRequestedShares(ctx context.Context, tx database.Store, works
 		AllRequesters: requesters == nil,
 		RequesterIds:  requesters,
 		EndedAt:       sql.NullTime{Time: dbtime.Now(), Valid: true},
-		Cause:         database.NullWorkspaceShareEndCause{WorkspaceShareEndCause: database.WorkspaceShareEndCauseRevoked, Valid: true},
+		Cause:         database.NullWorkspaceShareEndCause{WorkspaceShareEndCause: cause, Valid: true},
 	})
 	if err != nil {
 		return nil, xerrors.Errorf("end requested shares: %w", err)
@@ -298,14 +321,14 @@ func (api *API) endRequestedShares(ctx context.Context, tx database.Store, works
 	return ended, nil
 }
 
-// auditRevokedShares records that requested access was taken back early.
-// The share list change itself is already in the audit entry of the call
-// that removed the entry.
-func (api *API) auditRevokedShares(ctx context.Context, r *http.Request, workspace database.WorkspaceTable, ended []database.WorkspaceAccessRequest) {
+// auditEndedShares records that requested access was taken back or replaced
+// early. The share list change itself is already in the audit entry of the
+// call that changed the entry.
+func (api *API) auditEndedShares(ctx context.Context, r *http.Request, workspace database.WorkspaceTable, ended []database.WorkspaceAccessRequest) {
 	for _, request := range ended {
 		api.auditWorkspaceAccess(ctx, r, workspace, workspace, shareexpiry.AuditFields{
 			Event:     shareexpiry.EventShareEnded,
-			Cause:     string(database.WorkspaceShareEndCauseRevoked),
+			Cause:     string(request.ShareEndCause.WorkspaceShareEndCause),
 			UserID:    request.RequesterID,
 			RequestID: request.ID,
 			ExpiresAt: request.ShareExpiresAt.Time,
@@ -316,6 +339,7 @@ func (api *API) auditRevokedShares(ctx context.Context, r *http.Request, workspa
 // auditWorkspaceAccess writes one audit entry on the workspace for an
 // access event, with the caller as the user.
 func (api *API) auditWorkspaceAccess(ctx context.Context, r *http.Request, old, updated database.WorkspaceTable, fields shareexpiry.AuditFields) {
+	api.WorkspaceAccessMetrics.Count(fields)
 	api.Logger.Info(ctx, "workspace access event",
 		slog.F("event", fields.Event),
 		slog.F("cause", fields.Cause),
@@ -323,7 +347,8 @@ func (api *API) auditWorkspaceAccess(ctx context.Context, r *http.Request, old, 
 		slog.F("organization_id", updated.OrganizationID),
 		slog.F("workspace_owner_id", updated.OwnerID),
 		slog.F("user_id", fields.UserID),
-		slog.F("request_id", fields.RequestID),
+		// The request logger already uses request_id for the HTTP request.
+		slog.F("access_request_id", fields.RequestID),
 	)
 	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
 		Audit:            *api.Auditor.Load(),
@@ -358,16 +383,8 @@ func (api *API) notifyWorkspaceAccess(ctx context.Context, userID, template uuid
 	}
 }
 
-// notificationReason makes a reason safe to put in a notification body.
-// The body is rendered as Markdown and the reason is typed by the
-// requester, so it is shown as one line of code, where a link or an image
-// stays plain text.
-func notificationReason(reason string) string {
-	reason = strings.ReplaceAll(reason, "`", "'")
-	return "`" + strings.Join(strings.Fields(reason), " ") + "`"
-}
-
-// humanDuration writes a duration the way a notification should read.
+// humanDuration writes a duration the way a notification or an error message
+// should read.
 func humanDuration(d time.Duration) string {
 	plural := func(n int64, unit string) string {
 		if n == 1 {
@@ -474,6 +491,12 @@ func (api *API) answerWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Req
 	}
 
 	accept := status == database.WorkspaceAccessRequestStatusAccepted
+	if accept && workspace.Deleted {
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "This workspace was deleted, so the request cannot be accepted.",
+		})
+		return
+	}
 	if accept && !api.allowWorkspaceSharing(ctx, rw, workspace.OrganizationID) {
 		return
 	}

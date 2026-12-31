@@ -91,6 +91,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac/rolestore"
 	"github.com/coder/coder/v2/coderd/runtimeconfig"
 	"github.com/coder/coder/v2/coderd/schedule"
+	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/coderd/telemetry"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/coderd/updatecheck"
@@ -740,6 +741,7 @@ func New(options *Options) *API {
 		UsageInserter:               options.UsageInserter,
 		FileCache:                   files.New(options.PrometheusRegistry, options.Authorizer),
 		Experiments:                 experiments,
+		WorkspaceAccessMetrics:      shareexpiry.NewMetrics(options.PrometheusRegistry),
 		WebpushDispatcher:           options.WebPushDispatcher,
 		healthCheckGroup:            &singleflight.Group[string, *healthsdk.HealthcheckReport]{},
 		Acquirer:                    acquirer,
@@ -2445,6 +2447,9 @@ type API struct {
 	// Experiments contains the list of experiments currently enabled.
 	// This is used to gate features that are not yet ready for production.
 	Experiments codersdk.Experiments
+	// WorkspaceAccessMetrics counts the events of workspace access
+	// requests. The share cleanup uses the same counters.
+	WorkspaceAccessMetrics *shareexpiry.Metrics
 	// ExperimentEvaluator decides user-scoped experiments per user from
 	// stored rules, falling back to Experiments. Use it instead of
 	// Experiments for every experiment in codersdk.ExperimentsUserScoped.

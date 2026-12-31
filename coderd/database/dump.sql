@@ -752,7 +752,8 @@ CREATE TYPE workspace_access_request_status AS ENUM (
     'accepted',
     'declined',
     'withdrawn',
-    'timed_out'
+    'timed_out',
+    'workspace_deleted'
 );
 
 CREATE TYPE workspace_agent_context_body_kind AS ENUM (
@@ -853,7 +854,9 @@ CREATE TYPE workspace_secret_source AS ENUM (
 
 CREATE TYPE workspace_share_end_cause AS ENUM (
     'expired',
-    'revoked'
+    'revoked',
+    'workspace_deleted',
+    'replaced'
 );
 
 CREATE TYPE workspace_transition AS ENUM (

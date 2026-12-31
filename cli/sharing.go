@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,7 +64,7 @@ func (r *RootCmd) statusWorkspaceSharing() *serpent.Command {
 				return xerrors.Errorf("unable to fetch ACL for Workspace: %w", err)
 			}
 
-			out, err := workspaceACLToTable(inv.Context(), &acl)
+			out, err := workspaceACLToTable(&acl)
 			if err != nil {
 				return err
 			}
@@ -153,7 +154,7 @@ func (r *RootCmd) shareWorkspace() *serpent.Command {
 				groupRoleStrings[index] = [2]string{groupAndRole[1], groupAndRole[2]}
 			}
 
-			userRoles, groupRoles, err := fetchUsersAndGroups(inv.Context(), fetchUsersAndGroupsParams{
+			userRoles, groupRoles, userNames, err := fetchUsersAndGroups(inv.Context(), fetchUsersAndGroupsParams{
 				Client:      client,
 				OrgID:       workspace.OrganizationID,
 				OrgName:     workspace.OrganizationName,
@@ -177,7 +178,7 @@ func (r *RootCmd) shareWorkspace() *serpent.Command {
 			}
 			err = client.UpdateWorkspaceACL(inv.Context(), workspace.ID, update)
 			if err != nil {
-				return err
+				return withUserNames(err, userNames)
 			}
 
 			acl, err := client.WorkspaceACL(inv.Context(), workspace.ID)
@@ -185,7 +186,7 @@ func (r *RootCmd) shareWorkspace() *serpent.Command {
 				return xerrors.Errorf("could not fetch current workspace ACL after sharing %w", err)
 			}
 
-			out, err := workspaceACLToTable(inv.Context(), &acl)
+			out, err := workspaceACLToTable(&acl)
 			if err != nil {
 				return err
 			}
@@ -259,7 +260,7 @@ func (r *RootCmd) unshareWorkspace() *serpent.Command {
 				groupRoleStrings[index] = [2]string{group, ""}
 			}
 
-			userRoles, groupRoles, err := fetchUsersAndGroups(inv.Context(), fetchUsersAndGroupsParams{
+			userRoles, groupRoles, userNames, err := fetchUsersAndGroups(inv.Context(), fetchUsersAndGroupsParams{
 				Client:      client,
 				OrgID:       workspace.OrganizationID,
 				OrgName:     workspace.OrganizationName,
@@ -276,7 +277,7 @@ func (r *RootCmd) unshareWorkspace() *serpent.Command {
 				GroupRoles: groupRoles,
 			})
 			if err != nil {
-				return err
+				return withUserNames(err, userNames)
 			}
 
 			acl, err := client.WorkspaceACL(inv.Context(), workspace.ID)
@@ -284,7 +285,7 @@ func (r *RootCmd) unshareWorkspace() *serpent.Command {
 				return xerrors.Errorf("could not fetch current workspace ACL after sharing %w", err)
 			}
 
-			out, err := workspaceACLToTable(inv.Context(), &acl)
+			out, err := workspaceACLToTable(&acl)
 			if err != nil {
 				return err
 			}
@@ -311,7 +312,7 @@ func stringToWorkspaceRole(role string) (codersdk.WorkspaceRole, error) {
 	}
 }
 
-func workspaceACLToTable(ctx context.Context, acl *codersdk.WorkspaceACL) (string, error) {
+func workspaceACLToTable(acl *codersdk.WorkspaceACL) (string, error) {
 	type workspaceShareRow struct {
 		User    string                 `table:"user"`
 		Group   string                 `table:"group,default_sort"`
@@ -328,10 +329,6 @@ func workspaceACLToTable(ctx context.Context, acl *codersdk.WorkspaceACL) (strin
 			break
 		}
 	}
-	formatter := cliui.NewOutputFormatter(
-		cliui.TableFormat([]workspaceShareRow{}, columns),
-		cliui.JSONFormat())
-
 	outputRows := make([]workspaceShareRow, 0)
 	for _, user := range acl.Users {
 		if user.Role == codersdk.WorkspaceRoleDeleted {
@@ -364,12 +361,28 @@ func workspaceACLToTable(ctx context.Context, acl *codersdk.WorkspaceACL) (strin
 			Expires: "-",
 		})
 	}
-	out, err := formatter.Format(ctx, outputRows)
-	if err != nil {
-		return "", err
-	}
+	return cliui.DisplayTable(outputRows, "", columns)
+}
 
-	return out, nil
+// withUserNames replaces the user IDs the command sent with the names the
+// caller typed, in an error the server answered. The API takes and names
+// users by ID, which the caller never saw.
+func withUserNames(err error, userNames map[string]string) error {
+	sdkErr, ok := codersdk.AsError(err)
+	if !ok || len(userNames) == 0 {
+		return err
+	}
+	pairs := make([]string, 0, 2*len(userNames))
+	for id, name := range userNames {
+		pairs = append(pairs, id, name)
+	}
+	replacer := strings.NewReplacer(pairs...)
+	sdkErr.Message = replacer.Replace(sdkErr.Message)
+	sdkErr.Detail = replacer.Replace(sdkErr.Detail)
+	for i := range sdkErr.Validations {
+		sdkErr.Validations[i].Detail = replacer.Replace(sdkErr.Validations[i].Detail)
+	}
+	return err
 }
 
 type fetchUsersAndGroupsParams struct {
@@ -381,7 +394,9 @@ type fetchUsersAndGroupsParams struct {
 	DefaultRole codersdk.WorkspaceRole
 }
 
-func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) (userRoles map[string]codersdk.WorkspaceRole, groupRoles map[string]codersdk.WorkspaceRole, err error) {
+// fetchUsersAndGroups turns the names the caller typed into the IDs the API
+// takes. userNames maps each user ID back to its name, for error messages.
+func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) (userRoles map[string]codersdk.WorkspaceRole, groupRoles map[string]codersdk.WorkspaceRole, userNames map[string]string, err error) {
 	var (
 		client      = params.Client
 		orgID       = params.OrgID
@@ -392,10 +407,11 @@ func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) 
 	)
 
 	userRoles = make(map[string]codersdk.WorkspaceRole, len(users))
+	userNames = make(map[string]string, len(users))
 	if len(users) > 0 {
 		orgMembers, err := client.OrganizationMembers(ctx, orgID)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 
 		for _, user := range users {
@@ -413,15 +429,16 @@ func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) 
 				}
 			}
 			if userID == "" {
-				return nil, nil, xerrors.Errorf("could not find user %s in the organization %s", username, orgName)
+				return nil, nil, nil, xerrors.Errorf("could not find user %s in the organization %s", username, orgName)
 			}
 
 			workspaceRole, err := stringToWorkspaceRole(role)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 
 			userRoles[userID] = workspaceRole
+			userNames[userID] = username
 		}
 	}
 
@@ -431,7 +448,7 @@ func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) 
 			Organization: orgID.String(),
 		})
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 
 		for _, group := range groups {
@@ -450,17 +467,17 @@ func fetchUsersAndGroups(ctx context.Context, params fetchUsersAndGroupsParams) 
 			}
 
 			if orgGroup == nil {
-				return nil, nil, xerrors.Errorf("could not find group named %s belonging to the organization %s", groupName, orgName)
+				return nil, nil, nil, xerrors.Errorf("could not find group named %s belonging to the organization %s", groupName, orgName)
 			}
 
 			workspaceRole, err := stringToWorkspaceRole(role)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 
 			groupRoles[orgGroup.ID.String()] = workspaceRole
 		}
 	}
 
-	return userRoles, groupRoles, nil
+	return userRoles, groupRoles, userNames, nil
 }

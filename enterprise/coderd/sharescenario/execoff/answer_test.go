@@ -5,8 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
+	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/sharescenario"
@@ -109,6 +112,8 @@ func TestNobodyAnswers(t *testing.T) {
 
 	s.Advance(2 * time.Hour)
 	require.Equal(t, 1, s.Cleanup().RequestsTimedOut)
+	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
+		"coderd_workspace_access_request_events_total", prometheus.Labels{"event": "timed_out"}))
 	s.Assert(s.RequestIs(uma, ws, ana, timedOut))
 	s.Assert(s.Refused(s.Accept(uma, request), http.StatusConflict))
 	s.Assert(s.NoEntry(ws, ana))
@@ -185,18 +190,88 @@ func TestOwnerSharesAgainOverRequestedAccess(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.Accept(uma, request))
 
-	// The owner decides the admin can stay, and shares with no end.
+	// The owner decides the admin can stay, and shares with no end. That is
+	// the owner's own share, so the request ends here.
 	require.NoError(t, s.Share(uma, ws, ana, codersdk.WorkspaceRoleUse))
+	s.Assert(
+		s.EntryHasNoEnd(ws, ana),
+		s.RequestedShareEnded(uma, ws, ana, codersdk.WorkspaceShareEndCauseReplaced),
+		s.Audited(ws, shareexpiry.EventShareEnded, ana, string(codersdk.WorkspaceShareEndCauseReplaced), 1),
+	)
+	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
+		"coderd_workspace_access_shares_ended_total", prometheus.Labels{"cause": "replaced"}))
+
 	s.Advance(2 * time.Hour)
 	require.Zero(t, s.Cleanup().SharesEnded)
 	s.Assert(
 		s.EntryHasNoEnd(ws, ana),
 		s.Allowed(s.CanSSH(ana, ws)),
-		// The request stays open for as long as the entry it gave exists.
-		s.RequestIs(uma, ws, ana, accepted),
 	)
-	s.Assert(s.Refused(s.Requested(ana, ws, "More.", time.Hour), http.StatusConflict))
 
+	// Removing the owner's share is an ordinary unshare. The request keeps
+	// the cause it ended with.
 	require.NoError(t, s.Unshare(uma, ws, ana))
-	s.Assert(s.RequestedShareEnded(uma, ws, ana, codersdk.WorkspaceShareEndCauseRevoked))
+	s.Assert(
+		s.NoEntry(ws, ana),
+		s.RequestedShareEnded(uma, ws, ana, codersdk.WorkspaceShareEndCauseReplaced),
+		s.Audited(ws, shareexpiry.EventShareEnded, ana, string(codersdk.WorkspaceShareEndCauseRevoked), 0),
+	)
+}
+
+//nolint:paralleltest // Owner access off changes the built-in roles for the process.
+func TestDeletedWorkspaceCannotBeShared(t *testing.T) {
+	s := sharescenario.New(t, sharescenario.OwnerAccessOff(), sharescenario.AccessRequests())
+	ana, uma := s.Admin("ana"), s.Member("uma")
+	ws := s.Workspace(uma, "uma-dev")
+
+	request, err := s.Request(ana, ws, "Build 42 is stuck.", time.Hour)
+	require.NoError(t, err)
+	s.DeleteWorkspace(ws)
+
+	s.Assert(s.Refused(s.Accept(uma, request), http.StatusConflict, "This workspace was deleted, so the request cannot be accepted."))
+	// The requester can still close the request.
+	s.Assert(s.Allowed(s.Withdraw(ana, request)))
+}
+
+// A deleted workspace is never seen by the pass that ends shares, so its
+// open requests would stay open for ever without a step of their own.
+//
+//nolint:paralleltest // Owner access off changes the built-in roles for the process.
+func TestDeletedWorkspaceClosesItsRequests(t *testing.T) {
+	s := sharescenario.New(t, sharescenario.OwnerAccessOff(), sharescenario.AccessRequests())
+	ana, uma := s.Admin("ana"), s.Member("uma")
+	asked := s.Workspace(uma, "uma-asked")
+	given := s.Workspace(uma, "uma-given")
+
+	_, err := s.Request(ana, asked, "Build 42 is stuck.", time.Hour)
+	require.NoError(t, err)
+	running, err := s.Request(ana, given, "The disk is filling.", time.Hour)
+	require.NoError(t, err)
+	require.NoError(t, s.Accept(uma, running))
+
+	s.DeleteWorkspace(asked)
+	s.DeleteWorkspace(given)
+	require.Equal(t, 2, s.Cleanup().RequestsClosedByDeletion)
+
+	s.Assert(
+		s.RequestIs(ana, asked, ana, codersdk.WorkspaceAccessRequestStatusWorkspaceDeleted),
+		s.RequestIs(uma, asked, ana, codersdk.WorkspaceAccessRequestStatusWorkspaceDeleted),
+		s.Audited(asked, shareexpiry.EventWorkspaceDeleted, ana, "", 1),
+
+		s.RequestedShareEnded(ana, given, ana, codersdk.WorkspaceShareEndCauseWorkspaceDeleted),
+		s.Audited(given, shareexpiry.EventShareEnded, ana, shareexpiry.CauseWorkspaceDeleted, 1),
+
+		// Nobody is told. The requests did not time out.
+		s.Notified(ana, notifications.TemplateWorkspaceAccessRequestTimedOut, 0),
+	)
+
+	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
+		"coderd_workspace_access_request_events_total", prometheus.Labels{"event": "workspace_deleted"}))
+	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
+		"coderd_workspace_access_shares_ended_total", prometheus.Labels{"cause": "workspace_deleted"}))
+
+	// A second pass finds nothing left to close.
+	require.Zero(t, s.Cleanup().RequestsClosedByDeletion)
+	s.Advance(25 * time.Hour)
+	require.Zero(t, s.Cleanup().RequestsTimedOut)
 }

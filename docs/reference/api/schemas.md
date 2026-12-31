@@ -21229,10 +21229,10 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 #### Enumerated Values
 
-| Property          | Value(s)                                                    |
-|-------------------|-------------------------------------------------------------|
-| `share_end_cause` | `expired`, `revoked`                                        |
-| `status`          | `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn` |
+| Property          | Value(s)                                                                         |
+|-------------------|----------------------------------------------------------------------------------|
+| `share_end_cause` | `expired`, `replaced`, `revoked`, `workspace_deleted`                            |
+| `status`          | `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn`, `workspace_deleted` |
 
 ## codersdk.WorkspaceAccessRequestStatus
 
@@ -21244,9 +21244,9 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 #### Enumerated Values
 
-| Value(s)                                                    |
-|-------------------------------------------------------------|
-| `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn` |
+| Value(s)                                                                         |
+|----------------------------------------------------------------------------------|
+| `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn`, `workspace_deleted` |
 
 ## codersdk.WorkspaceAgent
 
@@ -23201,9 +23201,9 @@ Deprecated: Remove in the future!|
 
 #### Enumerated Values
 
-| Value(s)             |
-|----------------------|
-| `expired`, `revoked` |
+| Value(s)                                              |
+|-------------------------------------------------------|
+| `expired`, `replaced`, `revoked`, `workspace_deleted` |
 
 ## codersdk.WorkspaceSharingSettings
 

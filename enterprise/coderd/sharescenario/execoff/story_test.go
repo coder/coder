@@ -4,8 +4,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/enterprise/coderd/sharescenario"
@@ -22,6 +24,8 @@ func TestAuditTellsTheWholeStory(t *testing.T) {
 	s.Assert(
 		s.Notified(uma, notifications.TemplateWorkspaceAccessRequested, 1),
 		s.Notified(ana, notifications.TemplateWorkspaceAccessRequested, 0),
+		// The owner answers by the request's ID, so the notification names it.
+		s.NotifiedOfRequest(uma, first.ID),
 	)
 	require.NoError(t, s.Decline(uma, first))
 	s.Assert(s.Notified(ana, notifications.TemplateWorkspaceAccessRequestDeclined, 1))
@@ -66,4 +70,17 @@ func TestAuditTellsTheWholeStory(t *testing.T) {
 		s.Audited(ws, shareexpiry.EventShareEnded, ana, "expired", 1),
 		s.Audited(ws, shareexpiry.EventShareEnded, ana, "revoked", 1),
 	)
+
+	// The counters tell the same story as the audit log, whether the
+	// event came from a call or from the cleanup.
+	for event, want := range map[string]int{
+		"requested": 5, "accepted": 2, "declined": 1, "withdrawn": 1, "timed_out": 1,
+	} {
+		require.Equal(t, want, promhelp.CounterValue(t, s.Metrics,
+			"coderd_workspace_access_request_events_total", prometheus.Labels{"event": event}), event)
+	}
+	for cause, want := range map[string]int{"expired": 1, "revoked": 1} {
+		require.Equal(t, want, promhelp.CounterValue(t, s.Metrics,
+			"coderd_workspace_access_shares_ended_total", prometheus.Labels{"cause": cause}), cause)
+	}
 }

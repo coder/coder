@@ -4720,11 +4720,12 @@ func AllUserStatusValues() []UserStatus {
 type WorkspaceAccessRequestStatus string
 
 const (
-	WorkspaceAccessRequestStatusWaiting   WorkspaceAccessRequestStatus = "waiting"
-	WorkspaceAccessRequestStatusAccepted  WorkspaceAccessRequestStatus = "accepted"
-	WorkspaceAccessRequestStatusDeclined  WorkspaceAccessRequestStatus = "declined"
-	WorkspaceAccessRequestStatusWithdrawn WorkspaceAccessRequestStatus = "withdrawn"
-	WorkspaceAccessRequestStatusTimedOut  WorkspaceAccessRequestStatus = "timed_out"
+	WorkspaceAccessRequestStatusWaiting          WorkspaceAccessRequestStatus = "waiting"
+	WorkspaceAccessRequestStatusAccepted         WorkspaceAccessRequestStatus = "accepted"
+	WorkspaceAccessRequestStatusDeclined         WorkspaceAccessRequestStatus = "declined"
+	WorkspaceAccessRequestStatusWithdrawn        WorkspaceAccessRequestStatus = "withdrawn"
+	WorkspaceAccessRequestStatusTimedOut         WorkspaceAccessRequestStatus = "timed_out"
+	WorkspaceAccessRequestStatusWorkspaceDeleted WorkspaceAccessRequestStatus = "workspace_deleted"
 )
 
 func (e *WorkspaceAccessRequestStatus) Scan(src interface{}) error {
@@ -4768,7 +4769,8 @@ func (e WorkspaceAccessRequestStatus) Valid() bool {
 		WorkspaceAccessRequestStatusAccepted,
 		WorkspaceAccessRequestStatusDeclined,
 		WorkspaceAccessRequestStatusWithdrawn,
-		WorkspaceAccessRequestStatusTimedOut:
+		WorkspaceAccessRequestStatusTimedOut,
+		WorkspaceAccessRequestStatusWorkspaceDeleted:
 		return true
 	}
 	return false
@@ -4781,6 +4783,7 @@ func AllWorkspaceAccessRequestStatusValues() []WorkspaceAccessRequestStatus {
 		WorkspaceAccessRequestStatusDeclined,
 		WorkspaceAccessRequestStatusWithdrawn,
 		WorkspaceAccessRequestStatusTimedOut,
+		WorkspaceAccessRequestStatusWorkspaceDeleted,
 	}
 }
 
@@ -5581,8 +5584,10 @@ func AllWorkspaceSecretSourceValues() []WorkspaceSecretSource {
 type WorkspaceShareEndCause string
 
 const (
-	WorkspaceShareEndCauseExpired WorkspaceShareEndCause = "expired"
-	WorkspaceShareEndCauseRevoked WorkspaceShareEndCause = "revoked"
+	WorkspaceShareEndCauseExpired          WorkspaceShareEndCause = "expired"
+	WorkspaceShareEndCauseRevoked          WorkspaceShareEndCause = "revoked"
+	WorkspaceShareEndCauseWorkspaceDeleted WorkspaceShareEndCause = "workspace_deleted"
+	WorkspaceShareEndCauseReplaced         WorkspaceShareEndCause = "replaced"
 )
 
 func (e *WorkspaceShareEndCause) Scan(src interface{}) error {
@@ -5623,7 +5628,9 @@ func (ns NullWorkspaceShareEndCause) Value() (driver.Value, error) {
 func (e WorkspaceShareEndCause) Valid() bool {
 	switch e {
 	case WorkspaceShareEndCauseExpired,
-		WorkspaceShareEndCauseRevoked:
+		WorkspaceShareEndCauseRevoked,
+		WorkspaceShareEndCauseWorkspaceDeleted,
+		WorkspaceShareEndCauseReplaced:
 		return true
 	}
 	return false
@@ -5633,6 +5640,8 @@ func AllWorkspaceShareEndCauseValues() []WorkspaceShareEndCause {
 	return []WorkspaceShareEndCause{
 		WorkspaceShareEndCauseExpired,
 		WorkspaceShareEndCauseRevoked,
+		WorkspaceShareEndCauseWorkspaceDeleted,
+		WorkspaceShareEndCauseReplaced,
 	}
 }
 

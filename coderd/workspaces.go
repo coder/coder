@@ -2792,7 +2792,7 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var revoked []database.WorkspaceAccessRequest
+	var ended []database.WorkspaceAccessRequest
 	err := api.Database.InTx(func(tx database.Store) error {
 		var err error
 		workspace, err = tx.GetWorkspaceByID(ctx, workspace.ID)
@@ -2824,10 +2824,17 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return xerrors.Errorf("update workspace ACL by ID: %w", err)
 		}
-		revoked, err = api.endRequestedShares(ctx, tx, workspace.ID, removedShareUsers(req))
+		ended, err = api.endRequestedShares(ctx, tx, workspace.ID, removedShareUsers(req), database.WorkspaceShareEndCauseRevoked)
 		if err != nil {
 			return err
 		}
+		// A new entry is the owner's own share. It may last longer than the
+		// requester asked for, so the request does not cover it.
+		replaced, err := api.endRequestedShares(ctx, tx, workspace.ID, replacedShareUsers(req), database.WorkspaceShareEndCauseReplaced)
+		if err != nil {
+			return err
+		}
+		ended = append(ended, replaced...)
 		workspace, err = tx.GetWorkspaceByID(ctx, workspace.ID)
 		if err != nil {
 			return xerrors.Errorf("get updated workspace by ID: %w", err)
@@ -2844,7 +2851,7 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	aReq.New = workspace.WorkspaceTable()
-	api.auditRevokedShares(ctx, r, workspace.WorkspaceTable(), revoked)
+	api.auditEndedShares(ctx, r, workspace.WorkspaceTable(), ended)
 
 	rw.WriteHeader(http.StatusNoContent)
 }
@@ -2894,7 +2901,7 @@ func (api *API) deleteWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return xerrors.Errorf("delete workspace by ID: %w", err)
 		}
-		revoked, err = api.endRequestedShares(ctx, tx, workspace.ID, nil)
+		revoked, err = api.endRequestedShares(ctx, tx, workspace.ID, nil, database.WorkspaceShareEndCauseRevoked)
 		if err != nil {
 			return err
 		}
@@ -2912,7 +2919,7 @@ func (api *API) deleteWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	aReq.New = workspace.WorkspaceTable()
-	api.auditRevokedShares(ctx, r, workspace.WorkspaceTable(), revoked)
+	api.auditEndedShares(ctx, r, workspace.WorkspaceTable(), revoked)
 
 	httpapi.Write(ctx, rw, http.StatusNoContent, nil)
 }
@@ -2957,7 +2964,7 @@ func (api *API) workspaceShareDurations(req codersdk.UpdateWorkspaceACL) (map[st
 		case seconds <= 0:
 			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("The duration for user %s must be more than zero.", parsed)})
 		case duration > WorkspaceShareMaxDuration:
-			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("The duration for user %s is longer than the maximum of %s.", parsed, WorkspaceShareMaxDuration)})
+			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("The duration for user %s is longer than the maximum of %s.", parsed, humanDuration(WorkspaceShareMaxDuration))})
 		default:
 			durations[parsed.String()] = duration
 		}

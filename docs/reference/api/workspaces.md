@@ -78,10 +78,10 @@ Status Code **200**
 
 #### Enumerated Values
 
-| Property          | Value(s)                                                    |
-|-------------------|-------------------------------------------------------------|
-| `share_end_cause` | `expired`, `revoked`                                        |
-| `status`          | `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn` |
+| Property          | Value(s)                                                                         |
+|-------------------|----------------------------------------------------------------------------------|
+| `share_end_cause` | `expired`, `replaced`, `revoked`, `workspace_deleted`                            |
+| `status`          | `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn`, `workspace_deleted` |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -327,10 +327,10 @@ Status Code **200**
 
 #### Enumerated Values
 
-| Property          | Value(s)                                                    |
-|-------------------|-------------------------------------------------------------|
-| `share_end_cause` | `expired`, `revoked`                                        |
-| `status`          | `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn` |
+| Property          | Value(s)                                                                         |
+|-------------------|----------------------------------------------------------------------------------|
+| `share_end_cause` | `expired`, `replaced`, `revoked`, `workspace_deleted`                            |
+| `status`          | `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn`, `workspace_deleted` |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 

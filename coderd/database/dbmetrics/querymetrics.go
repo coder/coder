@@ -392,6 +392,14 @@ func (m queryMetricsStore) ClearWorkspaceSecretsByWorkspaceID(ctx context.Contex
 	return r0
 }
 
+func (m queryMetricsStore) CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx context.Context, now time.Time) ([]database.WorkspaceAccessRequest, error) {
+	start := time.Now()
+	r0, r1 := m.s.CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx, now)
+	m.queryLatencies.WithLabelValues("CloseWorkspaceAccessRequestsOfDeletedWorkspaces").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "CloseWorkspaceAccessRequestsOfDeletedWorkspaces").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.CountAIBridgeSessions(ctx, arg)

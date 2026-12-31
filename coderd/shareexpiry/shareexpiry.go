@@ -39,6 +39,10 @@ const RequestTimeout = 24 * time.Hour
 // time.
 const CauseExpired = "expired"
 
+// CauseWorkspaceDeleted is the cause of an end that came from the deletion
+// of the workspace.
+const CauseWorkspaceDeleted = "workspace_deleted"
+
 // AuditFields is what an audit entry about workspace access carries in its
 // additional fields, under the key "workspace_access".
 type AuditFields struct {
@@ -63,6 +67,9 @@ const (
 	EventWithdrawn  = "withdrawn"
 	EventTimedOut   = "timed_out"
 	EventShareEnded = "share_ended"
+	// EventWorkspaceDeleted closes a request that was still waiting when
+	// its workspace was deleted.
+	EventWorkspaceDeleted = "workspace_deleted"
 )
 
 // MarshalAuditFields wraps the fields the way audit entries store them.
@@ -84,6 +91,9 @@ type Result struct {
 	// RequestsTimedOut counts the access requests that nobody answered in
 	// time.
 	RequestsTimedOut int
+	// RequestsClosedByDeletion counts the open requests, waiting or with
+	// access running, whose workspace was deleted.
+	RequestsClosedByDeletion int
 }
 
 type Option func(*Cleaner)
@@ -106,11 +116,17 @@ type Cleaner struct {
 	closed chan struct{}
 
 	passDuration *prometheus.HistogramVec
-	sharesEnded  *prometheus.CounterVec
 	lateness     prometheus.Histogram
 	timedShares  prometheus.Gauge
-	timedOut     prometheus.Counter
+	events       *Metrics
 	enqueuer     notifications.Enqueuer
+}
+
+// WithMetrics makes the cleaner count its events in the given counters,
+// which the HTTP handlers also use. Without it the cleaner registers its
+// own.
+func WithMetrics(m *Metrics) Option {
+	return func(c *Cleaner) { c.events = m }
 }
 
 // WithEnqueuer makes the cleaner tell a requester when their request got
@@ -135,12 +151,6 @@ func New(logger slog.Logger, db database.Store, auditor *atomic.Pointer[audit.Au
 			Help:      "Duration of each pass that removes ended workspace shares, in seconds.",
 			Buckets:   []float64{0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60},
 		}, []string{"success"}),
-		sharesEnded: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: "coderd",
-			Subsystem: "workspace_share_expiry",
-			Name:      "shares_ended_total",
-			Help:      "Total number of workspace shares removed because they ended, by cause.",
-		}, []string{"cause"}),
 		lateness: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Namespace: "coderd",
 			Subsystem: "workspace_share_expiry",
@@ -154,19 +164,16 @@ func New(logger slog.Logger, db database.Store, auditor *atomic.Pointer[audit.Au
 			Name:      "timed_shares",
 			Help:      "Number of workspace shares that have an end time, as of the last pass.",
 		}),
-		timedOut: prometheus.NewCounter(prometheus.CounterOpts{
-			Namespace: "coderd",
-			Subsystem: "workspace_share_expiry",
-			Name:      "requests_timed_out_total",
-			Help:      "Total number of workspace access requests closed because nobody answered them in time.",
-		}),
 		enqueuer: notifications.NewNoopEnqueuer(),
 	}
 	for _, opt := range opts {
 		opt(c)
 	}
 	if reg != nil {
-		reg.MustRegister(c.passDuration, c.sharesEnded, c.lateness, c.timedShares)
+		reg.MustRegister(c.passDuration, c.lateness, c.timedShares)
+	}
+	if c.events == nil {
+		c.events = NewMetrics(reg)
 	}
 	return c
 }
@@ -223,6 +230,7 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 		result   Result
 		ended    []endedShare
 		timedOut []database.WorkspaceAccessRequest
+		deleted  []database.WorkspaceAccessRequest
 	)
 	err := c.db.InTx(func(tx database.Store) error {
 		ok, err := tx.TryAcquireLock(ctx, database.LockIDWorkspaceShareExpiry)
@@ -290,6 +298,14 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 			}
 		}
 
+		// A deleted workspace is skipped above, so its open requests are
+		// closed here. This runs before the timeout, so a request is closed
+		// for the reason that came first.
+		deleted, err = tx.CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx, now)
+		if err != nil {
+			return xerrors.Errorf("close access requests of deleted workspaces: %w", err)
+		}
+
 		timedOut, err = tx.TimeOutWorkspaceAccessRequests(ctx, database.TimeOutWorkspaceAccessRequestsParams{
 			Now:           sql.NullTime{Time: now, Valid: true},
 			CreatedBefore: now.Add(-RequestTimeout),
@@ -320,15 +336,19 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 	for _, request := range timedOut {
 		c.recordTimedOut(ctx, request, now)
 	}
+	for _, request := range deleted {
+		c.recordWorkspaceDeleted(ctx, request, now)
+	}
 	result.SharesEnded = len(ended)
 	result.RequestsTimedOut = len(timedOut)
+	result.RequestsClosedByDeletion = len(deleted)
 	c.timedShares.Set(float64(result.TimedSharing))
 	c.passDuration.WithLabelValues("true").Observe(c.clk.Since(start).Seconds())
 	return result, nil
 }
 
 func (c *Cleaner) record(ctx context.Context, share endedShare, now time.Time) {
-	c.sharesEnded.WithLabelValues(CauseExpired).Inc()
+	c.events.Count(AuditFields{Event: EventShareEnded, Cause: CauseExpired})
 	c.lateness.Observe(now.Sub(share.expiresAt).Seconds())
 	c.logger.Info(ctx, "workspace share ended",
 		slog.F("workspace_id", share.workspace.ID),
@@ -338,6 +358,8 @@ func (c *Cleaner) record(ctx context.Context, share endedShare, now time.Time) {
 		slog.F("cause", CauseExpired),
 		slog.F("expires_at", share.expiresAt),
 		slog.F("removal_delay", now.Sub(share.expiresAt).String()),
+		// The request logger already uses request_id for the HTTP request.
+		slog.F("access_request_id", share.requestID),
 	)
 	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
 		Audit:          *c.auditor.Load(),
@@ -359,10 +381,51 @@ func (c *Cleaner) record(ctx context.Context, share endedShare, now time.Time) {
 	})
 }
 
+// recordWorkspaceDeleted records the close of a request whose workspace was
+// deleted. A request that was accepted had access running, so its entry is
+// a share that ended. Nobody is notified.
+func (c *Cleaner) recordWorkspaceDeleted(ctx context.Context, request database.WorkspaceAccessRequest, now time.Time) {
+	fields := AuditFields{
+		Event:     EventWorkspaceDeleted,
+		UserID:    request.RequesterID,
+		RequestID: request.ID,
+	}
+	if request.Status == database.WorkspaceAccessRequestStatusAccepted {
+		fields.Event = EventShareEnded
+		fields.Cause = CauseWorkspaceDeleted
+		fields.ExpiresAt = request.ShareExpiresAt.Time
+	}
+	c.events.Count(fields)
+	c.logger.Info(ctx, "workspace access request closed, its workspace was deleted",
+		slog.F("access_request_id", request.ID),
+		slog.F("workspace_id", request.WorkspaceID),
+		slog.F("organization_id", request.OrganizationID),
+		slog.F("requester_id", request.RequesterID),
+		slog.F("event", fields.Event),
+	)
+	workspace, err := c.db.GetWorkspaceByID(ctx, request.WorkspaceID)
+	if err != nil {
+		c.logger.Warn(ctx, "read the deleted workspace of an access request", slog.F("access_request_id", request.ID), slog.Error(err))
+		return
+	}
+	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
+		Audit:            *c.auditor.Load(),
+		Log:              c.logger,
+		UserID:           uuid.Nil,
+		Time:             now,
+		Status:           http.StatusOK,
+		Action:           database.AuditActionWrite,
+		OrganizationID:   workspace.OrganizationID,
+		AdditionalFields: MarshalAuditFields(fields),
+		Old:              workspace.WorkspaceTable(),
+		New:              workspace.WorkspaceTable(),
+	})
+}
+
 func (c *Cleaner) recordTimedOut(ctx context.Context, request database.WorkspaceAccessRequest, now time.Time) {
-	c.timedOut.Inc()
+	c.events.Count(AuditFields{Event: EventTimedOut})
 	c.logger.Info(ctx, "workspace access request timed out",
-		slog.F("request_id", request.ID),
+		slog.F("access_request_id", request.ID),
 		slog.F("workspace_id", request.WorkspaceID),
 		slog.F("organization_id", request.OrganizationID),
 		slog.F("requester_id", request.RequesterID),
@@ -370,7 +433,7 @@ func (c *Cleaner) recordTimedOut(ctx context.Context, request database.Workspace
 	)
 	workspace, err := c.db.GetWorkspaceByID(ctx, request.WorkspaceID)
 	if err != nil {
-		c.logger.Warn(ctx, "read the workspace of a timed out access request", slog.F("request_id", request.ID), slog.Error(err))
+		c.logger.Warn(ctx, "read the workspace of a timed out access request", slog.F("access_request_id", request.ID), slog.Error(err))
 		return
 	}
 	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
@@ -399,6 +462,6 @@ func (c *Cleaner) recordTimedOut(ctx context.Context, request database.Workspace
 		workspace.ID, workspace.OwnerID, workspace.OrganizationID,
 	)
 	if err != nil {
-		c.logger.Warn(ctx, "notify the requester of a timed out access request", slog.F("request_id", request.ID), slog.Error(err))
+		c.logger.Warn(ctx, "notify the requester of a timed out access request", slog.F("access_request_id", request.ID), slog.Error(err))
 	}
 }

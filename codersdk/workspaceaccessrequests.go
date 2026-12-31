@@ -17,6 +17,9 @@ const (
 	WorkspaceAccessRequestStatusDeclined  WorkspaceAccessRequestStatus = "declined"
 	WorkspaceAccessRequestStatusWithdrawn WorkspaceAccessRequestStatus = "withdrawn"
 	WorkspaceAccessRequestStatusTimedOut  WorkspaceAccessRequestStatus = "timed_out"
+	// WorkspaceAccessRequestStatusWorkspaceDeleted is a request that was
+	// still waiting when its workspace was deleted.
+	WorkspaceAccessRequestStatusWorkspaceDeleted WorkspaceAccessRequestStatus = "workspace_deleted"
 )
 
 type WorkspaceShareEndCause string
@@ -24,6 +27,13 @@ type WorkspaceShareEndCause string
 const (
 	WorkspaceShareEndCauseExpired WorkspaceShareEndCause = "expired"
 	WorkspaceShareEndCauseRevoked WorkspaceShareEndCause = "revoked"
+	// WorkspaceShareEndCauseWorkspaceDeleted is access that was still
+	// running when its workspace was deleted.
+	WorkspaceShareEndCauseWorkspaceDeleted WorkspaceShareEndCause = "workspace_deleted"
+	// WorkspaceShareEndCauseReplaced is access that the workspace owner
+	// replaced by sharing with the requester again. The requester keeps
+	// the access the owner gave, which no longer belongs to the request.
+	WorkspaceShareEndCauseReplaced WorkspaceShareEndCause = "replaced"
 )
 
 // WorkspaceAccessRequest is a request by one user for time-limited access
@@ -40,7 +50,7 @@ type WorkspaceAccessRequest struct {
 	// DurationSeconds is how long the access lasts, counted from the
 	// moment the request is accepted.
 	DurationSeconds int64                        `json:"duration_seconds"`
-	Status          WorkspaceAccessRequestStatus `json:"status" enums:"waiting,accepted,declined,withdrawn,timed_out"`
+	Status          WorkspaceAccessRequestStatus `json:"status" enums:"waiting,accepted,declined,withdrawn,timed_out,workspace_deleted"`
 	CreatedAt       time.Time                    `json:"created_at" format:"date-time"`
 	AnsweredAt      *time.Time                   `json:"answered_at,omitempty" format:"date-time"`
 	// ShareExpiresAt is when the access given by an accepted request ends.
@@ -48,7 +58,7 @@ type WorkspaceAccessRequest struct {
 	// ShareEndedAt is when that access was removed, at its end time or
 	// earlier.
 	ShareEndedAt  *time.Time             `json:"share_ended_at,omitempty" format:"date-time"`
-	ShareEndCause WorkspaceShareEndCause `json:"share_end_cause,omitempty" enums:"expired,revoked"`
+	ShareEndCause WorkspaceShareEndCause `json:"share_end_cause,omitempty" enums:"expired,revoked,workspace_deleted,replaced"`
 }
 
 type CreateWorkspaceAccessRequest struct {

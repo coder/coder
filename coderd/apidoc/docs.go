@@ -38017,7 +38017,9 @@ const docTemplate = `{
                 "share_end_cause": {
                     "enum": [
                         "expired",
-                        "revoked"
+                        "revoked",
+                        "workspace_deleted",
+                        "replaced"
                     ],
                     "allOf": [
                         {
@@ -38041,7 +38043,8 @@ const docTemplate = `{
                         "accepted",
                         "declined",
                         "withdrawn",
-                        "timed_out"
+                        "timed_out",
+                        "workspace_deleted"
                     ],
                     "allOf": [
                         {
@@ -38069,14 +38072,16 @@ const docTemplate = `{
                 "accepted",
                 "declined",
                 "withdrawn",
-                "timed_out"
+                "timed_out",
+                "workspace_deleted"
             ],
             "x-enum-varnames": [
                 "WorkspaceAccessRequestStatusWaiting",
                 "WorkspaceAccessRequestStatusAccepted",
                 "WorkspaceAccessRequestStatusDeclined",
                 "WorkspaceAccessRequestStatusWithdrawn",
-                "WorkspaceAccessRequestStatusTimedOut"
+                "WorkspaceAccessRequestStatusTimedOut",
+                "WorkspaceAccessRequestStatusWorkspaceDeleted"
             ]
         },
         "codersdk.WorkspaceAgent": {
@@ -39586,11 +39591,15 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "expired",
-                "revoked"
+                "revoked",
+                "workspace_deleted",
+                "replaced"
             ],
             "x-enum-varnames": [
                 "WorkspaceShareEndCauseExpired",
-                "WorkspaceShareEndCauseRevoked"
+                "WorkspaceShareEndCauseRevoked",
+                "WorkspaceShareEndCauseWorkspaceDeleted",
+                "WorkspaceShareEndCauseReplaced"
             ]
         },
         "codersdk.WorkspaceSharingSettings": {

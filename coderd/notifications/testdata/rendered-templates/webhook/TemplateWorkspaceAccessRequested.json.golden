@@ -16,6 +16,7 @@
       }
     ],
     "labels": {
+      "access_request_id": "00000000-0000-0000-0000-000000000000",
       "duration": "1 hour",
       "reason": "Build 42 is stuck.",
       "requester": "ana",
@@ -27,6 +28,6 @@
   },
   "title": "ana asks for access to \"bobby-workspace\"",
   "title_markdown": "ana asks for access to \"bobby-workspace\"",
-  "body": "ana asks for access to your workspace bobby-workspace for 1 hour.\n\nReason: Build 42 is stuck.\n\nNobody gets access unless you accept. If you do not answer, the request closes by itself.",
-  "body_markdown": "**ana** asks for access to your workspace **bobby-workspace** for 1 hour.\n\nReason: Build 42 is stuck.\n\nNobody gets access unless you accept. If you do not answer, the request closes by itself."
+  "body": "ana asks for access to your workspace bobby-workspace for 1 hour.\n\nReason: Build 42 is stuck.\n\nNobody gets access unless you accept. If you do not answer, the request closes by itself.\n\nTo answer, run coder sharing accept 00000000-0000-0000-0000-000000000000 or coder sharing decline 00000000-0000-0000-0000-000000000000.",
+  "body_markdown": "**ana** asks for access to your workspace **bobby-workspace** for 1 hour.\n\nReason: Build 42 is stuck.\n\nNobody gets access unless you accept. If you do not answer, the request closes by itself.\n\nTo answer, run `coder sharing accept 00000000-0000-0000-0000-000000000000` or `coder sharing decline 00000000-0000-0000-0000-000000000000`."
 }

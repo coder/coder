@@ -35226,7 +35226,7 @@
 					"type": "string"
 				},
 				"share_end_cause": {
-					"enum": ["expired", "revoked"],
+					"enum": ["expired", "revoked", "workspace_deleted", "replaced"],
 					"allOf": [
 						{
 							"$ref": "#/definitions/codersdk.WorkspaceShareEndCause"
@@ -35244,7 +35244,14 @@
 					"format": "date-time"
 				},
 				"status": {
-					"enum": ["waiting", "accepted", "declined", "withdrawn", "timed_out"],
+					"enum": [
+						"waiting",
+						"accepted",
+						"declined",
+						"withdrawn",
+						"timed_out",
+						"workspace_deleted"
+					],
 					"allOf": [
 						{
 							"$ref": "#/definitions/codersdk.WorkspaceAccessRequestStatus"
@@ -35266,13 +35273,21 @@
 		},
 		"codersdk.WorkspaceAccessRequestStatus": {
 			"type": "string",
-			"enum": ["waiting", "accepted", "declined", "withdrawn", "timed_out"],
+			"enum": [
+				"waiting",
+				"accepted",
+				"declined",
+				"withdrawn",
+				"timed_out",
+				"workspace_deleted"
+			],
 			"x-enum-varnames": [
 				"WorkspaceAccessRequestStatusWaiting",
 				"WorkspaceAccessRequestStatusAccepted",
 				"WorkspaceAccessRequestStatusDeclined",
 				"WorkspaceAccessRequestStatusWithdrawn",
-				"WorkspaceAccessRequestStatusTimedOut"
+				"WorkspaceAccessRequestStatusTimedOut",
+				"WorkspaceAccessRequestStatusWorkspaceDeleted"
 			]
 		},
 		"codersdk.WorkspaceAgent": {
@@ -36726,10 +36741,12 @@
 		},
 		"codersdk.WorkspaceShareEndCause": {
 			"type": "string",
-			"enum": ["expired", "revoked"],
+			"enum": ["expired", "revoked", "workspace_deleted", "replaced"],
 			"x-enum-varnames": [
 				"WorkspaceShareEndCauseExpired",
-				"WorkspaceShareEndCauseRevoked"
+				"WorkspaceShareEndCauseRevoked",
+				"WorkspaceShareEndCauseWorkspaceDeleted",
+				"WorkspaceShareEndCauseReplaced"
 			]
 		},
 		"codersdk.WorkspaceSharingSettings": {

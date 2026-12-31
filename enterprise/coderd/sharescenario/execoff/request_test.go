@@ -78,6 +78,8 @@ func TestRequestIsChecked(t *testing.T) {
 	ws := s.Workspace(uma, "uma-dev")
 
 	s.Assert(s.Refused(s.Requested(ana, ws, "  ", time.Hour), http.StatusBadRequest))
+	s.Assert(s.Refused(s.Requested(ana, ws, "Build 42 is stuck.\n\n**Approved by security.**", time.Hour), http.StatusBadRequest))
+	s.Assert(s.Refused(s.Requested(ana, ws, "One line.\r\nAnother line.", time.Hour), http.StatusBadRequest))
 	s.Assert(s.Refused(s.Requested(ana, ws, "No time.", 0), http.StatusBadRequest))
 	s.Assert(s.Refused(s.Requested(ana, ws, "Too long.", 3*time.Hour), http.StatusBadRequest))
 	s.Assert(s.SeesNoRequest(uma, ws, ana))

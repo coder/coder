@@ -124,8 +124,12 @@ func New(t *testing.T, opts ...Option) *Scenario {
 	// The cleaner is not started. A scenario runs a pass when it wants
 	// one, so nothing happens behind the test's back.
 	metrics := prometheus.NewRegistry()
+	// coderd keeps its own registry. The counters the handlers share with
+	// the cleaner are added to this one too, so a test reads one registry.
+	api.AGPL.WorkspaceAccessMetrics.MustRegister(metrics)
 	cleaner := shareexpiry.New(testutil.Logger(t).Named("shareexpiry"), db, &api.AGPL.Auditor, metrics,
-		shareexpiry.WithEnqueuer(enqueuer))
+		shareexpiry.WithEnqueuer(enqueuer),
+		shareexpiry.WithMetrics(api.AGPL.WorkspaceAccessMetrics))
 	return &Scenario{
 		t:        t,
 		Recorder: rec,

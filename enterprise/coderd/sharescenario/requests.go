@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -116,6 +117,18 @@ func (*Scenario) RequestedShareEnded(viewer *User, ws *Workspace, requester *Use
 		}
 		return nil
 	}
+}
+
+// DeleteWorkspace marks the workspace as deleted, as a finished delete
+// build does.
+func (s *Scenario) DeleteWorkspace(ws *Workspace) {
+	s.t.Helper()
+	ctx := asHarness(testutil.Context(s.t, testutil.WaitLong))
+	err := s.DB.UpdateWorkspaceDeletedByID(ctx, database.UpdateWorkspaceDeletedByIDParams{ID: ws.ID, Deleted: true})
+	if err != nil {
+		s.t.Fatalf("delete workspace %s: %v", ws.Name, err)
+	}
+	s.Recorder.Record(recordTest, "workspace %s deleted", ws.Name)
 }
 
 // DisableSharing turns workspace sharing off for the organization.

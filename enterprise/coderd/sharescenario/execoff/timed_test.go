@@ -51,7 +51,7 @@ func TestOwnerGivesTimedAccess(t *testing.T) {
 		s.Refused(s.CanSSH(ana, ws), 0),
 	)
 	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
-		"coderd_workspace_share_expiry_shares_ended_total", prometheus.Labels{"cause": "expired"}))
+		"coderd_workspace_access_shares_ended_total", prometheus.Labels{"cause": "expired"}))
 
 	// A second pass finds nothing and writes nothing.
 	result = s.Cleanup()

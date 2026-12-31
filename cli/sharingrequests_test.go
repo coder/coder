@@ -95,3 +95,64 @@ func TestSharingAddExpiresIn(t *testing.T) {
 	require.NotNil(t, acl.Users[0].ExpiresAt)
 	require.WithinDuration(t, time.Now().Add(45*time.Minute), *acl.Users[0].ExpiresAt, time.Minute)
 }
+
+// A refusal names the user the way the caller typed it. The API names
+// users by ID.
+func TestSharingAddExpiresInOverMaximum(t *testing.T) {
+	t.Parallel()
+
+	dv := coderdtest.DeploymentValues(t)
+	dv.Experiments = []string{string(codersdk.ExperimentWorkspaceAccessRequests)}
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{DeploymentValues: dv})
+	first := coderdtest.CreateFirstUser(t, client)
+	ownerClient, owner := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+	_, other := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+	workspace := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OwnerID:        owner.ID,
+		OrganizationID: first.OrganizationID,
+	}).Do().Workspace
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	inv, root := clitest.New(t, "sharing", "add", workspace.Name, "--user", other.Username, "--expires-in", "3h")
+	clitest.SetupConfig(t, ownerClient, root)
+	err := inv.WithContext(ctx).Run()
+	require.ErrorContains(t, err, "The duration for user "+other.Username+" is longer than the maximum of 2 hours.")
+	require.NotContains(t, err.Error(), other.ID.String())
+
+	acl, err := ownerClient.WorkspaceACL(ctx, workspace.ID)
+	require.NoError(t, err)
+	require.Empty(t, acl.Users)
+}
+
+// A share list with no end time prints the same columns as before the
+// end time existed, so scripts that read the table keep working.
+func TestSharingStatusHidesExpiresWithoutEndTime(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	first := coderdtest.CreateFirstUser(t, client)
+	ownerClient, owner := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+	_, other := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+	workspace := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OwnerID:        owner.ID,
+		OrganizationID: first.OrganizationID,
+	}).Do().Workspace
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	for _, args := range [][]string{
+		{"sharing", "add", workspace.Name, "--user", other.Username},
+		{"sharing", "status", workspace.Name},
+		{"sharing", "remove", workspace.Name, "--user", other.Username},
+	} {
+		inv, root := clitest.New(t, args...)
+		clitest.SetupConfig(t, ownerClient, root)
+		out := new(bytes.Buffer)
+		inv.Stdout = out
+		require.NoError(t, inv.WithContext(ctx).Run())
+		// Removing the only entry leaves no rows, so no table is printed.
+		if args[1] != "remove" {
+			require.Contains(t, out.String(), "ROLE", args[1])
+		}
+		require.NotContains(t, out.String(), "EXPIRES", args[1])
+	}
+}
