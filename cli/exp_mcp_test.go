@@ -673,3 +673,137 @@ func TestExpMcpServerToolError(t *testing.T) {
 	require.Equal(t, "text", response.Result.Content[0].Type)
 	require.Contains(t, response.Result.Content[0].Text, sentinelMessage)
 }
+
+//nolint:paralleltest // t.Setenv
+func TestExpMcpConfigureClaudeDesktop(t *testing.T) {
+	setupConfigPath := func(t *testing.T) string {
+		t.Helper()
+		tmpDir := t.TempDir()
+		t.Setenv("HOME", tmpDir)
+		t.Setenv("XDG_CONFIG_HOME", tmpDir)
+		t.Setenv("APPDATA", tmpDir)
+
+		configDir, err := os.UserConfigDir()
+		require.NoError(t, err)
+		return filepath.Join(configDir, "Claude", "claude_desktop_config.json")
+	}
+
+	binPath, err := os.Executable()
+	require.NoError(t, err)
+
+	//nolint:paralleltest // t.Setenv
+	t.Run("PreservesExistingServers", func(t *testing.T) {
+		configPath := setupConfigPath(t)
+		require.NoError(t, os.MkdirAll(filepath.Dir(configPath), 0o755))
+		require.NoError(t, os.WriteFile(configPath, []byte(`{
+			"globalShortcut": "Cmd+Space",
+			"mcpServers": {
+				"filesystem": {
+					"command": "npx",
+					"args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+				}
+			}
+		}`), 0o600))
+
+		inv, _ := clitest.New(t, "exp", "mcp", "configure", "claude-desktop")
+		require.NoError(t, inv.Run())
+
+		got, err := os.ReadFile(configPath)
+		require.NoError(t, err)
+
+		expected, err := json.Marshal(map[string]any{
+			"globalShortcut": "Cmd+Space",
+			"mcpServers": map[string]any{
+				"filesystem": map[string]any{
+					"command": "npx",
+					"args":    []string{"-y", "@modelcontextprotocol/server-filesystem", "/tmp"},
+				},
+				"coder": map[string]any{
+					"command": binPath,
+					"args":    []string{"exp", "mcp", "server"},
+				},
+			},
+		})
+		require.NoError(t, err)
+		testutil.RequireJSONEq(t, string(expected), string(got))
+	})
+
+	//nolint:paralleltest // t.Setenv
+	t.Run("UpdatesExistingCoderEntry", func(t *testing.T) {
+		configPath := setupConfigPath(t)
+		require.NoError(t, os.MkdirAll(filepath.Dir(configPath), 0o755))
+		require.NoError(t, os.WriteFile(configPath, []byte(`{
+			"mcpServers": {
+				"filesystem": {"command": "npx", "args": ["-y", "fs"]},
+				"coder": {"command": "/old/coder", "args": ["exp", "mcp", "server"]}
+			}
+		}`), 0o600))
+
+		inv, _ := clitest.New(t, "exp", "mcp", "configure", "claude-desktop")
+		require.NoError(t, inv.Run())
+
+		got, err := os.ReadFile(configPath)
+		require.NoError(t, err)
+
+		expected, err := json.Marshal(map[string]any{
+			"mcpServers": map[string]any{
+				"filesystem": map[string]any{
+					"command": "npx",
+					"args":    []string{"-y", "fs"},
+				},
+				"coder": map[string]any{
+					"command": binPath,
+					"args":    []string{"exp", "mcp", "server"},
+				},
+			},
+		})
+		require.NoError(t, err)
+		testutil.RequireJSONEq(t, string(expected), string(got))
+	})
+
+	//nolint:paralleltest // t.Setenv
+	t.Run("CreatesNewConfig", func(t *testing.T) {
+		configPath := setupConfigPath(t)
+
+		inv, _ := clitest.New(t, "exp", "mcp", "configure", "claude-desktop")
+		require.NoError(t, inv.Run())
+
+		got, err := os.ReadFile(configPath)
+		require.NoError(t, err)
+
+		expected, err := json.Marshal(map[string]any{
+			"mcpServers": map[string]any{
+				"coder": map[string]any{
+					"command": binPath,
+					"args":    []string{"exp", "mcp", "server"},
+				},
+			},
+		})
+		require.NoError(t, err)
+		testutil.RequireJSONEq(t, string(expected), string(got))
+	})
+
+	//nolint:paralleltest // t.Setenv
+	t.Run("EmptyConfigFile", func(t *testing.T) {
+		configPath := setupConfigPath(t)
+		require.NoError(t, os.MkdirAll(filepath.Dir(configPath), 0o755))
+		require.NoError(t, os.WriteFile(configPath, nil, 0o600))
+
+		inv, _ := clitest.New(t, "exp", "mcp", "configure", "claude-desktop")
+		require.NoError(t, inv.Run())
+
+		got, err := os.ReadFile(configPath)
+		require.NoError(t, err)
+
+		expected, err := json.Marshal(map[string]any{
+			"mcpServers": map[string]any{
+				"coder": map[string]any{
+					"command": binPath,
+					"args":    []string{"exp", "mcp", "server"},
+				},
+			},
+		})
+		require.NoError(t, err)
+		testutil.RequireJSONEq(t, string(expected), string(got))
+	})
+}
