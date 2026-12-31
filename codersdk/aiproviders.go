@@ -444,6 +444,42 @@ func (req UpdateAIProviderRequest) Validate() []ValidationError {
 	return validations
 }
 
+// TestAIProviderRequest carries the AI provider configuration to test, which
+// may differ from what is saved or not be saved at all. To test keys of a saved
+// provider, set ProviderID and reference them by ID in APIKeys.
+type TestAIProviderRequest struct {
+	ProviderID uuid.UUID               `json:"provider_id,omitzero" format:"uuid"`
+	Type       AIProviderType          `json:"type"`
+	BaseURL    string                  `json:"base_url"`
+	APIKeys    []AIProviderKeyMutation `json:"api_keys,omitempty"`
+	Settings   AIProviderSettings      `json:"settings,omitzero"`
+}
+
+// Validate returns the field-level validation errors for a test request. An
+// empty slice indicates the request is valid. The AI Gateway that runs the
+// test decides which provider types it can test.
+func (req TestAIProviderRequest) Validate() []ValidationError {
+	var validations []ValidationError
+	if req.Type == "" {
+		validations = append(validations, ValidationError{Field: "type", Detail: "type is required"})
+	}
+	validations = append(validations, validateRequiredAIProviderBaseURL(req.BaseURL)...)
+	validations = append(validations, validateAIProviderKeyMutations(req.APIKeys)...)
+	validations = append(validations, req.Settings.ValidateForType(req.Type)...)
+	validations = append(validations, validateAIProviderSettingsVariants(req.Settings)...)
+	if cp := req.Settings.ClaudePlatformAWS; cp != nil {
+		validations = append(validations, validateAIProviderClaudePlatformAWS(*cp)...)
+	}
+	return validations
+}
+
+// TestAIProviderResponse reports whether the provider accepted a test request
+// from an AI Gateway. Message says why when it did not.
+type TestAIProviderResponse struct {
+	OK      bool   `json:"ok"`
+	Message string `json:"message,omitempty"`
+}
+
 // validateAIProviderSettingsVariants rejects a settings blob carrying more than
 // one authentication method. MarshalJSON would otherwise pick the first arm and
 // silently drop the rest.
@@ -750,6 +786,20 @@ func (c *Client) UpdateAIProvider(ctx context.Context, idOrName string, req Upda
 	}
 	var provider AIProvider
 	return provider, ReadBodyAsJSON(res, &provider)
+}
+
+// TestAIProvider tests an AI provider configuration without saving it.
+func (c *Client) TestAIProvider(ctx context.Context, req TestAIProviderRequest) (TestAIProviderResponse, error) {
+	res, err := c.Request(ctx, http.MethodPost, "/api/v2/ai/providers/test", req)
+	if err != nil {
+		return TestAIProviderResponse{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return TestAIProviderResponse{}, ReadBodyAsError(res)
+	}
+	var resp TestAIProviderResponse
+	return resp, ReadBodyAsJSON(res, &resp)
 }
 
 // DeleteAIProvider soft-deletes an AI provider identified by ID or

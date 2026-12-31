@@ -1,15 +1,18 @@
 package coderd_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
@@ -2670,4 +2673,118 @@ func TestAIProvidersClaudePlatformAWS(t *testing.T) {
 		}})
 		require.NoError(t, err)
 	})
+}
+
+// TestAIProvidersTest tests provider configurations through the embedded AI
+// Gateway. The upstream accepts one API key, sent the way an OpenAI provider
+// sends it or the way a Claude Platform for AWS provider does.
+func TestAIProvidersTest(t *testing.T) {
+	t.Parallel()
+
+	const (
+		goodKey     = "sk-good" //nolint:gosec // test fixture, not a real credential
+		workspaceID = "wrkspc_123"
+	)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		openAI := r.Header.Get("Authorization") == "Bearer "+goodKey
+		claudePlatform := r.Header.Get("X-Api-Key") == goodKey && r.Header.Get("Anthropic-Workspace-Id") == workspaceID
+		if !openAI && !claudePlatform {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	client, _, api := coderdtest.NewWithAPI(t, nil)
+	firstUser := coderdtest.CreateFirstUser(t, client)
+	memberClient, _ := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	requireStatus := func(err error, status int) {
+		t.Helper()
+		sdkErr, ok := codersdk.AsError(err)
+		require.True(t, ok, "expected an API error, got %v", err)
+		require.Equal(t, status, sdkErr.StatusCode(), sdkErr.Error())
+	}
+	unsaved := codersdk.TestAIProviderRequest{
+		Type:    codersdk.AIProviderTypeOpenAI,
+		BaseURL: upstream.URL,
+		APIKeys: []codersdk.AIProviderKeyMutation{{APIKey: new(goodKey)}},
+	}
+
+	_, err := memberClient.TestAIProvider(ctx, unsaved)
+	requireStatus(err, http.StatusForbidden)
+
+	invalid := unsaved
+	invalid.APIKeys = []codersdk.AIProviderKeyMutation{{}}
+	//nolint:gocritic // Owner role is the audience for this endpoint.
+	_, err = client.TestAIProvider(ctx, invalid)
+	requireStatus(err, http.StatusBadRequest)
+
+	_, err = client.TestAIProvider(ctx, unsaved)
+	requireStatus(err, http.StatusServiceUnavailable)
+
+	aibridgedtest.StartTestAIBridgeDaemon(t.Context(), t, api, nil)
+
+	// The gateway starts watching for tests asynchronously.
+	testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+		resp, err := client.TestAIProvider(ctx, unsaved)
+		if sdkErr, ok := codersdk.AsError(err); ok && sdkErr.StatusCode() == http.StatusServiceUnavailable {
+			return false
+		}
+		require.NoError(t, err)
+		require.True(t, resp.OK, resp.Message)
+		return true
+	}, testutil.IntervalFast)
+	providers, err := client.AIProviders(ctx, codersdk.AIProvidersFilter{})
+	require.NoError(t, err)
+	require.Empty(t, providers, "a test must not save the provider")
+
+	rejected := unsaved
+	rejected.APIKeys = []codersdk.AIProviderKeyMutation{{APIKey: new("sk-bad")}}
+	resp, err := client.TestAIProvider(ctx, rejected)
+	require.NoError(t, err)
+	require.False(t, resp.OK)
+	require.Contains(t, resp.Message, "rejected the API key")
+
+	claudePlatform := unsaved
+	claudePlatform.Type = codersdk.AIProviderTypeAnthropic
+	claudePlatform.Settings = codersdk.AIProviderSettings{
+		ClaudePlatformAWS: &codersdk.AIProviderClaudePlatformAWSSettings{Region: "us-east-1", WorkspaceID: workspaceID},
+	}
+	resp, err = client.TestAIProvider(ctx, claudePlatform)
+	require.NoError(t, err)
+	require.True(t, resp.OK, resp.Message)
+
+	// A saved provider is tested with its stored key and the base URL from the
+	// request. Its name must not shadow the test route.
+	const savedBaseURL = "https://saved.invalid/v1"
+	saved, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
+		Type:    codersdk.AIProviderTypeOpenAI,
+		Name:    "test",
+		Enabled: true,
+		BaseURL: savedBaseURL,
+		APIKeys: []string{goodKey},
+	})
+	require.NoError(t, err)
+	stored := unsaved
+	stored.ProviderID = saved.ID
+	stored.APIKeys = []codersdk.AIProviderKeyMutation{{ID: &saved.APIKeys[0].ID}}
+	resp, err = client.TestAIProvider(ctx, stored)
+	require.NoError(t, err)
+	require.True(t, resp.OK, resp.Message)
+	got, err := client.AIProvider(ctx, saved.Name)
+	require.NoError(t, err)
+	require.Equal(t, savedBaseURL, got.BaseURL, "a test must not save the provider")
+
+	unknownKey := stored
+	unknownKey.APIKeys = []codersdk.AIProviderKeyMutation{{ID: new(uuid.New())}}
+	_, err = client.TestAIProvider(ctx, unknownKey)
+	requireStatus(err, http.StatusBadRequest)
+
+	// A deleted provider keeps its keys in the database.
+	require.NoError(t, client.DeleteAIProvider(ctx, saved.Name))
+	_, err = client.TestAIProvider(ctx, stored)
+	requireStatus(err, http.StatusNotFound)
 }

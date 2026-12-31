@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -16,6 +17,8 @@ import (
 	"cdr.dev/slog/v3"
 	aibridgeutils "github.com/coder/coder/v2/aibridge/utils"
 	"github.com/coder/coder/v2/coderd/aibridged"
+	aibridgedproto "github.com/coder/coder/v2/coderd/aibridged/proto"
+	"github.com/coder/coder/v2/coderd/aibridgedserver"
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
@@ -30,13 +33,18 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// aiProvidersHandler registers the CRUD HTTP routes for runtime AI
-// provider configuration at /api/v2/ai/providers.
+// aiProviderTestTimeout bounds the wait for an AI Gateway to report a test
+// result. It exceeds the gateway's own limit on the request to the provider.
+const aiProviderTestTimeout = 30 * time.Second
+
+// aiProvidersHandler registers the HTTP routes for runtime AI provider
+// configuration at /api/v2/ai/providers.
 func aiProvidersHandler(api *API, middlewares ...func(http.Handler) http.Handler) func(r chi.Router) {
 	return func(r chi.Router) {
 		r.Use(middlewares...)
 		r.Get("/", api.aiProvidersList)
 		r.Post("/", api.aiProvidersCreate)
+		r.Post("/test", api.aiProvidersTest)
 		r.Route("/{idOrName}", func(r chi.Router) {
 			r.Get("/", api.aiProvidersGet)
 			r.Patch("/", api.aiProvidersUpdate)
@@ -505,6 +513,126 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 	}
 	sdk.Status = api.aiProviderStatusFromDB(ctx, updated)
 	httpapi.Write(ctx, rw, http.StatusOK, sdk)
+}
+
+// @Summary Test an AI provider connection
+// @Description Sends a request from an AI Gateway to the provider's API, using the configuration in the request, and reports whether the provider accepted it.
+// @Description When the provider didn't accept it, `ok` is `false` and `message` says why.
+// @Description Nothing is saved, so you can test changes before you save them.
+// @Description To test API keys of a saved provider, set `provider_id` and reference each key by `id` in `api_keys`.
+// @Description Providers of type `bedrock` and `copilot` can't be tested.
+// @Description Returns `503` when no AI Gateway is available to run the test, and `504` when the AI Gateway doesn't report a result in time.
+// @Description Requires permission to update AI providers.
+// @ID test-an-ai-provider-connection
+// @Security CoderSessionToken
+// @Accept json
+// @Produce json
+// @Tags AI Providers
+// @Param request body codersdk.TestAIProviderRequest true "AI provider configuration to test."
+// @Success 200 {object} codersdk.TestAIProviderResponse
+// @Router /api/v2/ai/providers/test [post]
+func (api *API) aiProvidersTest(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	// A test sends API keys, stored ones included, to the base URL in the
+	// request, which is what updating a provider allows.
+	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceAIProvider) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
+	var req codersdk.TestAIProviderRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+	if validations := req.Validate(); len(validations) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid AI provider request.",
+			Validations: validations,
+		})
+		return
+	}
+
+	keys, err := aiProviderTestKeys(ctx, api.Database, req)
+	if errors.Is(err, errAIProviderKeyUnknown) {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: errAIProviderKeyUnknown.Error(),
+			Detail:  err.Error(),
+		})
+		return
+	}
+	if err != nil {
+		writeAIProviderError(ctx, api.Logger, rw, err, "test AI provider", "Internal error testing AI provider.")
+		return
+	}
+
+	provider := &aibridgedproto.AIProvider{
+		Type:    string(req.Type),
+		Enabled: true,
+		BaseUrl: req.BaseURL,
+		Keys:    keys,
+	}
+	if cp := req.Settings.ClaudePlatformAWS; cp != nil {
+		provider.ClaudePlatformAws = &aibridgedproto.AIProviderKindClaudePlatformAWS{
+			Region:      cp.Region,
+			WorkspaceId: cp.WorkspaceID,
+		}
+	}
+
+	testCtx, cancel := context.WithTimeout(ctx, aiProviderTestTimeout)
+	defer cancel()
+	result, err := api.AIProviderTests.Dispatch(testCtx, provider)
+	if errors.Is(err, aibridgedserver.ErrNoGatewayAvailable) {
+		httpapi.Write(ctx, rw, http.StatusServiceUnavailable, codersdk.Response{
+			Message: "No AI Gateway is available to run the test.",
+		})
+		return
+	}
+	if err != nil {
+		api.Logger.Warn(ctx, "test AI provider", slog.Error(err))
+		httpapi.Write(ctx, rw, http.StatusGatewayTimeout, codersdk.Response{
+			Message: "AI Gateway did not report a test result in time.",
+		})
+		return
+	}
+
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.TestAIProviderResponse{
+		OK:      result.GetOk(),
+		Message: result.GetMessage(),
+	})
+}
+
+// aiProviderTestKeys returns the plaintext API keys a test request refers to:
+// keys of the saved provider by ID, and new keys as sent.
+func aiProviderTestKeys(ctx context.Context, store database.Store, req codersdk.TestAIProviderRequest) ([]string, error) {
+	stored := make(map[uuid.UUID]string)
+	if req.ProviderID != uuid.Nil {
+		// Fails for a deleted provider, whose keys are still stored.
+		if _, err := store.GetAIProviderByID(ctx, req.ProviderID); err != nil {
+			return nil, err
+		}
+		rows, err := store.GetAIProviderKeysByProviderID(ctx, req.ProviderID)
+		if err != nil {
+			return nil, xerrors.Errorf("load ai provider keys: %w", err)
+		}
+		for _, row := range rows {
+			stored[row.ID] = row.APIKey
+		}
+	}
+
+	keys := make([]string, 0, len(req.APIKeys))
+	for _, m := range req.APIKeys {
+		if m.APIKey != nil {
+			keys = append(keys, *m.APIKey)
+			continue
+		}
+		key, ok := stored[*m.ID]
+		if !ok {
+			return nil, xerrors.Errorf("%w: %s", errAIProviderKeyUnknown, *m.ID)
+		}
+		keys = append(keys, key)
+	}
+	return keys, nil
 }
 
 // @Summary Delete an AI provider
