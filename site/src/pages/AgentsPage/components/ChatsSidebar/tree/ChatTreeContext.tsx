@@ -19,6 +19,8 @@ export type ChatTreeContextValue = {
 	readonly onOpenRenameDialog?: (chat: Chat) => void;
 	readonly dragInstructionsId: string;
 	readonly projectLabelById: ReadonlyMap<string, string>;
+	/** Whether lists hold their order while the user interacts with the chat list. */
+	readonly isOrderFrozen: boolean;
 };
 
 export const ChatTreeContext = createContext<ChatTreeContextValue | null>(null);
