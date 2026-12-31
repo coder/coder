@@ -232,6 +232,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				if disableEveryone {
 					meta.DisableEveryoneGroupAccess = &disableEveryone
 					shouldUpdateMeta = true
+					cliui.Info(inv.Stderr, "removing template access for the Everyone group")
 				}
 
 				if activate && displayName != "" {

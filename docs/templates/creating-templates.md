@@ -115,7 +115,9 @@ By default, [`templates push`](../reference/cli/templates/push.md) grants the `E
 To prevent this, run `coder templates push --private`.
 For existing templates, `--private` removes the group's access after a successful import.
 
-Restoring access requires [template permissions](./template-permissions.md), a Premium feature.
+> [!WARNING]
+> Members who relied solely on `Everyone` for access can no longer start, stop, or delete existing workspaces created from the template.
+> Restoring access requires [template permissions](./template-permissions.md), a Premium feature.
 
 To create the template with default permissions, run:
 
