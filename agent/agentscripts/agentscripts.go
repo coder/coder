@@ -42,7 +42,9 @@ var (
 	// 2. Improved command cancellation on timeout
 	ErrOutputPipesOpen = xerrors.New("script exited without closing output pipes")
 
-	parser = cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.DowOptional)
+	// Keep in sync with ScriptCRONParser in coder/terraform-provider-coder
+	// (provider/script.go) so the agent accepts schedules validated by the provider.
+	parser = cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.DowOptional | cron.Descriptor)
 )
 
 // reportTimeout bounds each timing report to coderd.
