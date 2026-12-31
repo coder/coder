@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/agent/usershell"
 )
 
 // ServerConfig describes a single MCP server parsed from a .mcp.json file.
@@ -36,9 +38,11 @@ type mcpServerEntry struct {
 }
 
 // ParseConfig reads a .mcp.json file at path and returns the declared
-// MCP servers sorted by name. It returns an empty slice when the
-// mcpServers key is missing or empty.
-func ParseConfig(path string) ([]ServerConfig, error) {
+// MCP servers sorted by name. $VAR and ${VAR} references in env values
+// expand against environ, a list of key=value entries; missing variables
+// (including when environ is nil) expand to the empty string. It returns
+// an empty slice when the mcpServers key is missing or empty.
+func ParseConfig(path string, environ []string) ([]ServerConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, xerrors.Errorf("read mcp config %q: %w", path, err)
@@ -70,7 +74,9 @@ func ParseConfig(path string) ([]ServerConfig, error) {
 			return nil, xerrors.Errorf("server %q in %q has no command or url", name, path)
 		}
 
-		resolveEnvVars(entry.Env)
+		for k, v := range entry.Env {
+			entry.Env[k] = usershell.ExpandEnvSlice(environ, v)
+		}
 
 		servers = append(servers, ServerConfig{
 			Name:      name,
@@ -104,12 +110,4 @@ func inferTransport(e mcpServerEntry) string {
 		return "http"
 	}
 	return ""
-}
-
-// resolveEnvVars expands ${VAR} references in env map values
-// using the current process environment.
-func resolveEnvVars(env map[string]string) {
-	for k, v := range env {
-		env[k] = os.Expand(v, os.Getenv)
-	}
 }
