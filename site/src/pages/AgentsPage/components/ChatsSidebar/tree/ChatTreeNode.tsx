@@ -59,6 +59,8 @@ type ChatTreeNodeProps = {
 };
 
 const CHILD_INDENT_PX = 26;
+// Subagents arrive newest first, so the rows past this cap are the oldest.
+const SUBAGENT_ROW_CAP = 5;
 
 export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	chat,
@@ -71,7 +73,6 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	const locationSearch = normalizeLocationSearch(location.search);
 	const {
 		chatTree,
-		chatById,
 		visibleChatIDs,
 		normalizedSearch,
 		expandedById,
@@ -439,20 +440,96 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 			</ChatActionsMenu>
 
 			{hasChildren && isExpanded && (
-				<div className="relative flex flex-col">
-					{childIDs.map((childID) => {
-						const childChat = chatById.get(childID);
-						if (!childChat) return null;
-						return (
-							<ChatTreeNode
-								key={childChat.id}
-								chat={childChat}
-								depth={depth + 1}
-							/>
-						);
-					})}
-				</div>
+				<SubagentRows
+					childIDs={childIDs}
+					depth={depth + 1}
+					parentTitle={chat.title}
+				/>
 			)}
 		</div>
 	);
 };
+
+type SubagentRowsProps = {
+	readonly childIDs: readonly string[];
+	readonly depth: number;
+	readonly parentTitle: string;
+};
+
+/**
+ * Lists a chat's subagents, capped at SUBAGENT_ROW_CAP rows until the user
+ * shows the rest. The active subagent always shows.
+ */
+const SubagentRows: React.FC<SubagentRowsProps> = ({
+	childIDs,
+	depth,
+	parentTitle,
+}) => {
+	const { chatById, activeChatId } = useChatTree();
+	const [showAll, setShowAll] = useState(false);
+	const cappedChildIDs = childIDs.filter(
+		(childID, index) => index < SUBAGENT_ROW_CAP || childID === activeChatId,
+	);
+	// Counted against the cap even when every row shows, so the toggle stays
+	// rendered after expanding and keeps focus.
+	const hiddenCount = childIDs.length - cappedChildIDs.length;
+	const shownChildIDs = showAll ? childIDs : cappedChildIDs;
+
+	return (
+		<div className="relative flex flex-col">
+			{shownChildIDs.map((childID) => {
+				const childChat = chatById.get(childID);
+				if (!childChat) return null;
+				return (
+					<ChatTreeNode key={childChat.id} chat={childChat} depth={depth} />
+				);
+			})}
+			{hiddenCount > 0 && (
+				<SubagentRowsToggle
+					depth={depth}
+					hiddenCount={hiddenCount}
+					showAll={showAll}
+					onToggle={() => setShowAll(!showAll)}
+					parentTitle={parentTitle}
+				/>
+			)}
+		</div>
+	);
+};
+
+type SubagentRowsToggleProps = {
+	readonly depth: number;
+	readonly hiddenCount: number;
+	readonly showAll: boolean;
+	readonly onToggle: () => void;
+	readonly parentTitle: string;
+};
+
+/** Shows and hides the subagent rows past the cap, lined up with their titles. */
+const SubagentRowsToggle: React.FC<SubagentRowsToggleProps> = ({
+	depth,
+	hiddenCount,
+	showAll,
+	onToggle,
+	parentTitle,
+}) => (
+	<div className="-mx-2 flex items-center gap-1.5 pl-3 pr-3.5">
+		<div
+			className="size-5 shrink-0"
+			style={{ marginLeft: depth * CHILD_INDENT_PX }}
+		/>
+		<Button
+			variant="subtle"
+			size="sm"
+			aria-expanded={showAll}
+			onClick={onToggle}
+			className="h-6 min-w-0 px-0 text-[13px] font-normal"
+		>
+			{showAll ? "Show fewer" : `Show ${hiddenCount} more`}{" "}
+			<span className="sr-only">
+				{hiddenCount === 1 && !showAll ? "subagent" : "subagents"} of{" "}
+				{parentTitle}
+			</span>
+		</Button>
+	</div>
+);
