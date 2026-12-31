@@ -72,7 +72,7 @@ import { OverviewPullRequestMenu } from "./OverviewPullRequestMenu";
 
 /**
  * Subagent rows the card shows, with no toggle: a chat can have 100+
- * subagents, and the chat tree in the sidebar already lists all of them.
+ * subagents, and the chat tree in the sidebar can list all of them.
  */
 const OVERVIEW_MAX_SUBAGENT_ROWS = 5;
 

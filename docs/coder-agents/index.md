@@ -117,6 +117,10 @@ Each sub-agent gets its own context window, which keeps individual conversations
 
 For example, an agent tasked with "explore this repository and document its structure" might spawn separate sub-agents to analyze the backend, frontend, and infrastructure directories simultaneously.
 
+In the **Agents** page sidebar, expand a chat to list its sub-agents, newest first.
+When a chat has more than five sub-agents, the sidebar lists the five newest and any older sub-agent you have open.
+To show the rest, select the button that counts them, such as **Show 4 more**.
+
 ### Chat persistence
 
 All chat state is stored in the Coder database, not in the workspace.

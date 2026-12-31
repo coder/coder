@@ -1876,7 +1876,7 @@ export const SubagentsMenuToggle: Story = {
 	},
 };
 
-const manySubagentsParent = buildChat({
+const mockManySubagentsParent = buildChat({
 	id: "root-many-subagents",
 	title: "Parent with many subagents",
 	updated_at: recentTimestamp,
@@ -1892,7 +1892,7 @@ const manySubagentsParent = buildChat({
 
 // Viewing a subagent past the cap keeps it listed after the first five.
 export const ManySubagentsCapped: Story = {
-	args: { chats: [manySubagentsParent] },
+	args: { chats: [mockManySubagentsParent] },
 	parameters: {
 		reactRouter: reactRouterParameters({
 			location: {
@@ -1905,7 +1905,7 @@ export const ManySubagentsCapped: Story = {
 };
 
 export const ManySubagentsShowAll: Story = {
-	args: { chats: [manySubagentsParent] },
+	args: { chats: [mockManySubagentsParent] },
 	parameters: {
 		reactRouter: reactRouterParameters({
 			location: {
