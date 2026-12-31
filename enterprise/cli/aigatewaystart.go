@@ -280,6 +280,7 @@ type standaloneGateway struct {
 	daemon     *aibridged.Server
 	httpServer *http.Server
 	reloader   aibridged.ProviderReloader
+	tester     aibridged.ProviderTester
 
 	// Configuration.
 	coderURL    string
@@ -344,6 +345,7 @@ func newStandaloneGateway(params standaloneGatewayParams) (*standaloneGateway, e
 	gateway := &standaloneGateway{
 		daemon:   daemon,
 		reloader: agpl.NewProviderRPCReloader(daemon.ReplaceProviders, daemon.Client, params.bridgeConfig, providerLogger, params.metrics, params.providerMetrics),
+		tester:   agpl.NewProviderTester(params.bridgeConfig, params.logger.Named("provider-test"), params.tracer),
 
 		coderURL:    params.coderURL,
 		httpAddress: params.httpAddress,
@@ -416,6 +418,14 @@ func (s *standaloneGateway) serve(ctx context.Context) error {
 			}
 			return
 		}
+		// Provider tests stop with the reload watch.
+		testCtx, cancelTests := context.WithCancel(provReloadCtx)
+		var tests sync.WaitGroup
+		defer tests.Wait()
+		defer cancelTests()
+		tests.Go(func() {
+			aibridged.WatchProviderTests(testCtx, s.daemon.Client, s.tester, s.logger.Named("provider-test"))
+		})
 		// WatchProviderReload reconnects internally and normally returns only when canceled.
 		err := aibridged.WatchProviderReload(provReloadCtx, s.daemon.Client, s.reloader, s.providerLogger)
 		if err != nil && provReloadCtx.Err() == nil {

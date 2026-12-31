@@ -49,9 +49,9 @@ type AIBridgeDaemonOptions struct {
 
 // NewAIBridgeDaemon constructs the in-memory aibridge daemon and wires
 // up a subscription that hot-reloads providers over the in-memory
-// RPC on every ai_providers change event. The returned unsubscribe
-// function tears down the subscription; callers must invoke it
-// alongside Server.Close on shutdown.
+// RPC on every ai_providers change event. It also watches for provider
+// tests dispatched by coderd. The returned unsubscribe function tears down
+// both; callers must invoke it alongside Server.Close on shutdown.
 //
 // Tests reach this through [github.com/coder/coder/v2/coderd/aibridgedtest],
 // so a deployment option that does not reach the serving pool fails there too.
@@ -108,7 +108,20 @@ func NewAIBridgeDaemon(ctx context.Context, opts AIBridgeDaemonOptions) (*aibrid
 		return nil, nil, xerrors.Errorf("subscribe to ai providers change channel: %w", err)
 	}
 
-	return srv, unsubscribe, nil
+	testLogger := logger.Named("provider-test")
+	tester := NewProviderTester(cfg, testLogger, tracer)
+	testCtx, cancelTests := context.WithCancel(ctx)
+	testsDone := make(chan struct{})
+	go func() {
+		defer close(testsDone)
+		aibridged.WatchProviderTests(testCtx, srv.Client, tester, testLogger)
+	}()
+
+	return srv, func() {
+		cancelTests()
+		<-testsDone
+		unsubscribe()
+	}, nil
 }
 
 // providerRPCReloader implements [aibridged.ProviderReloader] by fetching the
