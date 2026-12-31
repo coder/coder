@@ -231,7 +231,8 @@ Keep the break-glass procedure available throughout the rollout.
 The reference consumer at `scripts/agenthooks-server` uses `agenthooks.NewHTTPHandler` and logs 1 JSON object for each event.
 Log-only mode returns an empty response for every verified event.
 With log-only mode disabled, the optional example flags can deny tool names by regular expression or replace matching prompt text before the agent loop uses it.
-It also demonstrates consumer-owned state: it remembers `pre_tool_use` decisions in memory keyed by chat and tool-use ID, replays them for duplicate deliveries, and marks the duplicates in its log output.
+It also demonstrates consumer-owned state: it remembers `pre_tool_use` decisions in memory by chat, tool-use ID, tool name, and input digest.
+It replays decisions for duplicate deliveries and marks duplicates in the log.
 
 Run the consumer from a Coder source checkout:
 
@@ -252,6 +253,28 @@ Agent hooks server listening on 127.0.0.1:8081 in log-only mode
 The reference server accepts optional TLS certificate and key paths.
 For local testing with plain HTTP, either set `CODER_CHAT_HOOK_ALLOW_INSECURE=true` and use the `http` URL directly, or place an HTTPS reverse proxy in front of the consumer and pass the proxy's URL as `--audience`.
 Run `go run ./scripts/agenthooks-server --help` for all flags and environment variable names.
+
+### Guard writes to agent instructions
+
+Pass `--protect-instruction-files` to review targets in `write_file` and `edit_files` calls.
+You can also set `CODER_AGENTHOOKS_PROTECT_INSTRUCTION_FILES=true`.
+The policy matches the file names `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, and `SKILL.md`, as well as `.claude/settings.json` and the contents of `.claude/scripts/`, `.github/hooks/`, and `scripts/githooks/`.
+It checks whole path components, ignoring case, and accepts absolute Unix-style and Windows paths.
+
+Start with log-only mode and inspect the `instruction_policy` field in the consumer logs.
+To enforce the policy, also pass `--log-only=false`.
+The consumer denies the entire call if any target matches or the target paths are missing or ambiguous, such as relative paths.
+Other writes and edits still go through the consumer's tool-name policy.
+
+While this policy is enabled, the consumer omits tool inputs, outputs, and error text from the log.
+Use `chat_id`, `tool_use_id`, and `tool_name` to match the `post_tool_use` outcome with the earlier call.
+The `tool_failed` field reports whether the tool returned an error.
+The consumer still logs prompts and applies any configured prompt redaction.
+
+This policy inspects only the paths the supported tools report.
+It cannot resolve workspace symlinks or other filesystem aliases, intercept shell writes or external edits, inspect provider-executed tools, or undo a completed operation.
+Delivery remains best-effort.
+To turn off the policy, remove `--protect-instruction-files` or pass `--protect-instruction-files=false`.
 
 ## Audit dispatches
 
