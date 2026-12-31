@@ -205,6 +205,17 @@ func appsInFamily(family codersdk.AppFamilyName) []string {
 }
 
 func Users(query string) (database.GetUsersParams, []codersdk.ValidationError) {
+	return parseUserFilters(query, nil)
+}
+
+// OrganizationMemberUsers parses user filters and the organization role filter.
+func OrganizationMemberUsers(query string) (database.GetUsersParams, []string, []codersdk.ValidationError) {
+	var orgRoles []string
+	filter, errs := parseUserFilters(query, &orgRoles)
+	return filter, orgRoles, errs
+}
+
+func parseUserFilters(query string, orgRoles *[]string) (database.GetUsersParams, []codersdk.ValidationError) {
 	// Always lowercase for all searches.
 	query = strings.ToLower(query)
 	values, errors := searchTerms(query, func(term string, values url.Values) error {
@@ -231,6 +242,9 @@ func Users(query string) (database.GetUsersParams, []codersdk.ValidationError) {
 		GithubComUserID:  parser.Int64(values, 0, "github_com_user_id"),
 		LoginType:        httpapi.ParseCustomList(parser, values, []database.LoginType{}, "login_type", httpapi.ParseEnum[database.LoginType]),
 		IncludeSystem:    parser.Boolean(values, false, "include_system"),
+	}
+	if orgRoles != nil {
+		*orgRoles = parser.Strings(values, nil, "org_role")
 	}
 	parser.ErrorExcessParams(values)
 	return filter, parser.Errors

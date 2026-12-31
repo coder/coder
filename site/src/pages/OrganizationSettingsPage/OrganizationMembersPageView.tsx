@@ -59,7 +59,11 @@ export const OrganizationMembersPageView: React.FC<
 			<div className="flex flex-col gap-4">
 				{Boolean(error) && <ErrorAlert error={error} />}
 
-				<MembersFilter {...filterProps} error={error} />
+				<MembersFilter
+					{...filterProps}
+					error={error}
+					organizationName={props.organizationName}
+				/>
 				{!canViewMembers && (
 					<div className="flex text-content-warning gap-2 items-center text-sm">
 						<TriangleAlertIcon className="size-icon-sm" />
