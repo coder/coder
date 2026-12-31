@@ -521,8 +521,6 @@ export const RunningChatPreservesSpinner: Story = {
 	},
 };
 
-// When a root chat is idle but has a running child, the chevron
-// should still be scoped to the icon area hover, not the full row.
 export const IdleParentWithRunningChild: Story = {
 	args: {
 		chats: [

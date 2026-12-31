@@ -300,7 +300,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 							className={cn(
 								"flex size-5 items-center justify-center rounded-md",
 								hasChildren &&
-									"[@media(hover:hover)]:group-hover/icon:invisible group-has-focus-visible/icon:invisible",
+									"[@media(hover:hover)]:group-hover:invisible group-has-focus-visible/icon:invisible",
 							)}
 						>
 							<StatusIcon
@@ -321,7 +321,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 								onClick={() => toggleExpanded(chatID)}
 								className={cn(
 									"absolute inset-0 flex size-5 min-w-0 items-center justify-center rounded-md p-0 text-content-secondary/60 opacity-0 pointer-events-none hover:text-content-primary [&>svg]:size-3.5",
-									"[@media(hover:hover)]:group-hover/icon:opacity-100 [@media(hover:hover)]:group-hover/icon:pointer-events-auto focus-visible:opacity-100",
+									"[@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:pointer-events-auto focus-visible:opacity-100",
 								)}
 								data-testid={`agents-tree-toggle-${chat.id}`}
 								aria-label={isExpanded ? "Collapse" : "Expand"}
