@@ -3113,14 +3113,6 @@
   },
   {
     "provider": "copilot",
-    "model": "grok-4.5",
-    "input_price": 2000000,
-    "output_price": 6000000,
-    "cache_read_price": 500000,
-    "cache_write_price": null
-  },
-  {
-    "provider": "copilot",
     "model": "grok-4.7",
     "input_price": 2000000,
     "output_price": 6000000,
@@ -4178,9 +4170,9 @@
   {
     "provider": "openrouter",
     "model": "deepseek/deepseek-v4-pro",
-    "input_price": 890000,
-    "output_price": 1506900,
-    "cache_read_price": 200000,
+    "input_price": 1300000,
+    "output_price": 2600000,
+    "cache_read_price": 100000,
     "cache_write_price": null
   },
   {
@@ -4196,7 +4188,7 @@
     "model": "deepseek/deepseek-v4.1-flash",
     "input_price": 50000,
     "output_price": 240000,
-    "cache_read_price": 18000,
+    "cache_read_price": 24000,
     "cache_write_price": null
   },
   {
@@ -4218,9 +4210,9 @@
   {
     "provider": "openrouter",
     "model": "deepseek/deepseek-v4.1-flash-1214",
-    "input_price": 15000,
-    "output_price": 60000,
-    "cache_read_price": 300,
+    "input_price": 150000,
+    "output_price": 600000,
+    "cache_read_price": 3000,
     "cache_write_price": null
   },
   {
@@ -4458,17 +4450,17 @@
   {
     "provider": "openrouter",
     "model": "google/gemma-3-4b-it",
-    "input_price": 50000,
-    "output_price": 100000,
-    "cache_read_price": null,
+    "input_price": 40000,
+    "output_price": 50000,
+    "cache_read_price": 20000,
     "cache_write_price": null
   },
   {
     "provider": "openrouter",
     "model": "google/gemma-4-26b-a4b-it",
-    "input_price": 75000,
-    "output_price": 225000,
-    "cache_read_price": 37500,
+    "input_price": 45500,
+    "output_price": 221000,
+    "cache_read_price": 22750,
     "cache_write_price": null
   },
   {
@@ -4490,9 +4482,9 @@
   {
     "provider": "openrouter",
     "model": "google/gemma-4-31b-it",
-    "input_price": 63000,
-    "output_price": 106000,
-    "cache_read_price": 32000,
+    "input_price": 76000,
+    "output_price": 127000,
+    "cache_read_price": 38000,
     "cache_write_price": null
   },
   {
@@ -5722,9 +5714,9 @@
   {
     "provider": "openrouter",
     "model": "qwen/qwen3-30b-a3b-instruct-2507",
-    "input_price": 90000,
-    "output_price": 300000,
-    "cache_read_price": null,
+    "input_price": 100000,
+    "output_price": 320000,
+    "cache_read_price": 50000,
     "cache_write_price": null
   },
   {
@@ -6018,9 +6010,9 @@
   {
     "provider": "openrouter",
     "model": "qwen/qwen4-35b-a3b",
-    "input_price": 20000,
-    "output_price": 150000,
-    "cache_read_price": null,
+    "input_price": 60000,
+    "output_price": 360000,
+    "cache_read_price": 3000,
     "cache_write_price": null
   },
   {
@@ -6234,9 +6226,9 @@
   {
     "provider": "openrouter",
     "model": "tencent/hy4-flash",
-    "input_price": 35000,
-    "output_price": 140500,
-    "cache_read_price": 1500,
+    "input_price": 50000,
+    "output_price": 200000,
+    "cache_read_price": 3000,
     "cache_write_price": null
   },
   {
@@ -6306,8 +6298,8 @@
   {
     "provider": "openrouter",
     "model": "thinkingmachines/inkling-2-small",
-    "input_price": 150000,
-    "output_price": 500000,
+    "input_price": 300000,
+    "output_price": 1000000,
     "cache_read_price": 30000,
     "cache_write_price": null
   },
@@ -6506,17 +6498,17 @@
   {
     "provider": "openrouter",
     "model": "z-ai/glm-5.2",
-    "input_price": 620000,
-    "output_price": 2420000,
-    "cache_read_price": 140000,
+    "input_price": 65000,
+    "output_price": 5200000,
+    "cache_read_price": 55000,
     "cache_write_price": null
   },
   {
     "provider": "openrouter",
     "model": "z-ai/glm-5.3",
-    "input_price": 450000,
-    "output_price": 2000000,
-    "cache_read_price": 0,
+    "input_price": 77400,
+    "output_price": 1554000,
+    "cache_read_price": 76500,
     "cache_write_price": null
   },
   {
@@ -6626,9 +6618,9 @@
   {
     "provider": "openrouter",
     "model": "~deepseek/deepseek-flash-latest",
-    "input_price": 15000,
-    "output_price": 60000,
-    "cache_read_price": 300,
+    "input_price": 150000,
+    "output_price": 600000,
+    "cache_read_price": 3000,
     "cache_write_price": null
   },
   {
@@ -8021,7 +8013,7 @@
     "input_price": 300000,
     "output_price": 1200000,
     "cache_read_price": 6000,
-    "cache_write_price": 300000
+    "cache_write_price": null
   },
   {
     "provider": "vercel",
@@ -8762,7 +8754,7 @@
   {
     "provider": "vercel",
     "model": "scaledown/toolcall",
-    "input_price": 0,
+    "input_price": 50000,
     "output_price": 0,
     "cache_read_price": null,
     "cache_write_price": null
