@@ -69,7 +69,6 @@ func (r *RootCmd) openVSCode() *serpent.Command {
 			}
 			ctx, cancel := context.WithCancel(inv.Context())
 			defer cancel()
-			appearanceConfig := initAppearance(ctx, client)
 
 			// Check if we're inside a workspace, and especially inside _this_
 			// workspace so we can perform path resolution/expansion. Generally,
@@ -153,16 +152,23 @@ func (r *RootCmd) openVSCode() *serpent.Command {
 					}
 					time.Sleep(5 * time.Second) // Wait a bit before retrying.
 				}
+				if printedWaiting {
+					// The agent from the lookup is stale after the wait.
+					workspaceAgent, err = client.WorkspaceAgent(ctx, workspaceAgent.ID)
+					if err != nil {
+						return xerrors.Errorf("get workspace agent: %w", err)
+					}
+				}
 			}
 
 			if !insideThisWorkspace {
 				// Wait for the agent to connect, we don't care about readiness
 				// otherwise (e.g. wait).
-				err = cliui.Agent(ctx, inv.Stderr, workspaceAgent.ID, cliui.AgentOptions{
-					Fetch:     client.WorkspaceAgent,
-					FetchLogs: nil,
-					Wait:      false,
-					DocsURL:   appearanceConfig.DocsURL,
+				err = cliui.Agent(ctx, inv.Stderr, workspaceAgent, cliui.AgentOptions{
+					Fetch:           client.WorkspaceAgent,
+					FetchLogs:       nil,
+					Wait:            false,
+					FetchAppearance: client.Appearance,
 				})
 				if err != nil {
 					if xerrors.Is(err, context.Canceled) {
