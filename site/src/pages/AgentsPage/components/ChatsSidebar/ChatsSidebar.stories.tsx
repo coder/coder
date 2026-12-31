@@ -2157,6 +2157,30 @@ export const ActiveChatContextMenuHasNoReadToggle: Story = {
 	},
 };
 
+/**
+ * The read toggle is hidden for a running chat, because a mid-turn chat
+ * is never unread and the toggle would be undone right away.
+ */
+export const RunningChatContextMenuHasNoReadToggle: Story = {
+	args: {
+		chats: [
+			buildChat({
+				id: "running-agent",
+				title: "Running agent",
+				updated_at: recentTimestamp,
+				status: "running",
+			}),
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByLabelText("Open actions for Running agent"),
+		);
+		await screen.findByRole("menuitem", { name: "Rename chat" });
+	},
+};
+
 export const CopySubmenuDropdownMenu: Story = {
 	args: {
 		chats: [

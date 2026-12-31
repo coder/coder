@@ -2558,8 +2558,9 @@ export interface Chat {
 	readonly labels: Record<string, string>;
 	readonly files?: readonly ChatFileMetadata[];
 	/**
-	 * True when assistant messages exist beyond the owner's read cursor, which
-	 * updates on stream connect and disconnect and via UpdateChatRequest.Read.
+	 * True when the chat is not running or interrupting and assistant messages
+	 * exist beyond the owner's read cursor, which updates on stream connect and
+	 * disconnect and via UpdateChatRequest.Read.
 	 */
 	readonly has_unread: boolean;
 	/**

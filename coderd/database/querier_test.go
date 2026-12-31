@@ -19458,9 +19458,9 @@ func TestGetChatsFilter(t *testing.T) {
 		{"PRStatus/NoneAndOpen", database.GetChatsParams{PullRequestStatuses: []string{"none", "open"}}, noPROrOpenRootIDs},
 
 		// Unread filter.
-		{"Unread/MatchesUnread", database.GetChatsParams{HasUnread: sql.NullBool{Bool: true, Valid: true}}, []uuid.UUID{draftPR.ID, unreadNoPR.ID, workingUnread.ID}},
+		{"Unread/MatchesUnread", database.GetChatsParams{HasUnread: sql.NullBool{Bool: true, Valid: true}}, []uuid.UUID{draftPR.ID, unreadNoPR.ID}},
 		// HasUnread=false returns chats without unread messages.
-		{"Unread/ExcludesRead", database.GetChatsParams{HasUnread: sql.NullBool{Bool: false, Valid: true}}, []uuid.UUID{alphaProject.ID, betaProject.ID, gammaUnrelated.ID, percentComplete.ID, thousandOne.ID, underscoreConfig.ID, hyphenConfig.ID, openPR.ID, mergedPR.ID, closedPR.ID, readChat.ID, childParent.ID, prNumberChat.ID, repoChat.ID, prTitleChat.ID, clearedPR.ID, needsAttention.ID, failedChat.ID, interruptingChat.ID, pausedChat.ID}},
+		{"Unread/ExcludesRead", database.GetChatsParams{HasUnread: sql.NullBool{Bool: false, Valid: true}}, []uuid.UUID{alphaProject.ID, betaProject.ID, gammaUnrelated.ID, percentComplete.ID, thousandOne.ID, underscoreConfig.ID, hyphenConfig.ID, openPR.ID, mergedPR.ID, closedPR.ID, readChat.ID, childParent.ID, prNumberChat.ID, repoChat.ID, prTitleChat.ID, clearedPR.ID, workingUnread.ID, needsAttention.ID, failedChat.ID, interruptingChat.ID, pausedChat.ID}},
 
 		// chat_status enum, the same value the sidebar row icon uses.
 		{"Status/Running", database.GetChatsParams{ChatStatuses: []string{"running"}}, []uuid.UUID{workingUnread.ID}},
@@ -19904,6 +19904,17 @@ func TestChatHasUnread(t *testing.T) {
 	require.NoError(t, err)
 	insertMsg(database.ChatMessageRoleUser, "user msg")
 	require.False(t, getHasUnread(), "user messages should not trigger unread")
+
+	// Output from a turn in progress is not unread until the turn ends.
+	insertMsg(database.ChatMessageRoleAssistant, "working")
+	for _, status := range []database.ChatStatus{database.ChatStatusRunning, database.ChatStatusInterrupting} {
+		_, err = store.UpdateChatStatus(ctx, database.UpdateChatStatusParams{ID: chat.ID, Status: status})
+		require.NoError(t, err)
+		require.False(t, getHasUnread(), "%s chat should not be unread", status)
+	}
+	_, err = store.UpdateChatStatus(ctx, database.UpdateChatStatusParams{ID: chat.ID, Status: database.ChatStatusWaiting})
+	require.NoError(t, err)
+	require.True(t, getHasUnread(), "chat should be unread once its turn ends")
 }
 
 // TestSoftDeletePriorWorkspaceAgents verifies the invariant maintained by

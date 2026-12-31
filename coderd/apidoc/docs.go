@@ -23897,7 +23897,7 @@ const docTemplate = `{
                     }
                 },
                 "has_unread": {
-                    "description": "True when assistant messages exist beyond the owner's read cursor, which\nupdates on stream connect and disconnect and via UpdateChatRequest.Read.",
+                    "description": "True when the chat is not running or interrupting and assistant messages\nexist beyond the owner's read cursor, which updates on stream connect and\ndisconnect and via UpdateChatRequest.Read.",
                     "type": "boolean"
                 },
                 "id": {

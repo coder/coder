@@ -199,8 +199,9 @@ type Chat struct {
 	MCPServerIDs []uuid.UUID        `json:"mcp_server_ids" format:"uuid"`
 	Labels       map[string]string  `json:"labels"`
 	Files        []ChatFileMetadata `json:"files,omitempty"`
-	// True when assistant messages exist beyond the owner's read cursor, which
-	// updates on stream connect and disconnect and via UpdateChatRequest.Read.
+	// True when the chat is not running or interrupting and assistant messages
+	// exist beyond the owner's read cursor, which updates on stream connect and
+	// disconnect and via UpdateChatRequest.Read.
 	HasUnread bool `json:"has_unread"`
 	// Reports the chat's pinned workspace-context state and whether it has drifted
 	// from the agent's latest pushed snapshot. Nil when the chat has no pinned

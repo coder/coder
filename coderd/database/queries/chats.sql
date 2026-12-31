@@ -644,9 +644,12 @@ WITH cursor_chat AS (
 )
 SELECT
     sqlc.embed(chats_expanded),
+    -- Unread means a finished turn the owner has not seen, so a running or
+    -- interrupting chat, which is mid-turn, is never unread.
     EXISTS (
         SELECT 1 FROM chat_messages cm
         WHERE cm.chat_id = chats_expanded.id
+            AND chats_expanded.status NOT IN ('running', 'interrupting')
             AND cm.role = 'assistant'
             AND cm.deleted = false
             AND cm.id > COALESCE(chats_expanded.last_read_message_id, 0)
@@ -746,6 +749,7 @@ WHERE
             EXISTS (
                 SELECT 1 FROM chat_messages cm
                 WHERE cm.chat_id = chats_expanded.id
+                    AND chats_expanded.status NOT IN ('running', 'interrupting')
                     AND cm.role = 'assistant'
                     AND cm.deleted = false
                     AND cm.id > COALESCE(chats_expanded.last_read_message_id, 0)
@@ -895,9 +899,11 @@ LIMIT
 -- at write time, not here.
 SELECT
     sqlc.embed(chats_expanded),
+    -- Same rule as has_unread in GetChats.
     EXISTS (
         SELECT 1 FROM chat_messages cm
         WHERE cm.chat_id = chats_expanded.id
+            AND chats_expanded.status NOT IN ('running', 'interrupting')
             AND cm.role = 'assistant'
             AND cm.deleted = false
             AND cm.id > COALESCE(chats_expanded.last_read_message_id, 0)

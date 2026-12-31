@@ -14,6 +14,7 @@ import {
 	archiveChat,
 	chatArchiveMutationKey,
 	chatReadStateMutationKey,
+	isTurnInProgress,
 	markChatRead,
 	markChatUnread,
 	pinChat,
@@ -59,6 +60,12 @@ type ChatTreeNodeProps = {
 };
 
 const CHILD_INDENT_PX = 26;
+
+// The read toggle would be undone right away for the chat the user is
+// viewing, which opening marks read, and for a mid-turn chat, which is
+// never unread.
+const isReadToggleHidden = (chat: Chat, isActiveChat: boolean): boolean =>
+	isActiveChat || isTurnInProgress(chat.status);
 
 export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	chat,
@@ -235,6 +242,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	const isExpanded = normalizedSearch ? true : (expandedById[chatID] ?? false);
 
 	const canManage = canManageChat(chat, currentUserId);
+	const hidesReadToggle = isReadToggleHidden(chat, isActiveChat);
 
 	const sharedMenuItemProps = {
 		chat,
@@ -250,14 +258,12 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 		onUnpinAgent: () => unpinMutation.mutate(chat.id),
 		onMovePinUp,
 		onMovePinDown,
-		// Opening a chat marks it read, so the read toggle would be undone
-		// immediately for the chat the user is already viewing.
-		onMarkRead: isActiveChat
+		onMarkRead: hidesReadToggle
 			? undefined
 			: () => {
 					if (!isUpdatingReadState) markReadMutation.mutate(chat.id);
 				},
-		onMarkUnread: isActiveChat
+		onMarkUnread: hidesReadToggle
 			? undefined
 			: () => {
 					if (!isUpdatingReadState) markUnreadMutation.mutate(chat.id);

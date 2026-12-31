@@ -780,6 +780,26 @@ const mergeDiffStatuses = (
 	return statuses.length > 0 ? statuses : undefined;
 };
 
+/** Reports whether a chat is mid-turn: running or interrupting. */
+export const isTurnInProgress = (status: TypesGen.ChatStatus): boolean =>
+	status === "running" || status === "interrupting";
+
+/**
+ * Mirrors the server's has_unread rule: a mid-turn chat is never unread,
+ * and any other status change on a chat the user is not viewing means a
+ * turn ended with output they have not seen.
+ */
+const hasUnreadAfterStatusChange = (
+	status: TypesGen.ChatStatus,
+	isActiveChat: boolean,
+	cachedHasUnread: boolean,
+): boolean => {
+	if (isTurnInProgress(status)) {
+		return false;
+	}
+	return isActiveChat ? cachedHasUnread : true;
+};
+
 /**
  * Merges event-scoped chat fields into a cached summary. Row fields,
  * including the model config, are ordered by updated_at. Title fields come
@@ -899,8 +919,12 @@ export const mergeWatchedChatSummary = (
 		? watchedChat.summary
 		: cachedChat.summary;
 	const nextHasUnread =
-		adoptsRowFields && isStatusEvent && watchedChat.id !== activeChatId
-			? true
+		adoptsRowFields && isStatusEvent
+			? hasUnreadAfterStatusChange(
+					nextStatus,
+					watchedChat.id === activeChatId,
+					cachedChat.has_unread,
+				)
 			: cachedChat.has_unread;
 	const nextUpdatedAt = adoptsRowFields
 		? watchedChat.updated_at

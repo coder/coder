@@ -48,7 +48,8 @@ WITH own_chats AS (
         -- Same rule as has_unread in GetChats.
         COUNT(*) FILTER (WHERE EXISTS (
             SELECT 1 FROM chat_messages cm
-            WHERE cm.chat_id = c.id AND cm.role = 'assistant' AND cm.deleted = false
+            WHERE cm.chat_id = c.id AND c.status NOT IN ('running', 'interrupting')
+                AND cm.role = 'assistant' AND cm.deleted = false
                 AND cm.id > COALESCE(c.last_read_message_id, 0)
         )) AS unread_count,
         bool_or(c.status IN ('running', 'interrupting')) AS running,
