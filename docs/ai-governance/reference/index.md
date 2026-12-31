@@ -88,7 +88,8 @@ AI Gateway uses values from the authenticated Coder account, not client-supplied
 For intercepted requests, AI Gateway always removes client headers whose names start with `X-AI-Bridge-Actor`, case-insensitively, even when `send_actor_headers` is disabled.
 Configured actor headers are still re-injected from authenticated account values, and passthrough requests are unaffected.
 AI Gateway omits the email header when the authenticated account has no email address.
-Actor header settings apply to every configured provider.
+Actor header settings apply to every configured provider except GitHub Copilot.
+AI Gateway does not add actor headers to Copilot requests, and it forwards a client header with a custom configured name, such as `X-User-ID`, to Copilot unchanged.
 Email is personal information, so set the email option only if every upstream can receive it.
 Gateway does not inject actor headers on passthrough routes.
 

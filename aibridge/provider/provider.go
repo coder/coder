@@ -12,9 +12,11 @@ import (
 	"github.com/coder/coder/v2/aibridge/config"
 	"github.com/coder/coder/v2/aibridge/credential"
 	"github.com/coder/coder/v2/aibridge/extractors"
+	"github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/recorder"
+	"github.com/coder/coder/v2/aibridge/utils"
 )
 
 // ErrUnknownRoute is returned when a request path does not match any of the
@@ -118,10 +120,9 @@ type Provider interface {
 	// is rejected.
 	CreateExtractor(path string, logger slog.Logger) extractors.Extractor
 
-	// ResolveCredential determines the upstream credential for a request.
-	// Coder authentication credentials must already have been removed from it.
-	// Remaining provider authentication headers are interpreted as BYOK credentials.
-	ResolveCredential(*http.Request) (credential.Credential, error)
+	// ResolveUpstreamAuth selects authentication for a bridged proxy request
+	// before its body is read. Coder credentials must already be removed.
+	ResolveUpstreamAuth(r *http.Request, logger slog.Logger) (*UpstreamAuth, error)
 
 	// RoutePrefix returns a prefix on which the provider's bridged and passthroguh routes will be registered.
 	// Must be unique across providers to avoid conflicts.
@@ -157,7 +158,92 @@ type Provider interface {
 	// APIDumpDir returns the directory path for dumping API requests and responses.
 	// Empty string is returned when API dumping is not enabled.
 	APIDumpDir() string
+
+	// ActorHeaderNames maps actor attributes to the upstream headers that carry
+	// them. nil means the provider sends no actor identity upstream.
+	ActorHeaderNames() map[string]string
 }
+
+// UpstreamAuth binds a single proxy request's recording metadata to the
+// transport that authenticates its upstream attempts.
+type UpstreamAuth struct {
+	kind credential.Kind
+	hint string
+	err  error
+
+	// Provider-specific changes run on each attempt, after key injection.
+	wrap func(inner http.RoundTripper, model string) http.RoundTripper
+	key  *credential.BYOK
+	pool *keypool.KeyFailoverConfig
+}
+
+// Kind identifies the credential selected at preflight.
+func (a *UpstreamAuth) Kind() credential.Kind { return a.kind }
+
+// Hint identifies the selected credential, updated on each pooled key attempt.
+func (a *UpstreamAuth) Hint() string { return a.hint }
+
+// Err reports a pool failure rendered as an HTTP response rather than a
+// transport error.
+func (a *UpstreamAuth) Err() error { return a.err }
+
+// NewBYOKAuth restores the selected client key after proxy header sanitization.
+func NewBYOKAuth(key credential.BYOK) *UpstreamAuth {
+	return &UpstreamAuth{kind: key.Kind(), hint: key.Hint(), key: &key}
+}
+
+// keyAuth handles user and pooled keys. For IAM it records only metadata;
+// the provider supplies the signing transport.
+func keyAuth(cred credential.Credential, cfg keypool.KeyFailoverConfig) *UpstreamAuth {
+	if byok, ok := credential.AsBYOK(cred); ok {
+		return NewBYOKAuth(byok)
+	}
+	auth := &UpstreamAuth{kind: cred.Kind(), hint: cred.Hint()}
+	if _, ok := credential.AsCentralizedPool(cred); ok {
+		auth.pool = &cfg
+	}
+	return auth
+}
+
+// WrapTransport applies the selected authentication to the final upstream
+// request. The model is available only after reading the request body.
+func (a *UpstreamAuth) WrapTransport(inner http.RoundTripper, model string) http.RoundTripper {
+	if a.wrap != nil {
+		inner = a.wrap(inner, model)
+	}
+	if key := a.key; key != nil {
+		value := key.Secret
+		if key.Header == headers.AuthHeaderAuthorization {
+			value = "Bearer " + value
+		}
+		return upstreamTransport(func(req *http.Request) (*http.Response, error) {
+			req = req.Clone(req.Context())
+			req.Header.Set(key.Header, value)
+			return inner.RoundTrip(req)
+		})
+	}
+	if a.pool == nil {
+		return inner
+	}
+
+	// TODO: Have key failover report the key hint and pool error directly.
+	// https://linear.app/codercom/issue/AIGOV-795
+	failover := *a.pool
+	failover.IsBYOK = nil // Preflight already selected the pool.
+	failover.InjectAuthKey = func(header *http.Header, key string) {
+		a.hint = utils.MaskSecret(key)
+		a.pool.InjectAuthKey(header, key)
+	}
+	failover.BuildKeyPoolResponse = func(keyErr *keypool.Error) *http.Response {
+		a.err = keyErr
+		return a.pool.BuildKeyPoolResponse(keyErr)
+	}
+	return keypool.NewKeyFailoverTransport(inner, failover)
+}
+
+type upstreamTransport func(*http.Request) (*http.Response, error)
+
+func (f upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 // validProviderName matches lowercase alphanumeric names separated by hyphens.
 var validProviderName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)

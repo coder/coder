@@ -18,7 +18,8 @@ type KeyFailoverConfig struct {
 	Logger slog.Logger
 
 	// IsBYOK returns true when the request already carries
-	// user-supplied auth. BYOK requests skip key failover.
+	// user-supplied auth. BYOK requests skip key failover. Leave nil
+	// when the caller has already selected the pool.
 	IsBYOK func(*http.Request) bool
 
 	// InjectAuthKey writes the key value into the outbound headers
@@ -59,7 +60,7 @@ func NewKeyFailoverTransport(inner http.RoundTripper, config KeyFailoverConfig) 
 // key-specific failures until one key succeeds or the pool is
 // exhausted. BYOK requests skip the failover loop.
 func (t *keyFailoverTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.config.IsBYOK(req) {
+	if t.config.IsBYOK != nil && t.config.IsBYOK(req) {
 		return t.inner.RoundTrip(req)
 	}
 

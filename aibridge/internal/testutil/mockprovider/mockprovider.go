@@ -47,9 +47,9 @@ func routesForPaths(paths []string) []provider.Route {
 	return routes
 }
 
-// ResolveCredential returns a fixed BYOK credential for tests.
-func (*MockProvider) ResolveCredential(*http.Request) (credential.Credential, error) {
-	return credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization}, nil
+// ResolveUpstreamAuth returns a fixed BYOK credential for tests.
+func (*MockProvider) ResolveUpstreamAuth(*http.Request, slog.Logger) (*provider.UpstreamAuth, error) {
+	return provider.NewBYOKAuth(credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization}), nil
 }
 
 func (*MockProvider) KeyPool() *keypool.Pool { return nil }
@@ -58,6 +58,7 @@ func (*MockProvider) KeyFailoverConfig(_ slog.Logger) keypool.KeyFailoverConfig 
 }
 func (*MockProvider) CircuitBreakerConfig() *config.CircuitBreaker { return nil }
 func (*MockProvider) APIDumpDir() string                           { return "" }
+func (*MockProvider) ActorHeaderNames() map[string]string          { return nil }
 func (*MockProvider) CategorizeError(error) *recorder.ErrorType    { return nil }
 
 func (m *MockProvider) CreateInterceptor(w http.ResponseWriter, r *http.Request, tracer trace.Tracer) (intercept.Interceptor, error) {

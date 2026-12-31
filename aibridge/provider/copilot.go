@@ -121,6 +121,11 @@ func (p *Copilot) APIDumpDir() string {
 	return p.cfg.APIDumpDir
 }
 
+// ActorHeaderNames returns nil: Copilot has no actor header configuration.
+func (*Copilot) ActorHeaderNames() map[string]string {
+	return nil
+}
+
 func (*Copilot) CategorizeError(err error) *recorder.ErrorType {
 	// Copilot serves both OpenAI-compatible routes and an Anthropic-style
 	// /v1/messages route, so fall back to the Anthropic shapes.
@@ -219,6 +224,15 @@ func (p *Copilot) CreateExtractor(path string, logger slog.Logger) extractors.Ex
 		return extractors.NewMessages(logger)
 	}
 	return nil
+}
+
+// ResolveUpstreamAuth binds the user's bearer token to the request.
+func (p *Copilot) ResolveUpstreamAuth(r *http.Request, logger slog.Logger) (*UpstreamAuth, error) {
+	cred, err := p.ResolveCredential(r)
+	if err != nil {
+		return nil, err
+	}
+	return keyAuth(cred, p.KeyFailoverConfig(logger)), nil
 }
 
 // ResolveCredential resolves Copilot's per-request BYOK token.

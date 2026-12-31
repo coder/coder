@@ -649,7 +649,9 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				// We override the AWS Bedrock client to route requests through our mock server.
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
 				require.NoError(t, err)
-				resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, reqBody)
+				// A client that signed the request itself leaves stale AWS headers.
+				resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, reqBody,
+					http.Header{"X-Amz-Security-Token": {"stale"}})
 				require.NoError(t, err)
 				defer resp.Body.Close()
 
@@ -673,6 +675,11 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				require.Equal(t, bedrockCfg.Model, pathParts[2])
 				require.False(t, gjson.GetBytes(received[0].Body, "model").Exists(), "model should be stripped from body")
 				require.False(t, gjson.GetBytes(received[0].Body, "stream").Exists(), "stream should be stripped from body")
+
+				// The gateway's static credentials carry no session token, so
+				// the client's must not be signed and forwarded.
+				require.Contains(t, received[0].Header.Get("Authorization"), "AWS4-HMAC-SHA256")
+				require.Empty(t, received[0].Header.Get("X-Amz-Security-Token"))
 
 				// Verify PRM attribution is appended to the User-Agent header.
 				ua := received[0].Header.Get("User-Agent")
@@ -1285,6 +1292,47 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		require.Len(t, received, 1)
 		assert.Equal(t, "/v1/messages", received[0].Path)
 		assert.Equal(t, userKey, received[0].Header.Get("X-Api-Key"))
+	})
+
+	// A user key needs no signing, so the proxy forwards Mantle Messages to
+	// the configured endpoint. It cannot sign with the provider's AWS
+	// credentials.
+	t.Run("mantle_messages/proxy=true", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		const userKey = "user-bedrock-key"
+		fix := fixtures.Parse(t, fixtures.AntSimple)
+		upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+		cfg := bedrockCfg(upstream.URL + "/anthropic")
+		cfg.Protocol = config.BedrockProtocolMantle
+		bridge := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(true),
+			withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{}, *cfg)))
+
+		resp, err := bridge.makeRequest(t, http.MethodPost, "/bedrock/v1/messages", fix.Request())
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusNotImplemented, resp.StatusCode)
+		require.Empty(t, upstream.ReceivedRequests())
+
+		resp, err = bridge.makeRequest(t, http.MethodPost, "/bedrock/v1/messages", fix.Request(), http.Header{
+			"X-Api-Key":         {userKey},
+			"Anthropic-Version": {"2023-06-01"},
+		})
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		_, err = io.Copy(io.Discard, resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		received := upstream.ReceivedRequests()
+		require.Len(t, received, 1)
+		assert.Equal(t, "/anthropic/v1/messages", received[0].Path)
+		assert.Equal(t, "Bearer "+userKey, received[0].Header.Get("Authorization"))
+		assert.Empty(t, received[0].Header.Get("X-Api-Key"))
+		assert.Equal(t, "2023-06-01", received[0].Header.Get("Anthropic-Version"))
 	})
 
 	// Mantle requests can carry the provider's AWS credentials, so only the
@@ -4032,8 +4080,17 @@ func TestActorHeaders(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		for _, send := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/streaming=%v/send-headers=%v", tc.name, tc.streaming, send), func(t *testing.T) {
+		for _, mode := range []struct {
+			send  bool
+			proxy bool
+		}{
+			{send: true},
+			{send: true, proxy: true},
+			{send: false},
+			{send: false, proxy: true},
+		} {
+			send := mode.send
+			t.Run(fmt.Sprintf("%s/streaming=%v/send-headers=%v/proxy=%v", tc.name, tc.streaming, send, mode.proxy), func(t *testing.T) {
 				t.Parallel()
 
 				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
@@ -4046,6 +4103,7 @@ func TestActorHeaders(t *testing.T) {
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
 					withCustomProvider(tc.createProviderFn(upstream, send)),
 					withActor(defaultActorUUID, actorUsername),
+					withProxyMode(mode.proxy),
 				)
 
 				// Add the stream param to the request.
