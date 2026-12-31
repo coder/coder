@@ -111,7 +111,15 @@ mv aws-linux universal-template
 cd universal-template
 ```
 
-Next, push it to Coder with the [`templates push`](../reference/cli/templates/push.md) command:
+By default, [`templates push`](../reference/cli/templates/push.md) grants the `Everyone` group access to new templates.
+To prevent this, run `coder templates push --private`.
+For existing templates, `--private` removes the group's access after a successful import.
+
+> [!WARNING]
+> Members who relied solely on `Everyone` for access can no longer start, stop, or delete existing workspaces created from the template.
+> Restoring access requires [template permissions](./template-permissions.md), a Premium feature.
+
+To create the template with default permissions, run:
 
 ```sh
 coder templates push
