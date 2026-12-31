@@ -232,20 +232,25 @@ const (
 )
 
 // preferredTitleModels are lightweight models used for title
-// generation, one per provider type. Each entry uses the
-// cheapest/fastest small model for that provider as identified
-// by the charmbracelet/catwalk model catalog. Providers that
+// generation, in order of preference. Each provider lists its
+// cheapest/fastest small models, newest first. Providers that
 // aren't configured (no API key) are silently skipped.
 var preferredTitleModels = []struct {
 	provider string
 	model    string
 }{
+	{fantasyanthropic.Name, "claude-haiku-5-5"},
 	{fantasyanthropic.Name, "claude-haiku-4-5"},
+	{fantasyopenai.Name, "gpt-6-luna"},
 	{fantasyopenai.Name, "gpt-4o-mini"},
 	{fantasygoogle.Name, "gemini-2.5-flash"},
+	{fantasyazure.Name, "gpt-6-luna"},
 	{fantasyazure.Name, "gpt-4o-mini"},
+	{fantasybedrock.Name, "global.anthropic.claude-haiku-5-5"},
 	{fantasybedrock.Name, "global.anthropic.claude-haiku-4-5-20251001-v1:0"},
+	{fantasyopenrouter.Name, "anthropic/claude-haiku-5.5"},
 	{fantasyopenrouter.Name, "anthropic/claude-3.5-haiku"},
+	{fantasyvercel.Name, "anthropic/claude-haiku-5.5"},
 	{fantasyvercel.Name, "anthropic/claude-haiku-4.5"},
 }
 
@@ -347,7 +352,10 @@ func (p *Server) resolveQuickgenModel(
 		purpose:        purpose,
 		chat:           chat,
 		explicitConfig: &config,
-		buildOptions:   modelOpts,
+		// Reasoning adds cost and can use up the output token cap before the
+		// answer. Models that cannot turn it off use their lowest level.
+		requestedEffort: new(codersdk.ChatModelReasoningEffortNone),
+		buildOptions:    modelOpts,
 	})
 	if err != nil {
 		p.logger.Debug(ctx, "preferred quickgen model unavailable",
