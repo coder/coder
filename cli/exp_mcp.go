@@ -81,19 +81,25 @@ func (*RootCmd) mcpConfigureClaudeDesktop() *serpent.Command {
 				if !os.IsNotExist(err) {
 					return err
 				}
-			} else {
+			} else if len(data) > 0 {
 				err = json.Unmarshal(data, &contents)
 				if err != nil {
 					return err
+				}
+				if contents == nil {
+					contents = map[string]any{}
 				}
 			}
 			binPath, err := os.Executable()
 			if err != nil {
 				return err
 			}
-			contents["mcpServers"] = map[string]any{
-				"coder": map[string]any{"command": binPath, "args": []string{"exp", "mcp", "server"}},
+			mcpServers, ok := contents["mcpServers"].(map[string]any)
+			if !ok {
+				mcpServers = map[string]any{}
 			}
+			mcpServers["coder"] = map[string]any{"command": binPath, "args": []string{"exp", "mcp", "server"}}
+			contents["mcpServers"] = mcpServers
 			data, err = json.MarshalIndent(contents, "", "  ")
 			if err != nil {
 				return err
