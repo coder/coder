@@ -228,6 +228,15 @@ func createOIDCConfig(ctx context.Context, logger slog.Logger, vals *codersdk.De
 		Scopes:       vals.OIDC.Scopes,
 	}
 
+	if vals.OIDC.PublicClient.Value() {
+		if vals.OIDC.ClientSecret != "" || vals.OIDC.ClientKeyFile != "" {
+			return nil, xerrors.Errorf("'oidc-public-client' cannot be used with 'oidc-client-secret' or 'oidc-client-key-file'")
+		}
+		// A public client has no credential to send, so name it in the body
+		// rather than letting auto-detection try an empty Basic header first.
+		oauthCfg.Endpoint.AuthStyle = oauth2.AuthStyleInParams
+	}
+
 	var useCfg promoauth.OAuth2Config = oauthCfg
 	if vals.OIDC.ClientKeyFile != "" {
 		// PKI authentication is done in the params. If a
@@ -270,6 +279,12 @@ func createOIDCConfig(ctx context.Context, logger slog.Logger, vals *codersdk.De
 	err = oidcProvider.Claims(&pkceSupport)
 	if err != nil {
 		return nil, xerrors.Errorf("pkce detect in claims: %w", err)
+	}
+	// Some providers support PKCE without listing it in their discovery
+	// document. A public client has no secret, so PKCE is what protects the
+	// code exchange.
+	if vals.OIDC.PublicClient.Value() && !slices.Contains(pkceSupport.CodeChallengeMethodsSupported, promoauth.PKCEChallengeMethodSha256) {
+		pkceSupport.CodeChallengeMethodsSupported = append(pkceSupport.CodeChallengeMethodsSupported, promoauth.PKCEChallengeMethodSha256)
 	}
 
 	// CODER_OIDC_REDIRECT_URL is a strict override: when set, the redirect_uri

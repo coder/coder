@@ -878,6 +878,13 @@ OIDC OPTIONS:
       --oidc-name-field string, $CODER_OIDC_NAME_FIELD (default: name)
           OIDC claim field to use as the name.
 
+      --oidc-public-client bool, $CODER_OIDC_PUBLIC_CLIENT
+          Sign in to the OIDC provider as a public client: always use S256 PKCE,
+          even if the provider's discovery document does not list
+          code_challenge_methods_supported, and redeem codes with no client
+          secret. Cannot be used with oidc-client-secret or
+          oidc-client-key-file.
+
       --oidc-redirect-url url, $CODER_OIDC_REDIRECT_URL
           Optional override of the default redirect url which uses the
           deployment's access url. Useful in situations where a deployment has

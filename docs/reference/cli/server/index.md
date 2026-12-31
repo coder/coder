@@ -755,6 +755,16 @@ The custom text to show on the error page informing about disabled OIDC signups.
 
 OIDC issuer urls must match in the request, the id_token 'iss' claim, and in the well-known configuration. This flag disables that requirement, and can lead to an insecure OIDC configuration. It is not recommended to use this flag.
 
+### --oidc-public-client
+
+| Property    | Value                                  |
+|-------------|----------------------------------------|
+| Type        | <code>bool</code>                      |
+| Environment | <code>$CODER_OIDC_PUBLIC_CLIENT</code> |
+| YAML        | <code>oidc.publicClient</code>         |
+
+Sign in to the OIDC provider as a public client: always use S256 PKCE, even if the provider's discovery document does not list code_challenge_methods_supported, and redeem codes with no client secret. Cannot be used with oidc-client-secret or oidc-client-key-file.
+
 ### --oidc-redirect-url
 
 | Property    | Value                                 |

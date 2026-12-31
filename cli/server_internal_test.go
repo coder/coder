@@ -3,13 +3,17 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/tls"
 	"database/sql"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/google/uuid"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,6 +22,8 @@ import (
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/sloghuman"
 	"github.com/coder/coder/v2/cli/config"
+	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/coderdtest/oidctest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/serpent"
@@ -492,4 +498,106 @@ func TestEscapePostgresURLUserInfo(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCreateOIDCConfigPublicClient(t *testing.T) {
+	t.Parallel()
+
+	// oidcValues configures the fake IdP the way a deployment would. The fake
+	// IdP's discovery document does not list code_challenge_methods_supported,
+	// as with providers that support PKCE without advertising it.
+	oidcValues := func(t *testing.T, fake *oidctest.FakeIDP) *codersdk.DeploymentValues {
+		t.Helper()
+		clientID, _ := fake.AppCredentials()
+		vals := &codersdk.DeploymentValues{}
+		require.NoError(t, vals.AccessURL.Set("http://127.0.0.1"))
+		require.NoError(t, vals.OIDC.IssuerURL.Set(fake.IssuerURL().String()))
+		vals.OIDC.ClientID = serpent.String(clientID)
+		vals.OIDC.Scopes = []string{"openid", "profile", "email"}
+		vals.OIDC.EmailField = "email"
+		vals.OIDC.UsernameField = "preferred_username"
+		vals.OIDC.AllowSignups = true
+		// Send the IdP back to whichever port the test server listens on.
+		vals.OIDC.RedirectAllowedHosts = []string{"127.0.0.1"}
+		return vals
+	}
+
+	t.Run("SignsInWithPKCEAndNoSecret", func(t *testing.T) {
+		t.Parallel()
+		var fake *oidctest.FakeIDP
+		fake = oidctest.NewFakeIDP(t,
+			oidctest.WithServing(),
+			// Refuses an authorize request without a code challenge, and a
+			// code without its verifier.
+			oidctest.WithPKCE(),
+			oidctest.WithCustomClientAuth(func(t testing.TB, req *http.Request) (url.Values, error) {
+				// Auto-detection would recover from a rejected Basic header,
+				// but a public client has nothing to send in one.
+				if _, _, ok := req.BasicAuth(); ok {
+					t.Error("public client sent a Basic authorization header")
+					return nil, xerrors.New("unexpected Basic authorization header")
+				}
+				if err := req.ParseForm(); err != nil {
+					return nil, err
+				}
+				clientID, _ := fake.AppCredentials()
+				if req.PostForm.Get("client_id") != clientID {
+					return nil, xerrors.New("client_id missing from the request body")
+				}
+				if req.PostForm.Has("client_secret") {
+					return nil, xerrors.New("public client sent a client_secret")
+				}
+				return req.PostForm, nil
+			}),
+		)
+		vals := oidcValues(t, fake)
+		vals.OIDC.PublicClient = true
+
+		cfg, err := createOIDCConfig(context.Background(), testutil.Logger(t), vals)
+		require.NoError(t, err)
+		// The fake IdP's JWKS labels its key "RSA" rather than "RS256", so
+		// verify ID tokens against its key directly, as its other users do.
+		cfg.Verifier = oidc.NewVerifier(fake.WellknownConfig().Issuer, &oidc.StaticKeySet{
+			PublicKeys: []crypto.PublicKey{fake.PublicKey()},
+		}, &oidc.Config{ClientID: vals.OIDC.ClientID.String()})
+		owner := coderdtest.New(t, &coderdtest.Options{OIDCConfig: cfg})
+
+		//nolint:bodyclose
+		user, _ := fake.Login(t, owner, map[string]any{
+			"email":              "alice@coder.com",
+			"email_verified":     true,
+			"preferred_username": "alice",
+			"sub":                uuid.NewString(),
+		})
+		me, err := user.User(testutil.Context(t, testutil.WaitShort), codersdk.Me)
+		require.NoError(t, err)
+		require.Equal(t, codersdk.LoginTypeOIDC, me.LoginType)
+	})
+
+	t.Run("OffKeepsPKCEDetection", func(t *testing.T) {
+		t.Parallel()
+		fake := oidctest.NewFakeIDP(t, oidctest.WithServing())
+		vals := oidcValues(t, fake)
+		_, secret := fake.AppCredentials()
+		vals.OIDC.ClientSecret = serpent.String(secret)
+
+		cfg, err := createOIDCConfig(context.Background(), testutil.Logger(t), vals)
+		require.NoError(t, err)
+		require.Empty(t, cfg.PKCESupported())
+	})
+
+	t.Run("RejectsCredentials", func(t *testing.T) {
+		t.Parallel()
+		fake := oidctest.NewFakeIDP(t, oidctest.WithServing())
+		for _, set := range []func(*codersdk.DeploymentValues){
+			func(v *codersdk.DeploymentValues) { v.OIDC.ClientSecret = "secret" },
+			func(v *codersdk.DeploymentValues) { v.OIDC.ClientKeyFile = "client.key" },
+		} {
+			vals := oidcValues(t, fake)
+			vals.OIDC.PublicClient = true
+			set(vals)
+			_, err := createOIDCConfig(context.Background(), testutil.Logger(t), vals)
+			require.ErrorContains(t, err, "oidc-public-client")
+		}
+	})
 }
