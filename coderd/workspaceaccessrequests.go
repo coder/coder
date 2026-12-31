@@ -339,6 +339,7 @@ func (api *API) auditEndedShares(ctx context.Context, r *http.Request, workspace
 // auditWorkspaceAccess writes one audit entry on the workspace for an
 // access event, with the caller as the user.
 func (api *API) auditWorkspaceAccess(ctx context.Context, r *http.Request, old, updated database.WorkspaceTable, fields shareexpiry.AuditFields) {
+	api.WorkspaceAccessMetrics.Count(fields)
 	api.Logger.Info(ctx, "workspace access event",
 		slog.F("event", fields.Event),
 		slog.F("cause", fields.Cause),

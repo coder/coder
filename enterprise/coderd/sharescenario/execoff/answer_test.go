@@ -113,7 +113,7 @@ func TestNobodyAnswers(t *testing.T) {
 	s.Advance(2 * time.Hour)
 	require.Equal(t, 1, s.Cleanup().RequestsTimedOut)
 	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
-		"coderd_workspace_share_expiry_requests_timed_out_total", prometheus.Labels{}))
+		"coderd_workspace_access_request_events_total", prometheus.Labels{"event": "timed_out"}))
 	s.Assert(s.RequestIs(uma, ws, ana, timedOut))
 	s.Assert(s.Refused(s.Accept(uma, request), http.StatusConflict))
 	s.Assert(s.NoEntry(ws, ana))
@@ -198,6 +198,8 @@ func TestOwnerSharesAgainOverRequestedAccess(t *testing.T) {
 		s.RequestedShareEnded(uma, ws, ana, codersdk.WorkspaceShareEndCauseReplaced),
 		s.Audited(ws, shareexpiry.EventShareEnded, ana, string(codersdk.WorkspaceShareEndCauseReplaced), 1),
 	)
+	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
+		"coderd_workspace_access_shares_ended_total", prometheus.Labels{"cause": "replaced"}))
 
 	s.Advance(2 * time.Hour)
 	require.Zero(t, s.Cleanup().SharesEnded)
@@ -262,6 +264,11 @@ func TestDeletedWorkspaceClosesItsRequests(t *testing.T) {
 		// Nobody is told. The requests did not time out.
 		s.Notified(ana, notifications.TemplateWorkspaceAccessRequestTimedOut, 0),
 	)
+
+	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
+		"coderd_workspace_access_request_events_total", prometheus.Labels{"event": "workspace_deleted"}))
+	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
+		"coderd_workspace_access_shares_ended_total", prometheus.Labels{"cause": "workspace_deleted"}))
 
 	// A second pass finds nothing left to close.
 	require.Zero(t, s.Cleanup().RequestsClosedByDeletion)

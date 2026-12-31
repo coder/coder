@@ -628,6 +628,12 @@ coderd_usage_events_publish_results_total{result="",event_type=""} 0
 # HELP coderd_usage_events_publish_send_errors_total Total usage event publish attempts that did not receive a valid Tallyman response. Does not reset after a valid response.
 # TYPE coderd_usage_events_publish_send_errors_total counter
 coderd_usage_events_publish_send_errors_total 0
+# HELP coderd_workspace_access_request_events_total Total number of workspace access request events, by event.
+# TYPE coderd_workspace_access_request_events_total counter
+coderd_workspace_access_request_events_total{event=""} 0
+# HELP coderd_workspace_access_shares_ended_total Total number of workspace shares that ended, by cause. The causes revoked and replaced count only access that came from a request.
+# TYPE coderd_workspace_access_shares_ended_total counter
+coderd_workspace_access_shares_ended_total{cause=""} 0
 # HELP coderd_workspace_builds_enqueued_total Total number of workspace build enqueue attempts.
 # TYPE coderd_workspace_builds_enqueued_total counter
 coderd_workspace_builds_enqueued_total{provisioner_type="",build_reason="",transition="",status=""} 0
@@ -661,12 +667,6 @@ coderd_workspace_share_expiry_pass_duration_seconds{success=""} 0
 # HELP coderd_workspace_share_expiry_removal_delay_seconds Time between a workspace share's end time and its removal, in seconds.
 # TYPE coderd_workspace_share_expiry_removal_delay_seconds histogram
 coderd_workspace_share_expiry_removal_delay_seconds 0
-# HELP coderd_workspace_share_expiry_requests_timed_out_total Total number of workspace access requests closed because nobody answered them in time.
-# TYPE coderd_workspace_share_expiry_requests_timed_out_total counter
-coderd_workspace_share_expiry_requests_timed_out_total 0
-# HELP coderd_workspace_share_expiry_shares_ended_total Total number of workspace shares removed because they ended, by cause.
-# TYPE coderd_workspace_share_expiry_shares_ended_total counter
-coderd_workspace_share_expiry_shares_ended_total{cause=""} 0
 # HELP coderd_workspace_share_expiry_timed_shares Number of workspace shares that have an end time, as of the last pass.
 # TYPE coderd_workspace_share_expiry_timed_shares gauge
 coderd_workspace_share_expiry_timed_shares 0

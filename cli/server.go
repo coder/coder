@@ -1331,7 +1331,8 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 
 			if coderAPI.Experiments.Enabled(codersdk.ExperimentWorkspaceAccessRequests) {
 				shareCleaner := shareexpiry.New(logger.Named("workspace_share_expiry"), options.Database, &coderAPI.Auditor, options.PrometheusRegistry,
-					shareexpiry.WithEnqueuer(options.NotificationsEnqueuer))
+					shareexpiry.WithEnqueuer(options.NotificationsEnqueuer),
+					shareexpiry.WithMetrics(coderAPI.WorkspaceAccessMetrics))
 				shareCleaner.Start(ctx)
 				defer shareCleaner.Close()
 			}

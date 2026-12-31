@@ -116,11 +116,17 @@ type Cleaner struct {
 	closed chan struct{}
 
 	passDuration *prometheus.HistogramVec
-	sharesEnded  *prometheus.CounterVec
 	lateness     prometheus.Histogram
 	timedShares  prometheus.Gauge
-	timedOut     prometheus.Counter
+	events       *Metrics
 	enqueuer     notifications.Enqueuer
+}
+
+// WithMetrics makes the cleaner count its events in the given counters,
+// which the HTTP handlers also use. Without it the cleaner registers its
+// own.
+func WithMetrics(m *Metrics) Option {
+	return func(c *Cleaner) { c.events = m }
 }
 
 // WithEnqueuer makes the cleaner tell a requester when their request got
@@ -145,12 +151,6 @@ func New(logger slog.Logger, db database.Store, auditor *atomic.Pointer[audit.Au
 			Help:      "Duration of each pass that removes ended workspace shares, in seconds.",
 			Buckets:   []float64{0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60},
 		}, []string{"success"}),
-		sharesEnded: prometheus.NewCounterVec(prometheus.CounterOpts{
-			Namespace: "coderd",
-			Subsystem: "workspace_share_expiry",
-			Name:      "shares_ended_total",
-			Help:      "Total number of workspace shares removed because they ended, by cause.",
-		}, []string{"cause"}),
 		lateness: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Namespace: "coderd",
 			Subsystem: "workspace_share_expiry",
@@ -164,19 +164,16 @@ func New(logger slog.Logger, db database.Store, auditor *atomic.Pointer[audit.Au
 			Name:      "timed_shares",
 			Help:      "Number of workspace shares that have an end time, as of the last pass.",
 		}),
-		timedOut: prometheus.NewCounter(prometheus.CounterOpts{
-			Namespace: "coderd",
-			Subsystem: "workspace_share_expiry",
-			Name:      "requests_timed_out_total",
-			Help:      "Total number of workspace access requests closed because nobody answered them in time.",
-		}),
 		enqueuer: notifications.NewNoopEnqueuer(),
 	}
 	for _, opt := range opts {
 		opt(c)
 	}
 	if reg != nil {
-		reg.MustRegister(c.passDuration, c.sharesEnded, c.lateness, c.timedShares, c.timedOut)
+		reg.MustRegister(c.passDuration, c.lateness, c.timedShares)
+	}
+	if c.events == nil {
+		c.events = NewMetrics(reg)
 	}
 	return c
 }
@@ -351,7 +348,7 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 }
 
 func (c *Cleaner) record(ctx context.Context, share endedShare, now time.Time) {
-	c.sharesEnded.WithLabelValues(CauseExpired).Inc()
+	c.events.Count(AuditFields{Event: EventShareEnded, Cause: CauseExpired})
 	c.lateness.Observe(now.Sub(share.expiresAt).Seconds())
 	c.logger.Info(ctx, "workspace share ended",
 		slog.F("workspace_id", share.workspace.ID),
@@ -397,8 +394,8 @@ func (c *Cleaner) recordWorkspaceDeleted(ctx context.Context, request database.W
 		fields.Event = EventShareEnded
 		fields.Cause = CauseWorkspaceDeleted
 		fields.ExpiresAt = request.ShareExpiresAt.Time
-		c.sharesEnded.WithLabelValues(CauseWorkspaceDeleted).Inc()
 	}
+	c.events.Count(fields)
 	c.logger.Info(ctx, "workspace access request closed, its workspace was deleted",
 		slog.F("access_request_id", request.ID),
 		slog.F("workspace_id", request.WorkspaceID),
@@ -426,7 +423,7 @@ func (c *Cleaner) recordWorkspaceDeleted(ctx context.Context, request database.W
 }
 
 func (c *Cleaner) recordTimedOut(ctx context.Context, request database.WorkspaceAccessRequest, now time.Time) {
-	c.timedOut.Inc()
+	c.events.Count(AuditFields{Event: EventTimedOut})
 	c.logger.Info(ctx, "workspace access request timed out",
 		slog.F("access_request_id", request.ID),
 		slog.F("workspace_id", request.WorkspaceID),
