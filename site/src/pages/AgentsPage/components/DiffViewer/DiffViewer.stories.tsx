@@ -3,13 +3,18 @@ import { FileDiff } from "@pierre/diffs/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { createTwoFilesPatch } from "diff";
 import { useState } from "react";
-import { fn, spyOn, userEvent, waitFor, within } from "storybook/test";
+import { fn, screen, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
+import { mockAxiosError } from "#/testHelpers/entities";
+import { withToaster } from "#/testHelpers/storybook";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
-import { InlinePromptInput } from "../DiffViewer/RemoteDiffPanel";
+import {
+	InlinePromptInput,
+	RemoteDiffPanel,
+} from "../DiffViewer/RemoteDiffPanel";
 import { LocalDiffPanel } from "./LocalDiffPanel";
 import { generateLargeDiff } from "./testHelpers";
 
@@ -149,6 +154,20 @@ const longGapDiff = createTwoFilesPatch(
 	`${longGapNew.join("\n")}\n`,
 );
 
+const clickExpandDown = async (canvasElement: HTMLElement) => {
+	const expand = await waitFor(
+		() => {
+			const root =
+				canvasElement.getElementsByTagName("diffs-container")[0]?.shadowRoot;
+			const button = root?.querySelector<HTMLElement>("[data-expand-down]");
+			if (!button) throw new Error("Diff is not ready");
+			return button;
+		},
+		{ timeout: 5000 },
+	);
+	await userEvent.click(expand);
+};
+
 export const ExpandContextSplitLongGap: Story = {
 	render: () => (
 		<LocalDiffPanel
@@ -172,18 +191,45 @@ export const ExpandContextSplitLongGap: Story = {
 		});
 	},
 	play: async ({ canvasElement }) => {
-		const expand = await waitFor(
-			() => {
-				const root =
-					canvasElement.getElementsByTagName("diffs-container")[0]?.shadowRoot;
-				const button = root?.querySelector<HTMLElement>("[data-expand-down]");
-				if (!button) throw new Error("Diff is not ready");
-				return button;
-			},
-			{ timeout: 5000 },
-		);
-		await userEvent.click(expand);
+		await clickExpandDown(canvasElement);
 		await waitForDiffBody(canvasElement, "line 30");
+	},
+};
+
+/** A viewer must link their own GitHub account to expand the diff. */
+export const ExpandContextUnlinkedAccount: Story = {
+	render: () => (
+		<RemoteDiffPanel
+			chatId="story-chat"
+			remoteRef={{
+				remote_origin: "https://github.com/coder/coder",
+				git_branch: "feature",
+			}}
+			diffStyle="split"
+			isExpanded={false}
+			chatInputRef={{ current: null }}
+		/>
+	),
+	decorators: [withToaster],
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
+			chat_id: "story-chat",
+			provider: "github",
+			diff: `diff --git a/src/long.ts b/src/long.ts\n${longGapDiff}`,
+		});
+		spyOn(API.experimental, "getChatDiffFile").mockRejectedValue(
+			mockAxiosError({
+				status: 403,
+				message:
+					"Your git provider account is not linked, or its link has expired.",
+				detail:
+					"Link it in your external authentication settings to expand the diff.",
+			}),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		await clickExpandDown(canvasElement);
+		await screen.findByRole("button", { name: "Open settings" });
 	},
 };
 

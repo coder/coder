@@ -264,13 +264,14 @@ Coder saves the order to your account and uses it for every chat.
 
 ### Git panel
 
-You can show more of a file than its changed lines in the **Working** diff.
-You need SSH access to the workspace, and the file must be UTF-8 text no larger than 1&nbsp;MiB.
+You can show more of a file than its changed lines in the **Working** diff and in GitHub pull request and branch diffs.
 
-In the **Git** tab, select **Working**, then select an expand control next to the hidden lines.
-When you first expand a file, Coder reads its current contents from the workspace.
-If the file no longer matches the visible changes, refresh the diff and try again.
-Recent edits to hidden lines can appear as unchanged until the diff refreshes.
+In the **Git** tab, open a diff, then select an expand control next to the hidden lines.
+When you first expand a file, Coder reads its contents:
+
+- **Working** diffs use the current file in the workspace. You need SSH access to the workspace, and the file must be UTF-8 text no larger than 1&nbsp;MiB. If the file no longer matches the visible changes, close any open comment, refresh the diff, and try again. Recent edits to hidden lines can appear as unchanged until the diff refreshes.
+- GitHub diffs use the same version of the file as the diff. GitHub does not provide text files larger than 512&nbsp;KB. Coder reads the file with your own GitHub account, even in a chat that someone shared with you, so your account needs access to the repository. If your account is not linked, select **Open settings** in the error message to link it.
+
 The expand controls currently require a pointer.
 
 ## Security benefits of the control plane architecture
