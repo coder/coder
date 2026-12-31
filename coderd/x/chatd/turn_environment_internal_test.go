@@ -170,8 +170,7 @@ func TestBuildTurnEnvironmentSplitsPendingUserRowsFromCompactionPrompt(t *testin
 		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 	)
 	env, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
-		Chat:     created.Chat,
-		Messages: created.InitialMessages,
+		Chat: created.Chat,
 	})
 	require.NoError(t, err)
 	t.Cleanup(env.Close)
@@ -293,8 +292,7 @@ func TestBuildTurnEnvironmentReplacesUnsupportedMedia(t *testing.T) {
 				withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 			)
 			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
-				Chat:     created.Chat,
-				Messages: created.InitialMessages,
+				Chat: created.Chat,
 			})
 			require.NoError(t, err)
 			t.Cleanup(prepared.Close)
@@ -517,8 +515,7 @@ func TestBuildTurnEnvironmentComputerUseRunsOnChatModel(t *testing.T) {
 				withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 			)
 			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
-				Chat:     created.Chat,
-				Messages: created.InitialMessages,
+				Chat: created.Chat,
 			})
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -612,7 +609,7 @@ func TestBuildTurnEnvironmentMemory(t *testing.T) {
 
 			serverOpts := []internalTestServerOpt{withInternalTestServerTransportFactory(&aibridgeTestFactory{})}
 			server := newInternalTestServer(t, db, ps, serverOpts...)
-			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: created.Chat, Messages: created.InitialMessages})
+			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: created.Chat})
 			require.NoError(t, err)
 			t.Cleanup(prepared.Close)
 
@@ -701,7 +698,7 @@ func TestBuildTurnEnvironmentWorkspaceAgentLookup(t *testing.T) {
 
 			store := &workspaceLookupErrorStore{Store: db, workspaceID: ws.ID, err: tt.lookupErr}
 			server := newInternalTestServer(t, store, ps, withInternalTestServerTransportFactory(&aibridgeTestFactory{}))
-			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: created.Chat, Messages: created.InitialMessages})
+			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: created.Chat})
 			if tt.wantErr {
 				require.ErrorIs(t, err, tt.lookupErr)
 				require.ErrorContains(t, err, "get workspace agent")
@@ -767,8 +764,7 @@ func TestBuildTurnEnvironmentSubagentUsesOwnerSyntheticAPIKey(t *testing.T) {
 		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 	)
 	prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
-		Chat:     created.Chat,
-		Messages: created.InitialMessages,
+		Chat: created.Chat,
 	})
 	require.NoError(t, err)
 	t.Cleanup(prepared.Close)
@@ -933,6 +929,26 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 		return server
 	}
 	server := newServer(codersdk.ExperimentOpenPreview)
+	t.Run("AdvisorHistory", func(t *testing.T) {
+		t.Parallel()
+		ctx := chatdTestContext(t)
+		decodeErr := xerrors.New("malformed advisor history")
+		_, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: parent, History: generationHistory{advisorErr: decodeErr}})
+		require.ErrorIs(t, err, decodeErr)
+
+		env, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: parent, History: generationHistory{advisorUses: 3}})
+		require.NoError(t, err)
+		t.Cleanup(env.Close)
+		tool := findToolByName(env.Tools, chatadvisor.ToolName)
+		require.NotNil(t, tool)
+		ctx = chatloop.WithMessagePartPublisher(ctx, func(codersdk.ChatMessageRole, codersdk.ChatMessagePart) {})
+		response, err := tool.Run(ctx, fantasy.ToolCall{ID: uuid.NewString(), Name: chatadvisor.ToolName, Input: `{"question":"What next?"}`})
+		require.NoError(t, err)
+		require.False(t, response.IsError, response.Content)
+		var result chatadvisor.AdvisorResult
+		require.NoError(t, json.Unmarshal([]byte(response.Content), &result))
+		require.Equal(t, chatadvisor.ResultTypeLimitReached, result.Type)
+	})
 	noExperimentServer := newServer()
 	unavailableServer := newServer(codersdk.ExperimentOpenPreview)
 	unavailableServer.previewsUnavailable = xerrors.New("no wildcard app hostname")
@@ -1098,7 +1114,7 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 				dbgen.ChatMCPServer(t, db, database.ChatMCPServer{ChatID: created.Chat.ID, Slug: "inline", Url: echoURL})
 			}
 
-			chat, messages := created.Chat, created.InitialMessages
+			chat := created.Chat
 			if tt.planMode.Valid {
 				_, err = server.SendMessage(ctx, SendMessageOptions{
 					ChatID:       chat.ID,
@@ -1121,7 +1137,7 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 				chat, err = db.GetChatByID(ctx, chat.ID)
 				require.NoError(t, err)
 				require.ElementsMatch(t, selectedMCP, chat.MCPServerIDs)
-				messages, err = db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
+				messages, err := db.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
 				require.NoError(t, err)
 				require.Len(t, messages, len(created.InitialMessages)+1)
 			}
@@ -1140,8 +1156,7 @@ func TestBuildTurnEnvironmentToolPolicy(t *testing.T) {
 				}
 			}
 			env, err := turnServer.buildTurnEnvironment(ctx, generationPrepareInput{
-				Chat:     chat,
-				Messages: messages,
+				Chat: chat,
 			})
 			require.NoError(t, err)
 			t.Cleanup(env.Close)
