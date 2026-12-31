@@ -89,7 +89,7 @@ spec:
         - /opt/coder
         env:
         - name: CODER_AI_GATEWAY_HTTP_ADDRESS
-          value: 0.0.0.0:4001
+          value: 0.0.0.0:4444
         - name: CODER_AI_GATEWAY_KEY_FILE
           value: /etc/coder/ai-gateway-auth/key
         - name: CODER_PROMETHEUS_ENABLE
@@ -130,7 +130,7 @@ spec:
           timeoutSeconds: 13
         name: coder
         ports:
-        - containerPort: 4001
+        - containerPort: 4444
           name: http
           protocol: TCP
         - containerPort: 2112

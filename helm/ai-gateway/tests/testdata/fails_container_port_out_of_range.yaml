@@ -1,0 +1,9 @@
+coder:
+  image:
+    tag: v2.36.0
+  env:
+    - name: CODER_AI_GATEWAY_HTTP_ADDRESS
+      value: 0.0.0.0:70000
+aigateway:
+  keySecret:
+    name: ai-gateway-key

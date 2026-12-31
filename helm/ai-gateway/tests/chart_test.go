@@ -185,6 +185,37 @@ var testCases = []testCase{
 		fixture:       "fails_nodeport_with_clusterip",
 		expectedError: "service.nodePort requires service.type to be NodePort or LoadBalancer.",
 	},
+	{
+		// The listener address and container port follow aigateway.containerPorts.http.
+		// Probes, the Service, and the NetworkPolicy use the named port.
+		name:    "custom_port",
+		fixture: "custom_port",
+		mustNotContain: []string{
+			"4001",
+		},
+	},
+	{
+		// The fixture removes aigateway.containerPorts and sets the port
+		// through coder.env with a leading zero. The chart must fall back to
+		// its built-in default and read the port as decimal.
+		name:    "env_port_without_chart_default",
+		fixture: "env_port_without_chart_default",
+		mustNotContain: []string{
+			"4001",
+			// 04002 read as YAML octal.
+			"2050",
+		},
+	},
+	{
+		name:          "container_port_out_of_range",
+		fixture:       "fails_container_port_out_of_range",
+		expectedError: "AI Gateway listener port must be between 1 and 65535.",
+	},
+	{
+		name:          "container_port_conflicts_with_metrics",
+		fixture:       "fails_container_port_conflicts_with_metrics",
+		expectedError: "aigateway.containerPorts.http must differ from the Prometheus metrics port.",
+	},
 }
 
 type testCase struct {
