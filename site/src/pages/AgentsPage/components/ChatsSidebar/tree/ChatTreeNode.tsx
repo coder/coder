@@ -61,6 +61,12 @@ type ChatTreeNodeProps = {
 
 const CHILD_INDENT_PX = 26;
 
+// The read toggle would be undone right away for the chat the user is
+// viewing, which opening marks read, and for a mid-turn chat, which is
+// never unread.
+const isReadToggleHidden = (chat: Chat, isActiveChat: boolean): boolean =>
+	isActiveChat || isTurnInProgress(chat.status);
+
 export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	chat,
 	depth = 0,
@@ -208,10 +214,6 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	});
 	const isUpdatingReadState =
 		useIsMutating({ mutationKey: readStateMutationKey }) > 0;
-	// The read toggle would be undone right away for the chat the user is
-	// viewing, which opening marks read, and for a mid-turn chat, which is
-	// never unread.
-	const hidesReadToggle = isActiveChat || isTurnInProgress(chat.status);
 	const archiveOptions = archiveChat(queryClient);
 	const archiveMutation = useMutation({
 		...archiveOptions,
@@ -240,6 +242,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	const isExpanded = normalizedSearch ? true : (expandedById[chatID] ?? false);
 
 	const canManage = canManageChat(chat, currentUserId);
+	const hidesReadToggle = isReadToggleHidden(chat, isActiveChat);
 
 	const sharedMenuItemProps = {
 		chat,
