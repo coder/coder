@@ -32,6 +32,8 @@ var testCases = []testCase{
 	{
 		name:          "default_values",
 		expectedError: "",
+		// LoadBalancer without httpNodePort: Kubernetes allocates the port.
+		mustNotContain: []string{"nodePort:"},
 	},
 	{
 		name:          "missing_values",
@@ -40,6 +42,8 @@ var testCases = []testCase{
 	{
 		name:          "tls",
 		expectedError: "",
+		// Neither httpNodePort nor httpsNodePort is set.
+		mustNotContain: []string{"nodePort:"},
 	},
 	{
 		name:          "sa",
@@ -191,6 +195,10 @@ type testCase struct {
 	name          string // Name of the test case. This is used to control which values and golden file are used.
 	namespace     string // Namespace is the name of the namespace the resources should be generated within
 	expectedError string // Expected error from running `helm template`.
+	// mustNotContain holds substrings that must be absent from the rendered
+	// output. Golden files are rewritten wholesale by -update, so absence
+	// assertions live here.
+	mustNotContain []string
 }
 
 func (tc testCase) valuesFilePath() string {
@@ -243,6 +251,9 @@ func TestRenderChart(t *testing.T) {
 				} else {
 					require.NoError(t, err, "helm template should not have failed")
 					require.NotEmpty(t, templateOutput, "helm template output should not be empty")
+					for _, absent := range tc.mustNotContain {
+						require.NotContains(t, templateOutput, absent)
+					}
 					goldenFilePath := tc.goldenFilePath()
 					goldenBytes, err := os.ReadFile(goldenFilePath)
 					require.NoError(t, err, "failed to read golden file %q", goldenFilePath)
