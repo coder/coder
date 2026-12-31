@@ -152,6 +152,8 @@ type Server struct {
 	notifEnqueuer notifications.Enqueuer
 	// metrics records cost-control metrics. May be nil.
 	metrics *Metrics
+	// providerTests may be nil, which fails the provider test RPCs.
+	providerTests *ProviderTestDispatcher
 }
 
 // Options carries the dependencies required to construct an aibridged Server.
@@ -174,6 +176,9 @@ type Options struct {
 	Logger  slog.Logger
 	Clock   quartz.Clock
 	Metrics *Metrics
+	// ProviderTests is shared by every Server of a coderd replica, so a test
+	// can reach any of its connected gateways.
+	ProviderTests *ProviderTestDispatcher
 }
 
 func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
@@ -209,6 +214,7 @@ func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
 		clock:                  opts.Clock,
 		notifEnqueuer:          enqueuer,
 		metrics:                opts.Metrics,
+		providerTests:          opts.ProviderTests,
 	}
 
 	if opts.GatewayCfg.InjectCoderMCPTools {
@@ -1300,6 +1306,48 @@ func (s *Server) WatchAIProviders(_ *proto.WatchAIProvidersRequest, stream proto
 			}
 		}
 	}
+}
+
+// WatchAIProviderTests streams the tests dispatched to this gateway. Blocks
+// until the stream context or the server lifecycle is canceled.
+//
+// SECURITY: tests carry plaintext API keys. Do not log them.
+func (s *Server) WatchAIProviderTests(_ *proto.WatchAIProviderTestsRequest, stream proto.DRPCProviderConfigurator_WatchAIProviderTestsStream) error {
+	if s.providerTests == nil {
+		return xerrors.New("provider tests not configured")
+	}
+
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	stop := context.AfterFunc(s.lifecycleCtx, cancel)
+	defer stop()
+
+	tests, unwatch := s.providerTests.watch()
+	defer unwatch()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case test := <-tests:
+			if err := stream.Send(test); err != nil {
+				return xerrors.Errorf("send ai provider test: %w", err)
+			}
+		}
+	}
+}
+
+// ReportAIProviderTestResult hands a gateway's test result to the caller
+// waiting on it. A result for a test that already completed is dropped.
+func (s *Server) ReportAIProviderTestResult(_ context.Context, in *proto.ReportAIProviderTestResultRequest) (*proto.ReportAIProviderTestResultResponse, error) {
+	if s.providerTests == nil {
+		return nil, xerrors.New("provider tests not configured")
+	}
+	if in.GetResult() == nil {
+		return nil, xerrors.New("result is required")
+	}
+	s.providerTests.report(in.GetId(), in.GetResult())
+	return &proto.ReportAIProviderTestResultResponse{}, nil
 }
 
 // Deprecated: Injected MCP in AI Bridge is deprecated and will be removed in a future release.

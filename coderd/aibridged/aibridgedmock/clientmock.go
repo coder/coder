@@ -221,6 +221,36 @@ func (mr *MockDRPCClientMockRecorder) RecordToolUsage(ctx, in any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordToolUsage", reflect.TypeOf((*MockDRPCClient)(nil).RecordToolUsage), ctx, in)
 }
 
+// ReportAIProviderTestResult mocks base method.
+func (m *MockDRPCClient) ReportAIProviderTestResult(ctx context.Context, in *proto.ReportAIProviderTestResultRequest) (*proto.ReportAIProviderTestResultResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReportAIProviderTestResult", ctx, in)
+	ret0, _ := ret[0].(*proto.ReportAIProviderTestResultResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReportAIProviderTestResult indicates an expected call of ReportAIProviderTestResult.
+func (mr *MockDRPCClientMockRecorder) ReportAIProviderTestResult(ctx, in any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReportAIProviderTestResult", reflect.TypeOf((*MockDRPCClient)(nil).ReportAIProviderTestResult), ctx, in)
+}
+
+// WatchAIProviderTests mocks base method.
+func (m *MockDRPCClient) WatchAIProviderTests(ctx context.Context, in *proto.WatchAIProviderTestsRequest) (proto.DRPCProviderConfigurator_WatchAIProviderTestsClient, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WatchAIProviderTests", ctx, in)
+	ret0, _ := ret[0].(proto.DRPCProviderConfigurator_WatchAIProviderTestsClient)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// WatchAIProviderTests indicates an expected call of WatchAIProviderTests.
+func (mr *MockDRPCClientMockRecorder) WatchAIProviderTests(ctx, in any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WatchAIProviderTests", reflect.TypeOf((*MockDRPCClient)(nil).WatchAIProviderTests), ctx, in)
+}
+
 // WatchAIProviders mocks base method.
 func (m *MockDRPCClient) WatchAIProviders(ctx context.Context, in *proto.WatchAIProvidersRequest) (proto.DRPCProviderConfigurator_WatchAIProvidersClient, error) {
 	m.ctrl.T.Helper()

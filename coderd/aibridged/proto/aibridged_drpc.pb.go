@@ -545,6 +545,8 @@ type DRPCProviderConfiguratorClient interface {
 
 	GetAIProviders(ctx context.Context, in *GetAIProvidersRequest) (*GetAIProvidersResponse, error)
 	WatchAIProviders(ctx context.Context, in *WatchAIProvidersRequest) (DRPCProviderConfigurator_WatchAIProvidersClient, error)
+	WatchAIProviderTests(ctx context.Context, in *WatchAIProviderTestsRequest) (DRPCProviderConfigurator_WatchAIProviderTestsClient, error)
+	ReportAIProviderTestResult(ctx context.Context, in *ReportAIProviderTestResultRequest) (*ReportAIProviderTestResultResponse, error)
 }
 
 type drpcProviderConfiguratorClient struct {
@@ -606,9 +608,60 @@ func (x *drpcProviderConfigurator_WatchAIProvidersClient) RecvMsg(m *WatchAIProv
 	return x.MsgRecv(m, drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{})
 }
 
+func (c *drpcProviderConfiguratorClient) WatchAIProviderTests(ctx context.Context, in *WatchAIProviderTestsRequest) (DRPCProviderConfigurator_WatchAIProviderTestsClient, error) {
+	stream, err := c.cc.NewStream(ctx, "/proto.ProviderConfigurator/WatchAIProviderTests", drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{})
+	if err != nil {
+		return nil, err
+	}
+	x := &drpcProviderConfigurator_WatchAIProviderTestsClient{stream}
+	if err := x.MsgSend(in, drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{}); err != nil {
+		return nil, err
+	}
+	if err := x.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+type DRPCProviderConfigurator_WatchAIProviderTestsClient interface {
+	drpc.Stream
+	Recv() (*AIProviderTest, error)
+}
+
+type drpcProviderConfigurator_WatchAIProviderTestsClient struct {
+	drpc.Stream
+}
+
+func (x *drpcProviderConfigurator_WatchAIProviderTestsClient) GetStream() drpc.Stream {
+	return x.Stream
+}
+
+func (x *drpcProviderConfigurator_WatchAIProviderTestsClient) Recv() (*AIProviderTest, error) {
+	m := new(AIProviderTest)
+	if err := x.MsgRecv(m, drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{}); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func (x *drpcProviderConfigurator_WatchAIProviderTestsClient) RecvMsg(m *AIProviderTest) error {
+	return x.MsgRecv(m, drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{})
+}
+
+func (c *drpcProviderConfiguratorClient) ReportAIProviderTestResult(ctx context.Context, in *ReportAIProviderTestResultRequest) (*ReportAIProviderTestResultResponse, error) {
+	out := new(ReportAIProviderTestResultResponse)
+	err := c.cc.Invoke(ctx, "/proto.ProviderConfigurator/ReportAIProviderTestResult", drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{}, in, out)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 type DRPCProviderConfiguratorServer interface {
 	GetAIProviders(context.Context, *GetAIProvidersRequest) (*GetAIProvidersResponse, error)
 	WatchAIProviders(*WatchAIProvidersRequest, DRPCProviderConfigurator_WatchAIProvidersStream) error
+	WatchAIProviderTests(*WatchAIProviderTestsRequest, DRPCProviderConfigurator_WatchAIProviderTestsStream) error
+	ReportAIProviderTestResult(context.Context, *ReportAIProviderTestResultRequest) (*ReportAIProviderTestResultResponse, error)
 }
 
 type DRPCProviderConfiguratorUnimplementedServer struct{}
@@ -621,9 +674,17 @@ func (s *DRPCProviderConfiguratorUnimplementedServer) WatchAIProviders(*WatchAIP
 	return drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
 }
 
+func (s *DRPCProviderConfiguratorUnimplementedServer) WatchAIProviderTests(*WatchAIProviderTestsRequest, DRPCProviderConfigurator_WatchAIProviderTestsStream) error {
+	return drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
+}
+
+func (s *DRPCProviderConfiguratorUnimplementedServer) ReportAIProviderTestResult(context.Context, *ReportAIProviderTestResultRequest) (*ReportAIProviderTestResultResponse, error) {
+	return nil, drpcerr.WithCode(errors.New("Unimplemented"), drpcerr.Unimplemented)
+}
+
 type DRPCProviderConfiguratorDescription struct{}
 
-func (DRPCProviderConfiguratorDescription) NumMethods() int { return 2 }
+func (DRPCProviderConfiguratorDescription) NumMethods() int { return 4 }
 
 func (DRPCProviderConfiguratorDescription) Method(n int) (string, drpc.Encoding, drpc.Receiver, interface{}, bool) {
 	switch n {
@@ -645,6 +706,24 @@ func (DRPCProviderConfiguratorDescription) Method(n int) (string, drpc.Encoding,
 						&drpcProviderConfigurator_WatchAIProvidersStream{in2.(drpc.Stream)},
 					)
 			}, DRPCProviderConfiguratorServer.WatchAIProviders, true
+	case 2:
+		return "/proto.ProviderConfigurator/WatchAIProviderTests", drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{},
+			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
+				return nil, srv.(DRPCProviderConfiguratorServer).
+					WatchAIProviderTests(
+						in1.(*WatchAIProviderTestsRequest),
+						&drpcProviderConfigurator_WatchAIProviderTestsStream{in2.(drpc.Stream)},
+					)
+			}, DRPCProviderConfiguratorServer.WatchAIProviderTests, true
+	case 3:
+		return "/proto.ProviderConfigurator/ReportAIProviderTestResult", drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{},
+			func(srv interface{}, ctx context.Context, in1, in2 interface{}) (drpc.Message, error) {
+				return srv.(DRPCProviderConfiguratorServer).
+					ReportAIProviderTestResult(
+						ctx,
+						in1.(*ReportAIProviderTestResultRequest),
+					)
+			}, DRPCProviderConfiguratorServer.ReportAIProviderTestResult, true
 	default:
 		return "", nil, nil, nil, false
 	}
@@ -681,4 +760,33 @@ type drpcProviderConfigurator_WatchAIProvidersStream struct {
 
 func (x *drpcProviderConfigurator_WatchAIProvidersStream) Send(m *WatchAIProvidersResponse) error {
 	return x.MsgSend(m, drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{})
+}
+
+type DRPCProviderConfigurator_WatchAIProviderTestsStream interface {
+	drpc.Stream
+	Send(*AIProviderTest) error
+}
+
+type drpcProviderConfigurator_WatchAIProviderTestsStream struct {
+	drpc.Stream
+}
+
+func (x *drpcProviderConfigurator_WatchAIProviderTestsStream) Send(m *AIProviderTest) error {
+	return x.MsgSend(m, drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{})
+}
+
+type DRPCProviderConfigurator_ReportAIProviderTestResultStream interface {
+	drpc.Stream
+	SendAndClose(*ReportAIProviderTestResultResponse) error
+}
+
+type drpcProviderConfigurator_ReportAIProviderTestResultStream struct {
+	drpc.Stream
+}
+
+func (x *drpcProviderConfigurator_ReportAIProviderTestResultStream) SendAndClose(m *ReportAIProviderTestResultResponse) error {
+	if err := x.MsgSend(m, drpcEncoding_File_coderd_aibridged_proto_aibridged_proto{}); err != nil {
+		return err
+	}
+	return x.CloseSend()
 }

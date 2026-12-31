@@ -151,6 +151,7 @@ func (api *API) aiGatewayServe(rw http.ResponseWriter, r *http.Request) {
 		Logger:                logger,
 		Clock:                 api.AGPL.Clock,
 		Metrics:               api.AGPL.AIGatewayServerMetrics,
+		ProviderTests:         api.AGPL.AIProviderTests,
 	})
 	if err != nil {
 		if !xerrors.Is(err, context.Canceled) {

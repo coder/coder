@@ -33,9 +33,14 @@ import "github.com/coder/coder/v2/apiversion"
 //   - Adds organization_source to IsAuthorizedResponse.
 //   - Adds organization_id to IsBudgetExceededRequest.
 //   - Adds delegated_organization_id to IsAuthorizedRequest.
+//
+// API v1.7:
+//   - Adds the ProviderConfigurator.WatchAIProviderTests streaming RPC and the
+//     ReportAIProviderTestResult unary RPC, letting coderd ask a gateway to
+//     test a provider connection.
 const (
 	CurrentMajor = 1
-	CurrentMinor = 6
+	CurrentMinor = 7
 )
 
 // VersionQueryParam is the URL query parameter the standalone AI Gateway

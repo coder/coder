@@ -746,6 +746,7 @@ func New(options *Options) *API {
 		dbRolluper:                  options.DatabaseRolluper,
 		ProfileCollector:            defaultProfileCollector{},
 		AISeatTracker:               aiseats.Noop{},
+		AIProviderTests:             aibridgedserver.NewProviderTestDispatcher(),
 	}
 
 	api.previewsUnavailable = previewhost.CheckCookieConfig(options.DeploymentValues.HTTPCookies)
@@ -2399,6 +2400,9 @@ type API struct {
 	aiGatewayInflight *aibridge.InflightGate
 	// AIGatewayServerMetrics records AI budget cost-control metrics. May be nil.
 	AIGatewayServerMetrics *aibridgedserver.Metrics
+	// AIProviderTests hands provider connection tests to the embedded and
+	// standalone AI Gateways connected to this replica.
+	AIProviderTests *aibridgedserver.ProviderTestDispatcher
 
 	UpdatesProvider tailnet.WorkspaceUpdatesProvider
 
