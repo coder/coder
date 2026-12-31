@@ -17804,7 +17804,7 @@
 		},
 		"/api/v2/workspaces/{workspace}/dormant": {
 			"put": {
-				"description": "Marks a workspace as dormant, or makes a dormant workspace active again, depending on `dormant` in the request body.\nReturns `304` if the workspace is already in that state, and `409` for prebuilt workspaces.\nWhen you mark another user's workspace dormant, Coder notifies its owner.\nRequires permission to update the workspace.",
+				"description": "Marks a workspace as dormant, or makes a dormant workspace active again, depending on `dormant` in the request body.\nReturns `304` if the workspace is already in that state, and `409` for prebuilt workspaces.\nWhen you mark another user's workspace dormant, Coder notifies its owner.\nRequires permission to update the workspace.\nMarking it dormant also requires permission to delete it, because the template can auto-delete dormant workspaces.",
 				"consumes": ["application/json"],
 				"produces": ["application/json"],
 				"tags": ["Workspaces"],
