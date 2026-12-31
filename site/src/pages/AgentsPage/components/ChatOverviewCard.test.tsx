@@ -1,6 +1,11 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useMutation, useQueryClient } from "react-query";
 import { API } from "#/api/api";
+import {
+	chatAutomationsForChatKey,
+	updateChatAutomation,
+} from "#/api/queries/chatAutomations";
 import type { ChatMessage } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
@@ -338,7 +343,7 @@ describe("ChatOverviewCard automations", () => {
 	it("keeps the failed lookup retryable for a chat with no known creator automation", async () => {
 		const user = userEvent.setup();
 		const getChatAutomations = vi
-			.spyOn(API.experimental, "getChatAutomations")
+			.spyOn(API.experimental, "getChatAutomationsForChat")
 			.mockRejectedValueOnce(new Error("automations unavailable"))
 			.mockReturnValue(new Promise(() => {}));
 
@@ -349,8 +354,8 @@ describe("ChatOverviewCard automations", () => {
 		await user.click(screen.getByRole("button", { name: /Retry/ }));
 
 		expect(getChatAutomations.mock.calls).toEqual([
-			[MockChat.organization_id, {}, expect.any(AbortSignal)],
-			[MockChat.organization_id, {}, expect.any(AbortSignal)],
+			[MockChat.id, expect.any(AbortSignal)],
+			[MockChat.id, expect.any(AbortSignal)],
 		]);
 	});
 
@@ -374,19 +379,16 @@ describe("ChatOverviewCard automations", () => {
 			expand: true,
 		},
 	])(
-		"opens settings for the automation $name while skipping unrelated ones",
+		"opens settings for the automation $name",
 		async ({ tabs, id, expand }) => {
-			vi.spyOn(API.experimental, "getChatAutomations").mockResolvedValue([
-				{
-					...MockChatAutomation,
-					id: "unrelated",
-					target_chat_id: "another-chat",
-				},
-				MockChatAutomation,
-				MockNewChatAutomation,
-				{ ...MockChatAutomation, id: "third" },
-				{ ...MockChatAutomation, id: "fourth" },
-			]);
+			vi.spyOn(API.experimental, "getChatAutomationsForChat").mockResolvedValue(
+				[
+					MockChatAutomation,
+					MockNewChatAutomation,
+					{ ...MockChatAutomation, id: "third" },
+					{ ...MockChatAutomation, id: "fourth" },
+				],
+			);
 			const user = userEvent.setup();
 			const { router } = renderWithAuth(
 				<ChatOverviewCard
@@ -427,7 +429,7 @@ describe("ChatOverviewCard automations", () => {
 				);
 			} else {
 				act(() => screen.getByRole("button", { name: "Automations" }).focus());
-				// Tab past the reorder handle into the filtered automation links.
+				// Tab past the reorder handle into the automation links.
 				await user.keyboard(`{Tab>${tabs}}{Enter}`);
 			}
 			expect(router.state.location.pathname).toBe(
@@ -435,6 +437,92 @@ describe("ChatOverviewCard automations", () => {
 			);
 		},
 	);
+
+	it("keeps only the creator actionable after a target moves and its refresh fails", async () => {
+		const chat = {
+			...MockChat,
+			organization_id: MockChatAutomation.organization_id,
+			automation_id: MockNewChatAutomation.id,
+		};
+		const retargeted = {
+			...MockChatAutomation,
+			target_chat_id: "another-chat",
+			target_chat: {
+				id: "another-chat",
+				title: "Another chat",
+				archived: false,
+			},
+		};
+		const getChatAutomations = vi
+			.spyOn(API.experimental, "getChatAutomationsForChat")
+			.mockResolvedValueOnce([MockChatAutomation, MockNewChatAutomation])
+			.mockRejectedValue(new Error("refresh unavailable"));
+		vi.spyOn(API.experimental, "updateChatAutomation").mockResolvedValue(
+			retargeted,
+		);
+		const user = userEvent.setup();
+		const RetargetControl = () => {
+			const queryClient = useQueryClient();
+			const mutation = useMutation(
+				updateChatAutomation(
+					queryClient,
+					chat.organization_id,
+					MockChatAutomation.id,
+				),
+			);
+			return (
+				<button
+					type="button"
+					onClick={() => mutation.mutate({ target_chat_id: "another-chat" })}
+				>
+					Retarget automation
+				</button>
+			);
+		};
+		const { router, queryClient } = renderWithAuth(
+			<>
+				<RetargetControl />
+				<ChatOverviewCard
+					id="overview"
+					chat={chat}
+					store={createChatStore()}
+					workspace={undefined}
+					workspaceAgent={undefined}
+					isWorkspaceUnavailable={false}
+					repositories={new Map()}
+					hasMoreMessages={false}
+					onOpenTarget={vi.fn()}
+				/>
+			</>,
+			{
+				extraRoutes: [
+					{
+						path: "/agents/automations/:organization/:automation/edit",
+						element: <div />,
+					},
+				],
+			},
+		);
+		await screen.findByRole("link", { name: /Daily PR review/ });
+		await user.click(
+			screen.getByRole("button", { name: "Retarget automation" }),
+		);
+		await waitFor(() => expect(getChatAutomations).toHaveBeenCalledTimes(2));
+		const chatKey = chatAutomationsForChatKey(chat.organization_id, chat.id);
+		await waitFor(() =>
+			expect(queryClient.getQueryState(chatKey)?.status).toBe("error"),
+		);
+		expect(queryClient.getQueryData(chatKey)).toEqual([
+			retargeted,
+			MockNewChatAutomation,
+		]);
+
+		act(() => screen.getByRole("button", { name: "Automations" }).focus());
+		await user.keyboard("{Tab>2}{Enter}");
+		expect(router.state.location.pathname).toBe(
+			`/agents/automations/${chat.organization_id}/${MockNewChatAutomation.id}/edit`,
+		);
+	});
 });
 
 describe("ChatOverviewCard collapsed sections", () => {
@@ -453,9 +541,9 @@ describe("ChatOverviewCard collapsed sections", () => {
 				MockUserPreferenceSettings,
 			);
 			vi.spyOn(API, "getExperiments").mockResolvedValue(["chat-automations"]);
-			vi.spyOn(API.experimental, "getChatAutomations").mockResolvedValue([
-				{ ...MockChatAutomation, organization_id: MockChat.organization_id },
-			]);
+			vi.spyOn(API.experimental, "getChatAutomationsForChat").mockResolvedValue(
+				[{ ...MockChatAutomation, organization_id: MockChat.organization_id }],
+			);
 			const user = userEvent.setup();
 			renderOverviewCard();
 			await screen.findByRole("button", { name: `Reorder ${name}` });

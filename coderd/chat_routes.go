@@ -132,6 +132,7 @@ func (api *API) registerExperimentalChatRoutes(r chi.Router, apiKeyMiddleware fu
 		})
 		r.Route("/{chat}", func(r chi.Router) {
 			r.Use(httpmw.ExtractChatParam(api.Database))
+			r.With(api.requireChatAutomationsExperiment).Get("/automations", api.listChatAutomationsForChat)
 			r.Get("/stream/desktop", api.watchChatDesktop)
 			r.Route("/debug", func(r chi.Router) {
 				r.Get("/runs", api.getChatDebugRuns)

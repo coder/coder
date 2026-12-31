@@ -254,6 +254,8 @@ func TestChatAutomations(t *testing.T) {
 			Condition: fmt.Sprintf("user.username != %q", member.Username),
 		})
 		require.NoError(t, err)
+		_, err = asMember.ChatAutomationsForChat(ctx, target.ID)
+		require.Equal(t, http.StatusNotFound, status(t, err))
 		_, err = asMember.ChatAutomations(ctx, org, "")
 		require.Equal(t, http.StatusNotFound, status(t, err))
 		_, err = asMember.ChatAutomation(ctx, org, kept.ID)
@@ -261,6 +263,91 @@ func TestChatAutomations(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, status(t, asMember.DeleteChatAutomation(ctx, org, kept.ID)))
 		require.ElementsMatch(t, []uuid.UUID{kept.ID, theirs.ID}, listIDs(t, asAdmin, ""))
 	})
+}
+
+func TestChatAutomationsForChat(t *testing.T) {
+	t.Parallel()
+	db, ps := dbtestutil.NewDB(t)
+	values := coderdtest.DeploymentValues(t)
+	values.Experiments = []string{string(codersdk.ExperimentChatAutomations)}
+	ownerClient := coderdtest.New(t, &coderdtest.Options{
+		DeploymentValues: values, Database: db, Pubsub: ps, ChatWorkerDisabled: true,
+	})
+	org := coderdtest.CreateFirstUser(t, ownerClient).OrganizationID
+	memberClient, member := coderdtest.CreateAnotherUser(t, ownerClient, org)
+	readerClient, reader := coderdtest.CreateAnotherUser(t, ownerClient, org)
+	asMember := codersdk.NewExperimentalClient(memberClient)
+	asReader := codersdk.NewExperimentalClient(readerClient)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{OrganizationID: org})
+	creator := dbgen.ChatAutomation(t, db, database.ChatAutomation{
+		OrganizationID: org, OwnerID: member.ID, TargetMode: database.ChatAutomationTargetModeNewChat,
+		NewChatModelConfigID: uuid.NullUUID{UUID: model.ID, Valid: true},
+	})
+	chat := dbgen.Chat(t, db, database.Chat{
+		OrganizationID: org, OwnerID: member.ID, LastModelConfigID: model.ID,
+		AutomationID: uuid.NullUUID{UUID: creator.ID, Valid: true},
+	})
+	target := dbgen.ChatAutomation(t, db, database.ChatAutomation{
+		OrganizationID: org, OwnerID: member.ID, Enabled: true,
+		TargetChatID: uuid.NullUUID{UUID: chat.ID, Valid: true},
+	})
+	// A chat creating an automation is not the same as an automation
+	// creating the chat. The former alone does not associate it here.
+	dbgen.ChatAutomation(t, db, database.ChatAutomation{
+		OrganizationID: org, OwnerID: member.ID,
+		CreatedByChatID: uuid.NullUUID{UUID: chat.ID, Valid: true},
+	})
+	// The database allows cross-organization references. Even a site owner
+	// must only get automations from the chat's organization.
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	dbgen.ChatAutomation(t, db, database.ChatAutomation{
+		OrganizationID: otherOrg.ID, OwnerID: member.ID,
+		TargetChatID: uuid.NullUUID{UUID: chat.ID, Valid: true},
+	})
+	for _, client := range []*codersdk.ExperimentalClient{asMember, codersdk.NewExperimentalClient(ownerClient)} {
+		got, err := client.ChatAutomationsForChat(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Len(t, got, 2)
+		require.ElementsMatch(t, []uuid.UUID{creator.ID, target.ID}, []uuid.UUID{got[0].ID, got[1].ID})
+		for _, automation := range got {
+			require.Equal(t, automation.ID == target.ID, automation.Enabled)
+		}
+	}
+
+	// Reading an automation does not grant access to its private target chat.
+	readerAutomation := dbgen.ChatAutomation(t, db, database.ChatAutomation{
+		OrganizationID: org, OwnerID: reader.ID,
+		TargetChatID: uuid.NullUUID{UUID: chat.ID, Valid: true},
+	})
+	_, err := asReader.ChatAutomationsForChat(ctx, chat.ID)
+	var sdkErr *codersdk.Error
+	require.ErrorAs(t, err, &sdkErr)
+	require.Equal(t, http.StatusNotFound, sdkErr.StatusCode())
+
+	// Sharing the chat must not share the owner's automation settings.
+	require.NoError(t, memberClient.UpdateChatACL(ctx, chat.ID, codersdk.UpdateChatACL{
+		UserRoles: map[string]codersdk.ChatRole{reader.ID.String(): codersdk.ChatRoleRead},
+	}))
+	got, err := asReader.ChatAutomationsForChat(ctx, chat.ID)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, readerAutomation.ID, got[0].ID)
+
+	// Matching both associations must not duplicate an automation.
+	_, err = asMember.UpdateChatAutomation(ctx, org, creator.ID, codersdk.UpdateChatAutomationRequest{
+		TargetMode: new(codersdk.ChatAutomationTargetModeExistingChat), TargetChatID: &chat.ID,
+	})
+	require.NoError(t, err)
+	got, err = asMember.ChatAutomationsForChat(ctx, chat.ID)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	require.ElementsMatch(t, []uuid.UUID{creator.ID, target.ID}, []uuid.UUID{got[0].ID, got[1].ID})
+
+	empty := dbgen.Chat(t, db, database.Chat{OrganizationID: org, OwnerID: member.ID, LastModelConfigID: model.ID})
+	got, err = asMember.ChatAutomationsForChat(ctx, empty.ID)
+	require.NoError(t, err)
+	require.Equal(t, []codersdk.ChatAutomation{}, got)
 }
 
 func TestCreateChatAutomation(t *testing.T) {

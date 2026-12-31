@@ -184,6 +184,12 @@ func (c *ExperimentalClient) ChatAutomationsWithFilter(ctx context.Context, orga
 	return requestJSON[[]ChatAutomation](ctx, c.Client, http.MethodGet, chatAutomationsPath(organizationID), http.StatusOK, nil, opts...)
 }
 
+// ChatAutomationsForChat lists readable automations targeting the chat and the
+// automation that created it, including paused automations.
+func (c *ExperimentalClient) ChatAutomationsForChat(ctx context.Context, chatID uuid.UUID) ([]ChatAutomation, error) {
+	return requestJSON[[]ChatAutomation](ctx, c.Client, http.MethodGet, fmt.Sprintf("/api/experimental/chats/%s/automations", chatID), http.StatusOK, nil)
+}
+
 // ChatAutomation gets a chat automation.
 func (c *ExperimentalClient) ChatAutomation(ctx context.Context, organizationID, automationID uuid.UUID) (ChatAutomation, error) {
 	return requestJSON[ChatAutomation](ctx, c.Client, http.MethodGet, fmt.Sprintf("%s/%s", chatAutomationsPath(organizationID), automationID), http.StatusOK, nil)

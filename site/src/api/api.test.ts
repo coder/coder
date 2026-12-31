@@ -1,3 +1,4 @@
+import { MockChatAutomation } from "#/testHelpers/chatEntities";
 import {
 	MockChatModelACL,
 	MockMCPServerConfigACL,
@@ -822,6 +823,23 @@ describe("api.ts", () => {
 				"/api/v2/users/me/secrets/foo%252Fbar%20value",
 			);
 		});
+	});
+
+	it("gets chat-scoped automations from the experimental endpoint", async () => {
+		const automations = [MockChatAutomation];
+		const signal = new AbortController().signal;
+		vi.spyOn(axiosInstance, "get").mockResolvedValueOnce({ data: automations });
+
+		const result = await API.experimental.getChatAutomationsForChat(
+			"chat/one",
+			signal,
+		);
+
+		expect(axiosInstance.get).toHaveBeenCalledWith(
+			"/api/experimental/chats/chat%2Fone/automations",
+			{ signal },
+		);
+		expect(result).toEqual(automations);
 	});
 
 	describe("chat ACL endpoints", () => {

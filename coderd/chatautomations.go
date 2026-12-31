@@ -182,6 +182,36 @@ func (api *API) listChatAutomations(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, out)
 }
 
+// @Summary List automations associated with a chat
+// @Description Returns readable automations targeting this chat and the automation that created it, including paused automations.
+// @ID list-chat-automations-for-chat
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Success 200 {array} codersdk.ChatAutomation
+// @Router /api/experimental/chats/{chat}/automations [get]
+// @x-apidocgen {"skip": true}
+func (api *API) listChatAutomationsForChat(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+	automations, err := api.Database.GetChatAutomationsByOrganizationID(ctx, database.GetChatAutomationsByOrganizationIDParams{
+		OrganizationID:      chat.OrganizationID,
+		ChatID:              uuid.NullUUID{UUID: chat.ID, Valid: true},
+		CreatorAutomationID: chat.AutomationID,
+	})
+	if err != nil {
+		httpapi.InternalServerError(rw, xerrors.Errorf("list automations for chat: %w", err))
+		return
+	}
+	out, err := api.convertChatAutomations(ctx, automations, "")
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, out)
+}
+
 // chatAutomationOwnerFilter resolves the owner query parameter to an owner
 // ID. It returns the nil UUID, which the list query reads as every owner,
 // when the parameter is empty. found is false when no user matches.
