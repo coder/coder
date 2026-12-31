@@ -1,0 +1,42 @@
+name: Warm Chromium
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact Playwright version (defaults to the site pin on main)
+        type: string
+        required: false
+
+permissions: {}
+
+jobs:
+  warm:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            depot: depot-ubuntu-22.04-8
+          - os: ubuntu-24.04
+            depot: depot-ubuntu-24.04-16
+    runs-on: ${{ github.repository_owner == 'coder' && matrix.depot || matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-chromium
+        id: chromium
+        with:
+          warm: "true"
+          version: ${{ inputs.version }}
+
+      - name: Save Chromium
+        if: steps.chromium.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.chromium.outputs.key }}
