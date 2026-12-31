@@ -11,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptrace"
 	"net/http/httputil"
+	"net/textproto"
 	"net/url"
 	"path"
 	"runtime"
@@ -551,6 +553,67 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			newTokenCookie := mustFindCookie(t, resp.Cookies(), codersdk.SignedAppTokenCookie)
 			require.NotEqual(t, appTokenCookie.Value, newTokenCookie.Value)
 		})
+	})
+
+	t.Run("WorkspaceApplicationSetCookie", func(t *testing.T) {
+		t.Parallel()
+
+		const theme = "theme=from-app; Path=/; SameSite=Lax"
+		const prefixed = "__Host-app=from-app; Secure; Path=/; HttpOnly"
+		subdomain := workspaceapps.SubdomainAppSessionTokenCookie(proxyTestSubdomainRaw)
+		details := setupProxyTest(t, &DeploymentOptions{
+			handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Set-Cookie", "coder_session_token=from-app; Path=/")
+				w.WriteHeader(http.StatusEarlyHints)
+				w.Header().Del("Set-Cookie")
+
+				w.Header().Set("Access-Control-Allow-Origin", "https://example.com")
+				w.Header().Add("Set-Cookie", theme)
+				reserved := append(codersdk.OAuth2FlowCookies(), codersdk.SessionTokenCookie, subdomain, "coder_custom", "mcp_oauth2_state_test")
+				for _, name := range reserved {
+					w.Header().Add("Set-Cookie", name+"=from-app; Path=/")
+					w.Header().Add("Set-Cookie", "__Host-"+name+"=from-app; Secure; Path=/")
+				}
+				w.Header().Add("Set-Cookie", "=coder_custom=from-app; Path=/")
+				w.Header().Add("Set-Cookie", "oauth_state =from-app; Path=/")
+				w.Header().Add("Set-Cookie", prefixed)
+			}),
+		})
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		check := func(u *url.URL, wantAllowOrigin string) {
+			t.Helper()
+			var interim []int
+			ctx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{Got1xxResponse: func(code int, _ textproto.MIMEHeader) error {
+				interim = append(interim, code)
+				return nil
+			}})
+			resp, err := requestWithRetries(ctx, t, details.AppClient(t), http.MethodGet, u.String(), nil)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			assert.Equal(t, wantAllowOrigin, resp.Header.Get("Access-Control-Allow-Origin"))
+
+			assert.Empty(t, interim, "informational responses must not reach the client")
+			var appCookies []string
+			for _, line := range resp.Header.Values("Set-Cookie") {
+				if strings.Contains(line, "=from-app;") {
+					appCookies = append(appCookies, line)
+				}
+			}
+			assert.Equal(t, []string{theme, prefixed}, appCookies)
+			// The proxy's own signed app token must survive alongside the app cookies.
+			mustFindCookie(t, resp.Cookies(), codersdk.SignedAppTokenCookie)
+		}
+		check(details.PathAppURL(details.Apps.Owner), "")
+		check(details.SubdomainAppURL(details.Apps.Owner), "")
+
+		_, err := details.SDKClient.UpdateTemplateMeta(ctx, details.Workspace.TemplateID, codersdk.UpdateTemplateMeta{
+			CORSBehavior: new(codersdk.CORSBehaviorPassthru),
+		})
+		require.NoError(t, err)
+		check(details.SubdomainAppURL(details.Apps.PublicCORSPassthru), "https://example.com")
 	})
 
 	t.Run("WorkspaceApplicationCORS", func(t *testing.T) {

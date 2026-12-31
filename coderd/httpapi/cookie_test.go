@@ -6,7 +6,33 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/codersdk"
 )
+
+func TestIsReservedCookieName(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"coder_custom", true},
+		{"mcp_oauth2_verifier_test", true},
+		{"__Host-mcp_oauth2_resource_test", true},
+		{"mcp_other", false},
+		{codersdk.SessionTokenCookie, true},
+		{"oauth_state", true},
+		{"oauth_redirect", true},
+		{"oauth_other", false},
+		{"oauth_redirect_uri", true},
+		{"oauth_pkce_verifier", true},
+		{"__Host-oauth_state", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, httpapi.IsReservedCookieName(tc.name))
+		})
+	}
+}
 
 func TestStripCoderCookies(t *testing.T) {
 	t.Parallel()
@@ -31,6 +57,9 @@ func TestStripCoderCookies(t *testing.T) {
 	}, {
 		"__Host-oauth_state=x; wow=test",
 		"wow=test",
+	}, {
+		"coder_custom=app; oauth_other=app",
+		"coder_custom=app; oauth_other=app",
 	}, {
 		"coder_path_app_session_token=ok; wow=test",
 		"wow=test",
