@@ -736,17 +736,42 @@ func (p *Server) PromoteQueued(
 }
 
 // SubmitToolResults dispatches hooks before completing the
-// requires_action transition.
+// requires_action transition. While hooks run, only the submission
+// that claimed the pending calls can complete the action.
 func (p *Server) SubmitToolResults(
 	ctx context.Context,
 	opts SubmitToolResultsOptions,
-) error {
+) (retErr error) {
 	var hookSuffix []chatstate.Message
+	var claimID uuid.NullUUID
 	if p.hooks.Enabled() {
 		state, err := loadDynamicPostToolUseState(ctx, p.newChatMachine(opts.ChatID), opts)
 		if err != nil {
 			return err
 		}
+		// Claim the validated history in a single write. No transaction
+		// stays open while we wait for the hook receiver.
+		claimID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
+		claimed, err := p.db.TryClaimChatToolResults(ctx, database.TryClaimChatToolResultsParams{
+			ID:             opts.ChatID,
+			HistoryVersion: state.chat.HistoryVersion,
+			ClaimID:        claimID.UUID,
+		})
+		if err == nil && claimed == 0 {
+			return ErrToolResultClaimConflict
+		}
+		// Completion and cancellation clear the claim in their transaction.
+		// On failure, release our own claim even if the client disconnected
+		// before we learned whether the write committed.
+		defer func() {
+			if retErr != nil {
+				p.releaseToolResultClaim(ctx, opts.ChatID, claimID.UUID)
+			}
+		}()
+		if err != nil {
+			return xerrors.Errorf("claim chat tool results: %w", err)
+		}
+
 		for _, result := range opts.Results {
 			response, err := p.hooks.Trigger(ctx, chathooks.ChatFor(state.chat, nil), chathooks.DynamicPostToolUseMessage(result, state.toolNames[result.ToolCallID]), agenthooks.EventPostToolUse, dispatch.CapacityClassGeneration)
 			if err != nil {
@@ -765,6 +790,12 @@ func (p *Server) SubmitToolResults(
 		locked := snapshot.Chat
 		if locked.Archived {
 			return ErrChatArchived
+		}
+
+		// A cancellation can end the action while the hook is running.
+		// A later action may even reuse the same tool call IDs.
+		if locked.ToolResultClaimID != claimID {
+			return ErrToolResultClaimConflict
 		}
 
 		toolResults := make([]chatstate.ToolResultInput, 0, len(opts.Results))
@@ -803,6 +834,19 @@ func (p *Server) SubmitToolResults(
 		return translateToolResultValidationError(err)
 	}
 	return nil
+}
+
+func (p *Server) releaseToolResultClaim(ctx context.Context, chatID, claimID uuid.UUID) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	err := p.db.ReleaseChatToolResults(ctx, database.ReleaseChatToolResultsParams{
+		ID:      chatID,
+		ClaimID: claimID,
+	})
+	if err != nil {
+		p.logger.Warn(ctx, "failed to release chat tool result claim",
+			slog.F("chat_id", chatID), slog.Error(err))
+	}
 }
 
 // translateToolResultValidationError converts a chatstate tool-result

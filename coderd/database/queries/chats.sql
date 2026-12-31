@@ -57,7 +57,8 @@ chats_expanded AS (
         updated_chats.compaction_requested_at,
         updated_chats.title_source,
         updated_chats.title_updated_at,
-        updated_chats.automation_id
+        updated_chats.automation_id,
+        updated_chats.tool_result_claim_id
     FROM
         updated_chats
     LEFT JOIN chats root ON root.id = COALESCE(updated_chats.root_chat_id, updated_chats.parent_chat_id)
@@ -127,7 +128,8 @@ chats_expanded AS (
         updated_chats.compaction_requested_at,
         updated_chats.title_source,
         updated_chats.title_updated_at,
-        updated_chats.automation_id
+        updated_chats.automation_id,
+        updated_chats.tool_result_claim_id
     FROM
         updated_chats
     LEFT JOIN chats root ON root.id = COALESCE(updated_chats.root_chat_id, updated_chats.parent_chat_id)
@@ -1013,7 +1015,8 @@ chats_expanded AS (
         inserted_chat.compaction_requested_at,
         inserted_chat.title_source,
         inserted_chat.title_updated_at,
-        inserted_chat.automation_id
+        inserted_chat.automation_id,
+        inserted_chat.tool_result_claim_id
     FROM
         inserted_chat
     LEFT JOIN chats root ON root.id = COALESCE(inserted_chat.root_chat_id, inserted_chat.parent_chat_id)
@@ -1196,7 +1199,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.tool_result_claim_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1268,7 +1272,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.tool_result_claim_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1351,7 +1356,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.tool_result_claim_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1423,7 +1429,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.tool_result_claim_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1515,7 +1522,8 @@ chats_expanded AS (
         result_chat.compaction_requested_at,
         result_chat.title_source,
         result_chat.title_updated_at,
-        result_chat.automation_id
+        result_chat.automation_id,
+        result_chat.tool_result_claim_id
     FROM
         result_chat
     LEFT JOIN chats root ON root.id = COALESCE(result_chat.root_chat_id, result_chat.parent_chat_id)
@@ -1586,7 +1594,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.tool_result_claim_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1686,7 +1695,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.tool_result_claim_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -1934,6 +1944,10 @@ UPDATE
     chats
 SET
     status = @status::chat_status,
+    tool_result_claim_id = CASE
+        WHEN @status::chat_status = 'requires_action' THEN tool_result_claim_id
+        ELSE NULL
+    END,
     worker_id = sqlc.narg('worker_id')::uuid,
     started_at = sqlc.narg('started_at')::timestamptz,
     heartbeat_at = sqlc.narg('heartbeat_at')::timestamptz,
@@ -1995,7 +2009,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.tool_result_claim_id
     FROM
         updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
@@ -2264,7 +2279,8 @@ chats_expanded AS (
         locked_chat.compaction_requested_at,
         locked_chat.title_source,
         locked_chat.title_updated_at,
-        locked_chat.automation_id
+        locked_chat.automation_id,
+        locked_chat.tool_result_claim_id
     FROM
         locked_chat
     LEFT JOIN chats root ON root.id = COALESCE(locked_chat.root_chat_id, locked_chat.parent_chat_id)
@@ -2332,7 +2348,8 @@ chats_expanded AS (
         shared_chat.compaction_requested_at,
         shared_chat.title_source,
         shared_chat.title_updated_at,
-        shared_chat.automation_id
+        shared_chat.automation_id,
+        shared_chat.tool_result_claim_id
     FROM
         shared_chat
     LEFT JOIN chats root ON root.id = COALESCE(shared_chat.root_chat_id, shared_chat.parent_chat_id)
@@ -2811,13 +2828,31 @@ chats_expanded AS (
         bumped_chat.compaction_requested_at,
         bumped_chat.title_source,
         bumped_chat.title_updated_at,
-        bumped_chat.automation_id
+        bumped_chat.automation_id,
+        bumped_chat.tool_result_claim_id
     FROM bumped_chat
     LEFT JOIN chats root ON root.id = COALESCE(bumped_chat.root_chat_id, bumped_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = bumped_chat.owner_id
 )
 SELECT *
 FROM chats_expanded;
+
+-- name: TryClaimChatToolResults :execrows
+-- Fence the validated call set by history_version. A queue edit only
+-- advances snapshot_version and must not invalidate the submission.
+UPDATE chats
+SET tool_result_claim_id = @claim_id::uuid
+WHERE id = @id::uuid
+    AND status = 'requires_action'
+    AND NOT archived
+    AND history_version = @history_version::bigint
+    AND tool_result_claim_id IS NULL;
+
+-- name: ReleaseChatToolResults :exec
+-- A late failure must not release a subsequent submission's claim.
+UPDATE chats
+SET tool_result_claim_id = NULL
+WHERE id = @id::uuid AND tool_result_claim_id = @claim_id::uuid;
 
 -- name: UpdateChatExecutionState :one
 -- Atomically updates the execution-state-managed fields on a chat:
@@ -2837,6 +2872,10 @@ WITH updated_chat AS (
     UPDATE chats
     SET
         status = @status::chat_status,
+        tool_result_claim_id = CASE
+            WHEN @status::chat_status = 'requires_action' THEN tool_result_claim_id
+            ELSE NULL
+        END,
         archived = @archived::boolean,
         worker_id = sqlc.narg('worker_id')::uuid,
         runner_id = sqlc.narg('runner_id')::uuid,
@@ -2906,7 +2945,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.tool_result_claim_id
     FROM updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id
@@ -2977,7 +3017,8 @@ chats_expanded AS (
         updated_chat.compaction_requested_at,
         updated_chat.title_source,
         updated_chat.title_updated_at,
-        updated_chat.automation_id
+        updated_chat.automation_id,
+        updated_chat.tool_result_claim_id
     FROM updated_chat
     LEFT JOIN chats root ON root.id = COALESCE(updated_chat.root_chat_id, updated_chat.parent_chat_id)
     JOIN visible_users owner ON owner.id = updated_chat.owner_id

@@ -1184,11 +1184,20 @@ func TestRequiresActionTimeout_ExpiredCancelsOnly(t *testing.T) {
 	workerID := uuid.New()
 	runnerID := uuid.New()
 	acquired := acquireChat(t, f, chat.ID, workerID, runnerID)
+	// A server that exits mid-dispatch cannot release its claim.
+	claimed, err := f.db.TryClaimChatToolResults(testutil.Context(t, testutil.WaitShort), database.TryClaimChatToolResultsParams{
+		ID:             chat.ID,
+		HistoryVersion: acquired.HistoryVersion,
+		ClaimID:        uuid.New(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), claimed)
+
 	expired := f.setRequiresActionDeadline(t, chat.ID, sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true})
 	recorder := newTaskSideEffectRecorder()
 	starter := newTestTaskStarter(t, f, recorder)
 
-	err := starter.StartRequiresActionTimeout(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
+	err = starter.StartRequiresActionTimeout(testutil.Context(t, testutil.WaitLong), chatWorkerTaskStartInput{
 		ChatID:                   chat.ID,
 		WorkerID:                 workerID,
 		RunnerID:                 runnerID,
@@ -1202,6 +1211,7 @@ func TestRequiresActionTimeout_ExpiredCancelsOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, database.ChatStatusRunning, latest.Status)
 	require.False(t, latest.RequiresActionDeadlineAt.Valid)
+	require.False(t, latest.ToolResultClaimID.Valid)
 	recorder.requireStateHint(t, chat.ID, latest.SnapshotVersion, database.ChatStatusRunning)
 	f.requireWatchEvent(t, chat.ID, codersdk.ChatWatchEventKindStatusChange)
 }

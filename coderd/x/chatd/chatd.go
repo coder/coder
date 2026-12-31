@@ -408,6 +408,9 @@ var (
 	// accept modifications (messages, edits, promotions, or
 	// tool-result submissions).
 	ErrChatArchived = xerrors.New("chat is archived")
+	// ErrToolResultClaimConflict indicates another submission claimed the
+	// pending calls or the action ended while dispatching hooks.
+	ErrToolResultClaimConflict = xerrors.New("tool results are already being submitted or the pending tool calls have changed")
 	// ErrNoDefaultChatModelConfig indicates no default chat model config
 	// is configured, so chatd cannot resolve a model for the request.
 	ErrNoDefaultChatModelConfig = chatstate.ErrNoDefaultChatModelConfig

@@ -5856,6 +5856,14 @@ func (m queryMetricsStore) ReindexStaleChatMessagesSearchTsv(ctx context.Context
 	return r0, r1
 }
 
+func (m queryMetricsStore) ReleaseChatToolResults(ctx context.Context, arg database.ReleaseChatToolResultsParams) error {
+	start := time.Now()
+	r0 := m.s.ReleaseChatToolResults(ctx, arg)
+	m.queryLatencies.WithLabelValues("ReleaseChatToolResults").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ReleaseChatToolResults").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) ReleaseExternalAuthLinkRefreshLease(ctx context.Context, arg database.ReleaseExternalAuthLinkRefreshLeaseParams) error {
 	start := time.Now()
 	r0 := m.s.ReleaseExternalAuthLinkRefreshLease(ctx, arg)
@@ -6029,6 +6037,14 @@ func (m queryMetricsStore) TryAcquireLock(ctx context.Context, pgTryAdvisoryXact
 	r0, r1 := m.s.TryAcquireLock(ctx, pgTryAdvisoryXactLock)
 	m.queryLatencies.WithLabelValues("TryAcquireLock").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "TryAcquireLock").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) TryClaimChatToolResults(ctx context.Context, arg database.TryClaimChatToolResultsParams) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.TryClaimChatToolResults(ctx, arg)
+	m.queryLatencies.WithLabelValues("TryClaimChatToolResults").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "TryClaimChatToolResults").Inc()
 	return r0, r1
 }
 

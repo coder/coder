@@ -2881,6 +2881,7 @@ CREATE TABLE chats (
     title_source chat_title_source DEFAULT 'fallback'::chat_title_source NOT NULL,
     title_updated_at timestamp with time zone DEFAULT now() NOT NULL,
     automation_id uuid,
+    tool_result_claim_id uuid,
     CONSTRAINT chat_acl_only_on_root_chats CHECK ((((parent_chat_id IS NULL) AND (root_chat_id IS NULL)) OR ((user_acl = '{}'::jsonb) AND (group_acl = '{}'::jsonb)))),
     CONSTRAINT chat_group_acl_not_null_jsonb CHECK (((group_acl IS NOT NULL) AND (jsonb_typeof(group_acl) = 'object'::text))),
     CONSTRAINT chat_user_acl_not_null_jsonb CHECK (((user_acl IS NOT NULL) AND (jsonb_typeof(user_acl) = 'object'::text))),
@@ -2913,6 +2914,8 @@ COMMENT ON COLUMN chats.title_source IS 'Rows from before this column existed ar
 COMMENT ON COLUMN chats.title_updated_at IS 'Orders title events, because title writes do not change updated_at. Rows from before this column existed have the migration time.';
 
 COMMENT ON COLUMN chats.automation_id IS 'Chat automation whose run created this chat. Not a foreign key: it stays after the automation is deleted.';
+
+COMMENT ON COLUMN chats.tool_result_claim_id IS 'Submission dispatching hooks for the current pending tool calls.';
 
 CREATE TABLE users (
     id uuid NOT NULL,
@@ -3016,7 +3019,8 @@ CREATE VIEW chats_expanded AS
     c.compaction_requested_at,
     c.title_source,
     c.title_updated_at,
-    c.automation_id
+    c.automation_id,
+    c.tool_result_claim_id
    FROM ((chats c
      LEFT JOIN chats root ON ((root.id = COALESCE(c.root_chat_id, c.parent_chat_id))))
      JOIN visible_users owner ON ((owner.id = c.owner_id)));
