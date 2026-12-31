@@ -206,7 +206,10 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 	// Header content
 	// ---------------------------------------------------------------
 	const pullRequestUrl = diffStatus?.url;
-	const parsedPr = pullRequestUrl ? parsePullRequestUrl(pullRequestUrl) : null;
+	const parsedPr = parsePullRequestUrl(
+		pullRequestUrl,
+		diffStatus?.remote_origin,
+	);
 	const baseBranch = diffStatus?.base_branch;
 	// A cleared PR clears head_branch but keeps git_branch.
 	const headBranch = diffStatus?.head_branch || diffStatus?.git_branch;
