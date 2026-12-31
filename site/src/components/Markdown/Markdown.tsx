@@ -5,7 +5,7 @@ import ReactMarkdown, { type Options } from "react-markdown";
 // PrismAsync loads the grammars on first use. Prism would bundle all of them.
 import { PrismAsync as SyntaxHighlighter } from "react-syntax-highlighter";
 import gfm from "remark-gfm";
-import { Link } from "#/components/Link/Link";
+import { Link, type LinkProps } from "#/components/Link/Link";
 import {
 	Table,
 	TableBody,
@@ -26,30 +26,48 @@ type MarkdownProps = {
 	 * Can override the behavior of the generated elements
 	 */
 	components?: Options["components"];
+
+	/**
+	 * Transforms the generated HTML tree, for example to add heading ids
+	 */
+	rehypePlugins?: Options["rehypePlugins"];
+};
+
+/**
+ * Renders a Markdown link at the surrounding text size. An `href` starting
+ * with `http` opens in a new tab with the external link icon; other links
+ * open in place. With `asChild`, the child element (such as a router link)
+ * receives the styles instead.
+ */
+export const MarkdownLink: React.FC<LinkProps> = ({
+	href,
+	children,
+	asChild,
+}) => {
+	const isExternal = href?.startsWith("http");
+	return (
+		<Link
+			href={href}
+			target={isExternal ? "_blank" : undefined}
+			showExternalIcon={isExternal}
+			asChild={asChild}
+			className="text-[length:inherit] pl-0"
+		>
+			{children}
+		</Link>
+	);
 };
 
 export const Markdown: React.FC<MarkdownProps> = (props) => {
-	const { children, className, components = {} } = props;
+	const { children, className, components = {}, rehypePlugins } = props;
 
 	return (
 		<ReactMarkdown
 			className={cn(markdownClassName, className)}
 			remarkPlugins={[gfm]}
+			rehypePlugins={rehypePlugins}
 			components={{
-				a: ({ href, children }) => {
-					const isExternal = href?.startsWith("http");
-
-					return (
-						<Link
-							href={href}
-							target={isExternal ? "_blank" : undefined}
-							showExternalIcon={isExternal}
-							className="text-[length:inherit] pl-0"
-						>
-							{children}
-						</Link>
-					);
-				},
+				a: MarkdownLink,
 
 				pre: ({ node, children }) => {
 					if (!node?.children) {

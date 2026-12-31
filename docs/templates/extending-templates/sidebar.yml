@@ -8,6 +8,8 @@ children:
     path: ./prebuilt-workspaces.md
   - title: Icons
     path: ./icons.md
+  - title: Template docs
+    path: ./template-docs.md
   - title: Resource metadata
     path: ./resource-metadata.md
   - title: Resource monitoring

@@ -444,6 +444,11 @@
 							"path": "./templates/extending-templates/icons.md"
 						},
 						{
+							"title": "Template docs",
+							"description": "Add a workspace app that opens a section of the template's README on the template's Docs page.",
+							"path": "./templates/extending-templates/template-docs.md"
+						},
+						{
 							"title": "Resource metadata",
 							"description": "Expose key workspace resource information to your users in the Coder dashboard with metadata.",
 							"path": "./templates/extending-templates/resource-metadata.md"

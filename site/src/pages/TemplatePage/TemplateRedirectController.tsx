@@ -19,7 +19,7 @@ export const TemplateRedirectController: React.FC = () => {
 		);
 		return (
 			<Navigate
-				to={`/templates/${encodeURIComponent(defaultOrganization)}/${templatePath}${location.search}`}
+				to={`/templates/${encodeURIComponent(defaultOrganization)}/${templatePath}${location.search}${location.hash}`}
 				replace
 			/>
 		);
@@ -31,7 +31,10 @@ export const TemplateRedirectController: React.FC = () => {
 		// "/templates/:organization/:template/*" without the "/templates/:organization/" prefix.
 		const templatePath = pathSegments.slice(3).join("/");
 		return (
-			<Navigate to={`/templates/${templatePath}${location.search}`} replace />
+			<Navigate
+				to={`/templates/${templatePath}${location.search}${location.hash}`}
+				replace
+			/>
 		);
 	}
 

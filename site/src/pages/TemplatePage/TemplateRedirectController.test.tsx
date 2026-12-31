@@ -1,4 +1,5 @@
 import { waitFor } from "@testing-library/react";
+import { createPath } from "react-router";
 import { API } from "#/api/api";
 import * as M from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
@@ -17,6 +18,10 @@ describe.each<TemplatePathCase>([
 	{ name: "a template name", templatePath: M.MockTemplate.name },
 	{ name: "an encoded slash", templatePath: encodeURIComponent("a%2Fb") },
 	{ name: "a subpath", templatePath: `${M.MockTemplate.name}/versions/v1` },
+	{
+		name: "a document link",
+		templatePath: `${M.MockTemplate.name}/docs?doc=RDP.md#connect`,
+	},
 ])("$name", ({ templatePath }) => {
 	it("redirects from multi-org to single-org", async () => {
 		const { router } = renderTemplateRedirectController(
@@ -25,7 +30,7 @@ describe.each<TemplatePathCase>([
 		);
 
 		await waitFor(() =>
-			expect(router.state.location.pathname).toEqual(
+			expect(createPath(router.state.location)).toEqual(
 				`/templates/${templatePath}`,
 			),
 		);
@@ -43,7 +48,7 @@ describe.each<TemplatePathCase>([
 		);
 
 		await waitFor(() =>
-			expect(router.state.location.pathname).toEqual(
+			expect(createPath(router.state.location)).toEqual(
 				`/templates/${M.MockDefaultOrganization.name}/${templatePath}`,
 			),
 		);
