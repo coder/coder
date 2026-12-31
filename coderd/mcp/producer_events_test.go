@@ -20,6 +20,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	mcpserver "github.com/coder/coder/v2/coderd/mcp"
 	"github.com/coder/coder/v2/coderd/util/ptr"
@@ -84,7 +85,7 @@ func TestMCPHTTP_ProducerEvents_List(t *testing.T) {
 		for _, et := range types {
 			names = append(names, et.Name)
 		}
-		require.Equal(t, []string{mcpserver.EventWorkspaceBuildCompleted, mcpserver.EventChatStatusChanged}, names)
+		require.Equal(t, []string{mcpserver.EventWorkspaceBuildCompleted, mcpserver.EventChatStatusChanged, mcpserver.EventChatAutomationRunCompleted}, names)
 	})
 
 	t.Run("ChatGPTToolset", func(t *testing.T) {
@@ -351,14 +352,20 @@ func buildCompletedData(t *testing.T, e mcpclient.EventOccurrence) mcpserver.Wor
 	return d
 }
 
-// pollUntil polls from cursor until it has collected n events. Delivery
-// waits for every older transaction in the Postgres cluster to end, so
-// transactions of parallel tests can delay it.
+// pollUntil polls workspace.build.completed with pollEventsUntil.
 func pollUntil(ctx context.Context, t *testing.T, s *mcpclient.EventsSession, cursor *string, args map[string]any, n int) ([]mcpclient.EventOccurrence, *string) {
+	t.Helper()
+	return pollEventsUntil(ctx, t, s, mcpserver.EventWorkspaceBuildCompleted, cursor, args, n)
+}
+
+// pollEventsUntil polls name from cursor until it has collected n events.
+// Delivery waits for every older transaction in the Postgres cluster to end,
+// so transactions of parallel tests can delay it.
+func pollEventsUntil(ctx context.Context, t *testing.T, s *mcpclient.EventsSession, name string, cursor *string, args map[string]any, n int) ([]mcpclient.EventOccurrence, *string) {
 	t.Helper()
 	var events []mcpclient.EventOccurrence
 	testutil.Eventually(ctx, t, func(context.Context) bool {
-		res, err := s.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Arguments: args, Cursor: cursor})
+		res, err := s.Poll(ctx, mcpclient.PollParams{Name: name, Arguments: args, Cursor: cursor})
 		require.NoError(t, err)
 		events = append(events, res.Events...)
 		cursor = res.Cursor
@@ -598,6 +605,96 @@ func TestMCPHTTP_ProducerEvents_ChatStatus(t *testing.T) {
 	require.Positive(t, ownerRows, "the owner's chat recorded events")
 }
 
+// TestMCPHTTP_ProducerEvents_ChatAutomationRun checks that runs record
+// chat_automation.run.completed, and that a caller sees only the runs of
+// automations it can read.
+func TestMCPHTTP_ProducerEvents_ChatAutomationRun(t *testing.T) {
+	t.Parallel()
+	db, ps := dbtestutil.NewDB(t)
+	values := producerEventsDeploymentValues(t)
+	values.Experiments = append(values.Experiments, string(codersdk.ExperimentChatAutomations))
+	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		Database:         db,
+		Pubsub:           ps,
+		DeploymentValues: values,
+		// An accepted run sends to an idle chat, and no turn starts.
+		ChatWorkerDisabled: true,
+	})
+	t.Cleanup(func() { _ = closer.Close() })
+	owner := coderdtest.CreateFirstUser(t, client)
+	memberClient, member := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+	provider := dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai", DisplayName: "OpenAI"})
+	model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		OrganizationID: owner.OrganizationID, AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true}, IsDefault: true,
+	})
+	// schedule seeds an enabled schedule of ownerID. Without a target chat,
+	// a run is refused as target_unavailable.
+	schedule := func(ownerID uuid.UUID, withTarget bool) database.ChatAutomation {
+		seed := database.ChatAutomation{OrganizationID: owner.OrganizationID, OwnerID: ownerID, Enabled: true}
+		if withTarget {
+			chat := dbgen.Chat(t, db, database.Chat{OrganizationID: owner.OrganizationID, OwnerID: ownerID, LastModelConfigID: model.ID})
+			seed.TargetChatID = uuid.NullUUID{UUID: chat.ID, Valid: true}
+		}
+		return dbgen.ChatAutomation(t, db, seed)
+	}
+	ownerAutomation := schedule(owner.UserID, true)
+	memberAccepted := schedule(member.ID, true)
+	memberRefused := schedule(member.ID, false)
+
+	endpoint := api.AccessURL.String() + mcpserver.MCPEndpoint
+	ownerSession := connectEvents(ctx, t, endpoint, client.SessionToken())
+	memberSession := connectEvents(ctx, t, endpoint, memberClient.SessionToken())
+	start, err := memberSession.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventChatAutomationRunCompleted})
+	require.NoError(t, err)
+
+	run := func(c *codersdk.Client, a database.ChatAutomation, want codersdk.ChatAutomationRunOutcome) {
+		t.Helper()
+		result, err := codersdk.NewExperimentalClient(c).RunChatAutomation(ctx, owner.OrganizationID, a.ID)
+		require.NoError(t, err)
+		require.Equal(t, want, result.Outcome)
+	}
+	run(client, ownerAutomation, codersdk.ChatAutomationRunOutcomeAccepted)
+	run(memberClient, memberAccepted, codersdk.ChatAutomationRunOutcomeAccepted)
+	run(memberClient, memberRefused, codersdk.ChatAutomationRunOutcomeRefused)
+
+	runData := func(e mcpclient.EventOccurrence) mcpserver.ChatAutomationRunCompletedData {
+		t.Helper()
+		var d mcpserver.ChatAutomationRunCompletedData
+		require.NoError(t, json.Unmarshal(e.Data, &d))
+		return d
+	}
+
+	t.Log("Step: the member sees the runs of its own automations only")
+	events, _ := pollEventsUntil(ctx, t, memberSession, mcpserver.EventChatAutomationRunCompleted, start.Cursor, nil, 2)
+	require.Equal(t, mcpserver.ChatAutomationRunCompletedData{
+		AutomationID: memberAccepted.ID,
+		Trigger:      mcpserver.ChatAutomationRunTriggerRunNow,
+		Outcome:      string(database.ChatAutomationRunOutcomeAccepted),
+		ChatID:       &memberAccepted.TargetChatID.UUID,
+	}, runData(events[0]))
+	require.Equal(t, mcpserver.ChatAutomationRunCompletedData{
+		AutomationID: memberRefused.ID,
+		Trigger:      mcpserver.ChatAutomationRunTriggerRunNow,
+		Outcome:      string(database.ChatAutomationRunOutcomeRefused),
+		Reason:       "target_unavailable",
+	}, runData(events[1]))
+
+	t.Log("Step: arguments filter runs")
+	events, _ = pollEventsUntil(ctx, t, memberSession, mcpserver.EventChatAutomationRunCompleted, start.Cursor, map[string]any{
+		"trigger": string(mcpserver.ChatAutomationRunTriggerRunNow),
+		"outcome": string(database.ChatAutomationRunOutcomeRefused),
+	}, 1)
+	require.Equal(t, memberRefused.ID, runData(events[0]).AutomationID)
+
+	t.Log("Step: the owner's run was recorded, so the member's read filter hid it")
+	events, _ = pollEventsUntil(ctx, t, ownerSession, mcpserver.EventChatAutomationRunCompleted, start.Cursor, map[string]any{
+		"automation_id": ownerAutomation.ID.String(),
+	}, 1)
+	require.Equal(t, ownerAutomation.ID, runData(events[0]).AutomationID)
+}
+
 // TestMCPHTTP_ProducerEvents_ExperimentOff checks that no producer writes
 // to the outbox while the experiment is off.
 func TestMCPHTTP_ProducerEvents_ExperimentOff(t *testing.T) {
@@ -607,6 +704,9 @@ func TestMCPHTTP_ProducerEvents_ExperimentOff(t *testing.T) {
 		Database:                 db,
 		Pubsub:                   ps,
 		IncludeProvisionerDaemon: true,
+		DeploymentValues: coderdtest.DeploymentValues(t, func(dv *codersdk.DeploymentValues) {
+			dv.Experiments = []string{string(codersdk.ExperimentChatAutomations)}
+		}),
 	})
 	t.Cleanup(func() { _ = closeDaemon.Close() })
 	owner := coderdtest.CreateFirstUser(t, client)
@@ -619,6 +719,13 @@ func TestMCPHTTP_ProducerEvents_ExperimentOff(t *testing.T) {
 		Content:        []codersdk.ChatInputPart{{Type: codersdk.ChatInputPartTypeText, Text: "hello"}},
 	})
 	require.NoError(t, err)
+
+	t.Log("Step: a chat automation run is recorded")
+	// Without a target chat the run is refused, which records it.
+	automation := dbgen.ChatAutomation(t, db, database.ChatAutomation{OrganizationID: owner.OrganizationID, OwnerID: owner.UserID, Enabled: true})
+	runResult, err := codersdk.NewExperimentalClient(client).RunChatAutomation(ctx, owner.OrganizationID, automation.ID)
+	require.NoError(t, err)
+	require.Equal(t, codersdk.ChatAutomationRunOutcomeRefused, runResult.Outcome)
 
 	t.Log("Step: a build succeeds and a build fails")
 	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)

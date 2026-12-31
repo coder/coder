@@ -35,6 +35,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	coderdmcp "github.com/coder/coder/v2/coderd/mcp"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatautomation"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
@@ -442,6 +443,59 @@ func TestAutomationEvents(t *testing.T) {
 		require.False(t, call(ctx, t, f, f.chat, fmt.Sprintf(`{"action":"unsubscribe","automation_id":%q}`, automation.ID)).IsError)
 		_, err = f.worker.db.GetChatAutomationByID(ctx, automation.ID)
 		require.ErrorIs(t, err, sql.ErrNoRows)
+	})
+
+	t.Run("OwnRunEvent", func(t *testing.T) {
+		t.Parallel()
+		// Events wait for every older transaction of the shared Postgres
+		// cluster.
+		ctx := testutil.Context(t, testutil.WaitSuperLong)
+		f := setup(t)
+		f.server.experiments = codersdk.Experiments{codersdk.ExperimentMCPServerProducerEvents}
+		automation := subscribe(ctx, t, f)
+		now := time.Now()
+		// drainRunEvent sends the automation a run event of runOf.
+		drainRunEvent := func(runOf uuid.UUID) {
+			t.Helper()
+			data, err := json.Marshal(coderdmcp.ChatAutomationRunCompletedData{
+				AutomationID: runOf, Trigger: coderdmcp.ChatAutomationRunTriggerSchedule, Outcome: string(database.ChatAutomationRunOutcomeAccepted),
+			})
+			require.NoError(t, err)
+			raw, err := json.Marshal([]mcpclient.EventOccurrence{{
+				EventID: uuid.NewString(), Name: coderdmcp.EventChatAutomationRunCompleted, Timestamp: time.Now(), Data: data,
+			}})
+			require.NoError(t, err)
+			_, err = f.worker.db.InsertChatAutomationInboxEvents(ctx, database.InsertChatAutomationInboxEventsParams{AutomationID: automation.ID, Events: raw})
+			require.NoError(t, err)
+			forceExecutionState(t, f.worker, f.chat.ID, database.ChatStatusWaiting, false)
+			now = now.Add(time.Minute)
+			f.server.tickEventDrains(ctx, now)
+		}
+		drainRunEvent(automation.ID)
+		drainRunEvent(uuid.New())
+		require.Len(t, sent(ctx, t, f, automation.ID), 2)
+
+		// A row waits for every older transaction to end. The first run
+		// committed before the second began, so its row, if any, is visible
+		// with the second's.
+		var rows []database.MCPServerProducerEvent
+		testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+			var err error
+			rows, err = f.worker.db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
+				EventType: coderdmcp.EventChatAutomationRunCompleted, CreatedAfter: now.Add(-time.Hour), LimitCount: 10,
+			})
+			require.NoError(t, err)
+			return len(rows) > 0
+		}, testutil.IntervalFast)
+		require.Len(t, rows, 1, "the run that its own run event triggered recorded an event")
+		var got coderdmcp.ChatAutomationRunCompletedData
+		require.NoError(t, json.Unmarshal(rows[0].Data, &got))
+		require.Equal(t, coderdmcp.ChatAutomationRunCompletedData{
+			AutomationID: automation.ID,
+			Trigger:      coderdmcp.ChatAutomationRunTriggerMCPEvent,
+			Outcome:      string(database.ChatAutomationRunOutcomeAccepted),
+			ChatID:       &f.chat.ID,
+		}, got)
 	})
 
 	t.Run("Terminate", func(t *testing.T) {

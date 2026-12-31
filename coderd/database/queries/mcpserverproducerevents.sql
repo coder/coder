@@ -130,6 +130,39 @@ ORDER BY
 LIMIT
     @limit_count::int;
 
+-- name: GetMCPServerProducerChatAutomationEventsAfter :many
+-- GetMCPServerProducerWorkspaceEventsAfter for events about chat automations.
+-- dbauthz injects the chat automation read filter, and a deleted automation
+-- hides its events.
+SELECT
+    e.id,
+    e.xid,
+    e.event_type,
+    e.resource_id,
+    e.data,
+    e.created_at
+FROM (
+    SELECT id, xid, event_type, resource_id, data, created_at
+    FROM mcp_server_producer_events
+    WHERE
+        event_type = @event_type
+        AND (xid, id) > (@after_xid::bigint, @after_id::bigint)
+        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+        AND created_at >= @created_after::timestamptz
+        AND (@resource_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = @resource_id::uuid)
+        AND data @> @data_match::jsonb
+) AS e
+JOIN chat_automations ON chat_automations.id = e.resource_id
+WHERE
+    true
+    -- Authorize Filter clause will be injected below in
+    -- GetAuthorizedMCPServerProducerChatAutomationEventsAfter.
+    -- @authorize_filter
+ORDER BY
+    e.xid, e.id
+LIMIT
+    @limit_count::int;
+
 -- name: DeleteOldMCPServerProducerEvents :execrows
 -- Deletes up to limit_count events created before before_time. Readers never
 -- deliver an event older than one day, so older rows only serve the

@@ -859,6 +859,10 @@ type sqlcQuerier interface {
 	GetMCPServerConfigByIDForUpdate(ctx context.Context, id uuid.UUID) (MCPServerConfig, error)
 	GetMCPServerConfigByOrganizationAndSlug(ctx context.Context, arg GetMCPServerConfigByOrganizationAndSlugParams) (MCPServerConfig, error)
 	GetMCPServerConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]MCPServerConfig, error)
+	// GetMCPServerProducerWorkspaceEventsAfter for events about chat automations.
+	// dbauthz injects the chat automation read filter, and a deleted automation
+	// hides its events.
+	GetMCPServerProducerChatAutomationEventsAfter(ctx context.Context, arg GetMCPServerProducerChatAutomationEventsAfterParams) ([]GetMCPServerProducerChatAutomationEventsAfterRow, error)
 	// GetMCPServerProducerWorkspaceEventsAfter for events about chats. dbauthz
 	// injects the chat read filter, and a removed chat hides its events.
 	GetMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams) ([]GetMCPServerProducerChatEventsAfterRow, error)

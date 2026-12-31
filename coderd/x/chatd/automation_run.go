@@ -16,6 +16,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatautomation"
@@ -143,9 +145,9 @@ func (p *Server) runAutomation(ctx context.Context, automation database.ChatAuto
 		}
 	}
 	if run.trigger == automationTriggerMCPEvent {
-		return result, p.recordEventDelivery(ctx, automation, result)
+		return result, p.recordEventDelivery(ctx, automation, run, result)
 	}
-	if !p.recordAutomationRun(ctx, automation, result) {
+	if !p.recordAutomationRun(ctx, automation, run, result) {
 		return AutomationRunResult{}, ErrAutomationChanged
 	}
 	return result, nil
@@ -156,8 +158,13 @@ func (p *Server) runAutomation(ctx context.Context, automation database.ChatAuto
 // that was not accepted from being recorded. It runs after the run's
 // transaction, so a run never writes an automation row while it holds a
 // chat row. A failed write does not change the outcome.
-func (p *Server) recordAutomationRun(ctx context.Context, read database.ChatAutomation, result AutomationRunResult) bool {
-	recorded, err := p.db.UpdateChatAutomationLastRun(ctx, p.lastRunParams(read, result))
+func (p *Server) recordAutomationRun(ctx context.Context, read database.ChatAutomation, run automationRun, result AutomationRunResult) bool {
+	var recorded int64
+	err := p.db.InTx(func(tx database.Store) error {
+		var err error
+		recorded, err = p.writeLastRun(ctx, tx, read, run, result)
+		return err
+	}, nil)
 	if err != nil {
 		if ctx.Err() == nil {
 			p.logger.Warn(ctx, "record chat automation run", slog.F("automation_id", read.ID), slog.Error(err))
@@ -165,6 +172,37 @@ func (p *Server) recordAutomationRun(ctx context.Context, read database.ChatAuto
 		return true
 	}
 	return recorded > 0 || result.Outcome == database.ChatAutomationRunOutcomeAccepted
+}
+
+// writeLastRun writes the last run on store. While MCP producer events are
+// on, a write that recorded the run also records
+// chat_automation.run.completed in the same transaction.
+func (p *Server) writeLastRun(ctx context.Context, store database.Store, read database.ChatAutomation, run automationRun, result AutomationRunResult) (int64, error) {
+	recorded, err := store.UpdateChatAutomationLastRun(ctx, p.lastRunParams(read, result))
+	if err != nil {
+		return 0, xerrors.Errorf("record chat automation run: %w", err)
+	}
+	if recorded == 0 || !p.experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) || carriesOwnRunEvent(read.ID, run.inbox) {
+		return recorded, nil
+	}
+	err = producerevents.RecordChatAutomationRunCompleted(ctx, store, read, mcp.ChatAutomationRunTrigger(run.trigger), result.Outcome, result.Reason, result.ChatID)
+	return recorded, err
+}
+
+// carriesOwnRunEvent reports whether inbox holds a run event of the
+// automation itself. The event of a run that it triggers would trigger the
+// automation again, without end, so that run records none.
+func carriesOwnRunEvent(automationID uuid.UUID, inbox []database.ChatAutomationEventInbox) bool {
+	for _, row := range inbox {
+		if row.Kind != database.ChatAutomationInboxKindEvent || row.EventName.String != mcp.EventChatAutomationRunCompleted {
+			continue
+		}
+		var data mcp.ChatAutomationRunCompletedData
+		if json.Unmarshal(row.Data.RawMessage, &data) == nil && data.AutomationID == automationID {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Server) lastRunParams(read database.ChatAutomation, result AutomationRunResult) database.UpdateChatAutomationLastRunParams {
@@ -181,7 +219,7 @@ func (p *Server) lastRunParams(read database.ChatAutomation, result AutomationRu
 // recordEventDelivery records the outcome of a batch of events unless the
 // subscription has ended, so the refusal that ended it stays the last run.
 // The automation lock orders it with terminateSubscription.
-func (p *Server) recordEventDelivery(ctx context.Context, read database.ChatAutomation, result AutomationRunResult) error {
+func (p *Server) recordEventDelivery(ctx context.Context, read database.ChatAutomation, run automationRun, result AutomationRunResult) error {
 	return p.db.InTx(func(tx database.Store) error {
 		if err := tx.AcquireLock(ctx, chatautomation.LockID(read.ID)); err != nil {
 			return xerrors.Errorf("lock chat automation: %w", err)
@@ -190,10 +228,8 @@ func (p *Server) recordEventDelivery(ctx context.Context, read database.ChatAuto
 		if err != nil || len(subs) == 0 || subs[0].State == database.ChatAutomationSubscriptionStateTerminated {
 			return err
 		}
-		if _, err := tx.UpdateChatAutomationLastRun(ctx, p.lastRunParams(read, result)); err != nil {
-			return xerrors.Errorf("record chat automation run: %w", err)
-		}
-		return nil
+		_, err = p.writeLastRun(ctx, tx, read, run, result)
+		return err
 	}, nil)
 }
 

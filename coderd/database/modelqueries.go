@@ -1582,6 +1582,7 @@ func (q *sqlQuerier) GetAuthorizedOrganizationSkillMetadata(ctx context.Context,
 }
 
 type mcpServerProducerEventQuerier interface {
+	GetAuthorizedMCPServerProducerChatAutomationEventsAfter(ctx context.Context, arg GetMCPServerProducerChatAutomationEventsAfterParams, prepared rbac.PreparedAuthorized) ([]GetMCPServerProducerChatAutomationEventsAfterRow, error)
 	GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams, prepared rbac.PreparedAuthorized) ([]GetMCPServerProducerChatEventsAfterRow, error)
 	GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams, prepared rbac.PreparedAuthorized) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error)
 }
@@ -1665,6 +1666,58 @@ func (q *sqlQuerier) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.C
 	var items []GetMCPServerProducerChatEventsAfterRow
 	for rows.Next() {
 		var i GetMCPServerProducerChatEventsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// GetAuthorizedMCPServerProducerChatAutomationEventsAfter is
+// GetMCPServerProducerChatAutomationEventsAfter with the authorized filter on
+// the joined chat automation.
+func (q *sqlQuerier) GetAuthorizedMCPServerProducerChatAutomationEventsAfter(ctx context.Context, arg GetMCPServerProducerChatAutomationEventsAfterParams, prepared rbac.PreparedAuthorized) ([]GetMCPServerProducerChatAutomationEventsAfterRow, error) {
+	authorizedFilter, err := prepared.CompileToSQL(ctx, regosql.ConvertConfig{
+		VariableConverter: regosql.ChatAutomationConverter(),
+	})
+	if err != nil {
+		return nil, xerrors.Errorf("compile authorized filter: %w", err)
+	}
+	filtered, err := insertAuthorizedFilter(getMCPServerProducerChatAutomationEventsAfter, fmt.Sprintf(" AND %s", authorizedFilter))
+	if err != nil {
+		return nil, xerrors.Errorf("insert authorized filter: %w", err)
+	}
+	query := fmt.Sprintf("-- name: GetAuthorizedMCPServerProducerChatAutomationEventsAfter :many\n%s", filtered)
+	rows, err := q.db.QueryContext(ctx, query,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.ResourceID,
+		arg.DataMatch,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMCPServerProducerChatAutomationEventsAfterRow
+	for rows.Next() {
+		var i GetMCPServerProducerChatAutomationEventsAfterRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Xid,

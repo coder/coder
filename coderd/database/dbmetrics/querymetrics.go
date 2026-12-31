@@ -2840,6 +2840,14 @@ func (m queryMetricsStore) GetMCPServerConfigsByOrganization(ctx context.Context
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetMCPServerProducerChatAutomationEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatAutomationEventsAfterParams) ([]database.GetMCPServerProducerChatAutomationEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerChatAutomationEventsAfter(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerChatAutomationEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerChatAutomationEventsAfter").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetMCPServerProducerChatEventsAfter(ctx, arg)
@@ -7982,6 +7990,14 @@ func (m queryMetricsStore) GetAuthorizedOrganizationSkillMetadata(ctx context.Co
 	r0, r1 := m.s.GetAuthorizedOrganizationSkillMetadata(ctx, organizationID, prepared)
 	m.queryLatencies.WithLabelValues("GetAuthorizedOrganizationSkillMetadata").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedOrganizationSkillMetadata").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAuthorizedMCPServerProducerChatAutomationEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatAutomationEventsAfterParams, prepared rbac.PreparedAuthorized) ([]database.GetMCPServerProducerChatAutomationEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAuthorizedMCPServerProducerChatAutomationEventsAfter(ctx, arg, prepared)
+	m.queryLatencies.WithLabelValues("GetAuthorizedMCPServerProducerChatAutomationEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedMCPServerProducerChatAutomationEventsAfter").Inc()
 	return r0, r1
 }
 
