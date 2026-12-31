@@ -156,14 +156,14 @@ func TestMCPHTTP_ProducerEvents_Access(t *testing.T) {
 	require.Empty(t, listed())
 	eventsErr := refusal()
 	require.EqualValues(t, -32023, eventsErr.Code)
-	require.Contains(t, eventsErr.Message, "an organization admin must turn the event type on in AI settings, MCP events (/ai/settings/mcp-events)")
+	require.Contains(t, eventsErr.Message, "an organization admin must record the event type on the MCP events page in AI settings (/ai/settings/mcp-events)")
 
 	t.Log("Step: a type the caller has not turned on is offered, and its poll says how to turn it on")
 	enableEvents(ctx, t, client, owner.OrganizationID, nil, mcpserver.EventChatStatusChanged)
 	require.Equal(t, []string{mcpserver.EventChatStatusChanged}, listed())
 	eventsErr = refusal()
 	require.EqualValues(t, -32024, eventsErr.Code)
-	require.Contains(t, eventsErr.Message, "turn them on in Coder Agents settings, MCP events (/agents/settings/mcp-events)")
+	require.Contains(t, eventsErr.Message, "on the MCP events page in Coder Agents settings (/agents/settings/mcp-events)")
 
 	t.Log("Step: once the caller turns it on, a poll starts from now")
 	enableEvents(ctx, t, client, owner.OrganizationID, []*codersdk.Client{memberClient}, mcpserver.EventChatStatusChanged)
