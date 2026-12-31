@@ -1,6 +1,11 @@
 import RFB from "@novnc/novnc/lib/rfb";
 import { watchChatDesktop } from "#/api/browserStreams";
 import { toast } from "#/components/Toaster/toast";
+import {
+	isMacCopyShortcut,
+	isMacCutShortcut,
+	isPasteShortcut,
+} from "#/utils/platform";
 
 export type DesktopConnectionStatus =
 	| "idle"
@@ -33,28 +38,6 @@ const XK_v = 0x0076; // Latin lowercase 'v'.
 const XK_x = 0x0078; // Latin lowercase 'x'.
 const XK_Shift_L = 0xffe1; // Left Shift modifier.
 const XK_Shift_R = 0xffe2; // Right Shift modifier.
-
-const isPasteShortcut = (event: KeyboardEvent): boolean => {
-	const key = event.key.toLowerCase();
-	return (
-		(key === "v" && (event.ctrlKey || event.metaKey) && !event.altKey) ||
-		(key === "insert" && event.shiftKey && !event.ctrlKey && !event.metaKey)
-	);
-};
-
-// Detect Cmd+C on macOS so we can remap it to Ctrl+C on the
-// remote desktop. Plain Ctrl+C already travels through noVNC
-// correctly, so we only need to intercept the Meta variant.
-const isMacCopyShortcut = (event: KeyboardEvent): boolean => {
-	const key = event.key.toLowerCase();
-	return key === "c" && event.metaKey && !event.ctrlKey && !event.altKey;
-};
-
-// Detect Cmd+X on macOS, remapped for the same reason as copy.
-const isMacCutShortcut = (event: KeyboardEvent): boolean => {
-	const key = event.key.toLowerCase();
-	return key === "x" && event.metaKey && !event.ctrlKey && !event.altKey;
-};
 
 /**
  * A noVNC connection to a chat's desktop. After a dropped session it
@@ -275,6 +258,7 @@ export class DesktopConnection {
 				// on the remote desktop. Release the stale Meta
 				// modifier first because its keydown already reached
 				// the remote before we could intercept it.
+				// noVNC already forwards Ctrl+C/X, so only remap the Cmd variants.
 				if (isMacCopyShortcut(event) || isMacCutShortcut(event)) {
 					const targetKeysym = isMacCopyShortcut(event) ? XK_c : XK_x;
 					const keyName = isMacCopyShortcut(event) ? "KeyC" : "KeyX";
