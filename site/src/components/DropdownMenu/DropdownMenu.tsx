@@ -12,8 +12,11 @@ import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import {
 	menuContentClass,
 	menuItemClass,
+	menuItemFocusFillClass,
+	menuItemFocusRingClass,
 	menuSeparatorClass,
 	menuSubContentOffsets,
+	withMenuInputTracking,
 } from "./menuClasses";
 
 /**
@@ -70,6 +73,9 @@ export const DropdownMenuContent: React.FC<
 	sideOffset = 4,
 	onFocusOutside,
 	onPointerDownOutside,
+	onPointerDown,
+	onPointerMove,
+	onKeyDown,
 	...props
 }) => {
 	return (
@@ -106,6 +112,7 @@ export const DropdownMenuContent: React.FC<
 						event.preventDefault();
 					}
 				}}
+				{...withMenuInputTracking({ onPointerDown, onPointerMove, onKeyDown })}
 				{...props}
 			/>
 		</DropdownMenuPrimitive.Portal>
@@ -156,8 +163,9 @@ export const DropdownMenuRadioItem: React.FC<
 		<DropdownMenuPrimitive.RadioItem
 			className={cn(
 				"relative flex cursor-default select-none items-center rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden transition-colors",
-				"focus:bg-surface-secondary focus:text-content-primary data-disabled:pointer-events-none data-disabled:opacity-50",
-				"focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
+				menuItemFocusFillClass,
+				"data-disabled:pointer-events-none data-disabled:opacity-50",
+				menuItemFocusRingClass,
 				"data-[state=checked]:bg-surface-secondary data-[state=checked]:text-content-primary",
 				"font-medium",
 				className,
@@ -194,12 +202,13 @@ export const DropdownMenuSubTrigger: React.FC<
 
 export const DropdownMenuSubContent: React.FC<
 	React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>
-> = ({ className, ...props }) => {
+> = ({ className, onPointerDown, onPointerMove, onKeyDown, ...props }) => {
 	return (
 		<DropdownMenuPrimitive.Portal>
 			<DropdownMenuPrimitive.SubContent
 				className={cn(menuContentClass, className)}
 				{...menuSubContentOffsets}
+				{...withMenuInputTracking({ onPointerDown, onPointerMove, onKeyDown })}
 				{...props}
 			/>
 		</DropdownMenuPrimitive.Portal>
