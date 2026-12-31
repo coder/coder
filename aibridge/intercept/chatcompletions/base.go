@@ -29,6 +29,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/mcp"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/tracing"
+	"github.com/coder/coder/v2/coderd/x/googleopenai"
 	"github.com/coder/quartz"
 )
 
@@ -278,6 +279,19 @@ func (i *interceptionBase) recordTokenUsage(ctx context.Context, msgID, provider
 			"completion_reasoning":           usage.CompletionTokensDetails.ReasoningTokens,
 		},
 	})
+}
+
+// withThinkingTokens adds Gemini's thinking tokens to the completion tokens.
+// Google bills them as output, but its OpenAI-compatible API reports them only
+// as the part of total_tokens that is neither prompt nor completion.
+func (i *interceptionBase) withThinkingTokens(usage openai.CompletionUsage) openai.CompletionUsage {
+	thinking := usage.TotalTokens - usage.PromptTokens - usage.CompletionTokens
+	if thinking <= 0 || !googleopenai.ShouldPatchGoogleUpstreamRequest(i.cfg.BaseURL) {
+		return usage
+	}
+	usage.CompletionTokens += thinking
+	usage.CompletionTokensDetails.ReasoningTokens = thinking
+	return usage
 }
 
 func sumUsage(ref openai.CompletionUsage, in openai.CompletionUsage) openai.CompletionUsage {
