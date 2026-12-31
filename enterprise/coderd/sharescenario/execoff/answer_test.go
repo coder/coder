@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
+	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/sharescenario"
@@ -218,4 +219,42 @@ func TestDeletedWorkspaceCannotBeShared(t *testing.T) {
 	s.Assert(s.Refused(s.Accept(uma, request), http.StatusConflict, "This workspace was deleted, so the request cannot be accepted."))
 	// The requester can still close the request.
 	s.Assert(s.Allowed(s.Withdraw(ana, request)))
+}
+
+// A deleted workspace is never seen by the pass that ends shares, so its
+// open requests would stay open for ever without a step of their own.
+//
+//nolint:paralleltest // Owner access off changes the built-in roles for the process.
+func TestDeletedWorkspaceClosesItsRequests(t *testing.T) {
+	s := sharescenario.New(t, sharescenario.OwnerAccessOff(), sharescenario.AccessRequests())
+	ana, uma := s.Admin("ana"), s.Member("uma")
+	asked := s.Workspace(uma, "uma-asked")
+	given := s.Workspace(uma, "uma-given")
+
+	_, err := s.Request(ana, asked, "Build 42 is stuck.", time.Hour)
+	require.NoError(t, err)
+	running, err := s.Request(ana, given, "The disk is filling.", time.Hour)
+	require.NoError(t, err)
+	require.NoError(t, s.Accept(uma, running))
+
+	s.DeleteWorkspace(asked)
+	s.DeleteWorkspace(given)
+	require.Equal(t, 2, s.Cleanup().RequestsClosedByDeletion)
+
+	s.Assert(
+		s.RequestIs(ana, asked, ana, codersdk.WorkspaceAccessRequestStatusWorkspaceDeleted),
+		s.RequestIs(uma, asked, ana, codersdk.WorkspaceAccessRequestStatusWorkspaceDeleted),
+		s.Audited(asked, shareexpiry.EventWorkspaceDeleted, ana, "", 1),
+
+		s.RequestedShareEnded(ana, given, ana, codersdk.WorkspaceShareEndCauseWorkspaceDeleted),
+		s.Audited(given, shareexpiry.EventShareEnded, ana, shareexpiry.CauseWorkspaceDeleted, 1),
+
+		// Nobody is told. The requests did not time out.
+		s.Notified(ana, notifications.TemplateWorkspaceAccessRequestTimedOut, 0),
+	)
+
+	// A second pass finds nothing left to close.
+	require.Zero(t, s.Cleanup().RequestsClosedByDeletion)
+	s.Advance(25 * time.Hour)
+	require.Zero(t, s.Cleanup().RequestsTimedOut)
 }

@@ -39967,6 +39967,82 @@ func (q *sqlQuerier) AnswerWorkspaceAccessRequest(ctx context.Context, arg Answe
 	return i, err
 }
 
+const closeWorkspaceAccessRequestsOfDeletedWorkspaces = `-- name: CloseWorkspaceAccessRequestsOfDeletedWorkspaces :many
+UPDATE
+	workspace_access_requests
+SET
+	status = CASE
+		WHEN workspace_access_requests.status = 'waiting' THEN 'workspace_deleted'::workspace_access_request_status
+		ELSE workspace_access_requests.status
+	END,
+	answered_at = CASE
+		WHEN workspace_access_requests.status = 'waiting' THEN $1::timestamptz
+		ELSE workspace_access_requests.answered_at
+	END,
+	share_ended_at = CASE
+		WHEN workspace_access_requests.status = 'accepted' THEN $1::timestamptz
+		ELSE workspace_access_requests.share_ended_at
+	END,
+	share_end_cause = CASE
+		WHEN workspace_access_requests.status = 'accepted' THEN 'workspace_deleted'::workspace_share_end_cause
+		ELSE workspace_access_requests.share_end_cause
+	END
+FROM
+	workspaces
+WHERE
+	workspaces.id = workspace_access_requests.workspace_id
+	AND workspaces.deleted = true
+	AND (
+		workspace_access_requests.status = 'waiting'
+		OR (
+			workspace_access_requests.status = 'accepted'
+			AND workspace_access_requests.share_ended_at IS NULL
+		)
+	)
+RETURNING
+	workspace_access_requests.id, workspace_access_requests.workspace_id, workspace_access_requests.organization_id, workspace_access_requests.requester_id, workspace_access_requests.reason, workspace_access_requests.duration, workspace_access_requests.status, workspace_access_requests.created_at, workspace_access_requests.answered_at, workspace_access_requests.answered_by, workspace_access_requests.share_expires_at, workspace_access_requests.share_ended_at, workspace_access_requests.share_end_cause
+`
+
+// Closes the open requests of deleted workspaces. A waiting request gets
+// the status workspace_deleted. An accepted request whose access was not
+// yet removed gets its end recorded with the cause workspace_deleted.
+func (q *sqlQuerier) CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx context.Context, now time.Time) ([]WorkspaceAccessRequest, error) {
+	rows, err := q.db.QueryContext(ctx, closeWorkspaceAccessRequestsOfDeletedWorkspaces, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceAccessRequest
+	for rows.Next() {
+		var i WorkspaceAccessRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.OrganizationID,
+			&i.RequesterID,
+			&i.Reason,
+			&i.Duration,
+			&i.Status,
+			&i.CreatedAt,
+			&i.AnsweredAt,
+			&i.AnsweredBy,
+			&i.ShareExpiresAt,
+			&i.ShareEndedAt,
+			&i.ShareEndCause,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const endWorkspaceAccessRequestShares = `-- name: EndWorkspaceAccessRequestShares :many
 UPDATE
 	workspace_access_requests

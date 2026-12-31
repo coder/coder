@@ -2500,6 +2500,15 @@ func (q *querier) ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, worksp
 	return q.db.ClearWorkspaceSecretsByWorkspaceID(ctx, workspaceID)
 }
 
+func (q *querier) CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx context.Context, now time.Time) ([]database.WorkspaceAccessRequest, error) {
+	// The requests can be for any workspace, so this needs share on all of
+	// them.
+	if err := q.authorizeContext(ctx, policy.ActionShare, rbac.ResourceWorkspace); err != nil {
+		return nil, err
+	}
+	return q.db.CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx, now)
+}
+
 func (q *querier) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
 	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceAibridgeInterception.Type)
 	if err != nil {

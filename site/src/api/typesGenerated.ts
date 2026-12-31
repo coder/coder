@@ -13752,7 +13752,8 @@ export type WorkspaceAccessRequestStatus =
 	| "declined"
 	| "timed_out"
 	| "waiting"
-	| "withdrawn";
+	| "withdrawn"
+	| "workspace_deleted";
 
 export const WorkspaceAccessRequestStatuses: WorkspaceAccessRequestStatus[] = [
 	"accepted",
@@ -13760,6 +13761,7 @@ export const WorkspaceAccessRequestStatuses: WorkspaceAccessRequestStatus[] = [
 	"timed_out",
 	"waiting",
 	"withdrawn",
+	"workspace_deleted",
 ];
 
 // From codersdk/workspaceagents.go
@@ -14752,11 +14754,15 @@ export const WorkspaceSecretRemovalWithFieldsDetail =
 	"A null value removes the secret, so env_name, file_path, and ephemeral must not be set. Set value to set the secret."; //nolint:gosec // G101: message text, not a hardcoded credential.
 
 // From codersdk/workspaceaccessrequests.go
-export type WorkspaceShareEndCause = "expired" | "revoked";
+export type WorkspaceShareEndCause =
+	| "expired"
+	| "revoked"
+	| "workspace_deleted";
 
 export const WorkspaceShareEndCauses: WorkspaceShareEndCause[] = [
 	"expired",
 	"revoked",
+	"workspace_deleted",
 ];
 
 // From codersdk/workspacesharing.go

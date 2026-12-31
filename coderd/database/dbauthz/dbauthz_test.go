@@ -4552,6 +4552,11 @@ func (s *MethodTestSuite) TestWorkspace() {
 		dbm.EXPECT().EndWorkspaceAccessRequestShares(gomock.Any(), arg).Return([]database.WorkspaceAccessRequest{}, nil).AnyTimes()
 		check.Args(arg).Asserts(ws, policy.ActionShare)
 	}))
+	s.Run("CloseWorkspaceAccessRequestsOfDeletedWorkspaces", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		now := dbtime.Now()
+		dbm.EXPECT().CloseWorkspaceAccessRequestsOfDeletedWorkspaces(gomock.Any(), now).Return([]database.WorkspaceAccessRequest{}, nil).AnyTimes()
+		check.Args(now).Asserts(rbac.ResourceWorkspace, policy.ActionShare)
+	}))
 	s.Run("TimeOutWorkspaceAccessRequests", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.TimeOutWorkspaceAccessRequestsParams{}
 		dbm.EXPECT().TimeOutWorkspaceAccessRequests(gomock.Any(), arg).Return([]database.WorkspaceAccessRequest{}, nil).AnyTimes()

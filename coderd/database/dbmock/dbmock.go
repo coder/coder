@@ -569,6 +569,21 @@ func (mr *MockStoreMockRecorder) ClearWorkspaceSecretsByWorkspaceID(ctx, workspa
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearWorkspaceSecretsByWorkspaceID", reflect.TypeOf((*MockStore)(nil).ClearWorkspaceSecretsByWorkspaceID), ctx, workspaceID)
 }
 
+// CloseWorkspaceAccessRequestsOfDeletedWorkspaces mocks base method.
+func (m *MockStore) CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx context.Context, now time.Time) ([]database.WorkspaceAccessRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CloseWorkspaceAccessRequestsOfDeletedWorkspaces", ctx, now)
+	ret0, _ := ret[0].([]database.WorkspaceAccessRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CloseWorkspaceAccessRequestsOfDeletedWorkspaces indicates an expected call of CloseWorkspaceAccessRequestsOfDeletedWorkspaces.
+func (mr *MockStoreMockRecorder) CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx, now any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloseWorkspaceAccessRequestsOfDeletedWorkspaces", reflect.TypeOf((*MockStore)(nil).CloseWorkspaceAccessRequestsOfDeletedWorkspaces), ctx, now)
+}
+
 // CountAIBridgeSessions mocks base method.
 func (m *MockStore) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
 	m.ctrl.T.Helper()

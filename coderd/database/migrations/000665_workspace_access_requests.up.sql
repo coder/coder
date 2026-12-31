@@ -3,12 +3,14 @@ CREATE TYPE workspace_access_request_status AS ENUM (
 	'accepted',
 	'declined',
 	'withdrawn',
-	'timed_out'
+	'timed_out',
+	'workspace_deleted'
 );
 
 CREATE TYPE workspace_share_end_cause AS ENUM (
 	'expired',
-	'revoked'
+	'revoked',
+	'workspace_deleted'
 );
 
 CREATE TABLE workspace_access_requests (

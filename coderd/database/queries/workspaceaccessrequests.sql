@@ -97,3 +97,41 @@ WHERE
 	AND created_at <= @created_before
 RETURNING
 	*;
+
+-- name: CloseWorkspaceAccessRequestsOfDeletedWorkspaces :many
+-- Closes the open requests of deleted workspaces. A waiting request gets
+-- the status workspace_deleted. An accepted request whose access was not
+-- yet removed gets its end recorded with the cause workspace_deleted.
+UPDATE
+	workspace_access_requests
+SET
+	status = CASE
+		WHEN workspace_access_requests.status = 'waiting' THEN 'workspace_deleted'::workspace_access_request_status
+		ELSE workspace_access_requests.status
+	END,
+	answered_at = CASE
+		WHEN workspace_access_requests.status = 'waiting' THEN @now::timestamptz
+		ELSE workspace_access_requests.answered_at
+	END,
+	share_ended_at = CASE
+		WHEN workspace_access_requests.status = 'accepted' THEN @now::timestamptz
+		ELSE workspace_access_requests.share_ended_at
+	END,
+	share_end_cause = CASE
+		WHEN workspace_access_requests.status = 'accepted' THEN 'workspace_deleted'::workspace_share_end_cause
+		ELSE workspace_access_requests.share_end_cause
+	END
+FROM
+	workspaces
+WHERE
+	workspaces.id = workspace_access_requests.workspace_id
+	AND workspaces.deleted = true
+	AND (
+		workspace_access_requests.status = 'waiting'
+		OR (
+			workspace_access_requests.status = 'accepted'
+			AND workspace_access_requests.share_ended_at IS NULL
+		)
+	)
+RETURNING
+	workspace_access_requests.*;

@@ -136,6 +136,10 @@ type sqlcQuerier interface {
 	// Drops the values of every live row of the workspace, keeping the rows as
 	// history. Used when the workspace is deleted.
 	ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) error
+	// Closes the open requests of deleted workspaces. A waiting request gets
+	// the status workspace_deleted. An accepted request whose access was not
+	// yet removed gets its end recorded with the cause workspace_deleted.
+	CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx context.Context, now time.Time) ([]WorkspaceAccessRequest, error)
 	CountAIBridgeSessions(ctx context.Context, arg CountAIBridgeSessionsParams) (int64, error)
 	// Counts the chats that an automation created, with their sub-agent chats,
 	// that are still working: not archived, and not idle in waiting or error. A

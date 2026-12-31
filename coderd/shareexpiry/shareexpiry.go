@@ -39,6 +39,10 @@ const RequestTimeout = 24 * time.Hour
 // time.
 const CauseExpired = "expired"
 
+// CauseWorkspaceDeleted is the cause of an end that came from the deletion
+// of the workspace.
+const CauseWorkspaceDeleted = "workspace_deleted"
+
 // AuditFields is what an audit entry about workspace access carries in its
 // additional fields, under the key "workspace_access".
 type AuditFields struct {
@@ -63,6 +67,9 @@ const (
 	EventWithdrawn  = "withdrawn"
 	EventTimedOut   = "timed_out"
 	EventShareEnded = "share_ended"
+	// EventWorkspaceDeleted closes a request that was still waiting when
+	// its workspace was deleted.
+	EventWorkspaceDeleted = "workspace_deleted"
 )
 
 // MarshalAuditFields wraps the fields the way audit entries store them.
@@ -84,6 +91,9 @@ type Result struct {
 	// RequestsTimedOut counts the access requests that nobody answered in
 	// time.
 	RequestsTimedOut int
+	// RequestsClosedByDeletion counts the open requests, waiting or with
+	// access running, whose workspace was deleted.
+	RequestsClosedByDeletion int
 }
 
 type Option func(*Cleaner)
@@ -223,6 +233,7 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 		result   Result
 		ended    []endedShare
 		timedOut []database.WorkspaceAccessRequest
+		deleted  []database.WorkspaceAccessRequest
 	)
 	err := c.db.InTx(func(tx database.Store) error {
 		ok, err := tx.TryAcquireLock(ctx, database.LockIDWorkspaceShareExpiry)
@@ -290,6 +301,14 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 			}
 		}
 
+		// A deleted workspace is skipped above, so its open requests are
+		// closed here. This runs before the timeout, so a request is closed
+		// for the reason that came first.
+		deleted, err = tx.CloseWorkspaceAccessRequestsOfDeletedWorkspaces(ctx, now)
+		if err != nil {
+			return xerrors.Errorf("close access requests of deleted workspaces: %w", err)
+		}
+
 		timedOut, err = tx.TimeOutWorkspaceAccessRequests(ctx, database.TimeOutWorkspaceAccessRequestsParams{
 			Now:           sql.NullTime{Time: now, Valid: true},
 			CreatedBefore: now.Add(-RequestTimeout),
@@ -320,8 +339,12 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 	for _, request := range timedOut {
 		c.recordTimedOut(ctx, request, now)
 	}
+	for _, request := range deleted {
+		c.recordWorkspaceDeleted(ctx, request, now)
+	}
 	result.SharesEnded = len(ended)
 	result.RequestsTimedOut = len(timedOut)
+	result.RequestsClosedByDeletion = len(deleted)
 	c.timedShares.Set(float64(result.TimedSharing))
 	c.passDuration.WithLabelValues("true").Observe(c.clk.Since(start).Seconds())
 	return result, nil
@@ -358,6 +381,47 @@ func (c *Cleaner) record(ctx context.Context, share endedShare, now time.Time) {
 		}),
 		Old: share.before,
 		New: share.workspace,
+	})
+}
+
+// recordWorkspaceDeleted records the close of a request whose workspace was
+// deleted. A request that was accepted had access running, so its entry is
+// a share that ended. Nobody is notified.
+func (c *Cleaner) recordWorkspaceDeleted(ctx context.Context, request database.WorkspaceAccessRequest, now time.Time) {
+	fields := AuditFields{
+		Event:     EventWorkspaceDeleted,
+		UserID:    request.RequesterID,
+		RequestID: request.ID,
+	}
+	if request.Status == database.WorkspaceAccessRequestStatusAccepted {
+		fields.Event = EventShareEnded
+		fields.Cause = CauseWorkspaceDeleted
+		fields.ExpiresAt = request.ShareExpiresAt.Time
+		c.sharesEnded.WithLabelValues(CauseWorkspaceDeleted).Inc()
+	}
+	c.logger.Info(ctx, "workspace access request closed, its workspace was deleted",
+		slog.F("access_request_id", request.ID),
+		slog.F("workspace_id", request.WorkspaceID),
+		slog.F("organization_id", request.OrganizationID),
+		slog.F("requester_id", request.RequesterID),
+		slog.F("event", fields.Event),
+	)
+	workspace, err := c.db.GetWorkspaceByID(ctx, request.WorkspaceID)
+	if err != nil {
+		c.logger.Warn(ctx, "read the deleted workspace of an access request", slog.F("access_request_id", request.ID), slog.Error(err))
+		return
+	}
+	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
+		Audit:            *c.auditor.Load(),
+		Log:              c.logger,
+		UserID:           uuid.Nil,
+		Time:             now,
+		Status:           http.StatusOK,
+		Action:           database.AuditActionWrite,
+		OrganizationID:   workspace.OrganizationID,
+		AdditionalFields: MarshalAuditFields(fields),
+		Old:              workspace.WorkspaceTable(),
+		New:              workspace.WorkspaceTable(),
 	})
 }
 
