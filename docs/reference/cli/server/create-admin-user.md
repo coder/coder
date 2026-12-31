@@ -43,7 +43,7 @@ Type of auth to use when connecting to postgres.
 | Environment | <code>$CODER_SSH_KEYGEN_ALGORITHM</code> |
 | Default     | <code>ed25519</code>                     |
 
-The algorithm to use for generating ssh keys. Accepted values are "ed25519", "ecdsa", or "rsa4096".
+The algorithm to use for generating ssh keys. Accepted values are "ed25519", "ecdsa", "ecdsa-p384", "ecdsa-p521", or "rsa4096".
 
 ### --username
 
