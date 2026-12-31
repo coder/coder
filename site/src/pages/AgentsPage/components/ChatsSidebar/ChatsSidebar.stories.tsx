@@ -1876,6 +1876,54 @@ export const SubagentsMenuToggle: Story = {
 	},
 };
 
+const manySubagentsParent = buildChat({
+	id: "root-many-subagents",
+	title: "Parent with many subagents",
+	updated_at: recentTimestamp,
+	children: Array.from({ length: 9 }, (_, index) =>
+		buildChat({
+			id: `many-subagent-${index + 1}`,
+			title: `Subagent ${index + 1}`,
+			parent_chat_id: "root-many-subagents",
+			root_chat_id: "root-many-subagents",
+		}),
+	),
+});
+
+// Viewing a subagent past the cap keeps it listed after the first five.
+export const ManySubagentsCapped: Story = {
+	args: { chats: [manySubagentsParent] },
+	parameters: {
+		reactRouter: reactRouterParameters({
+			location: {
+				path: "/agents/many-subagent-8",
+				pathParams: { agentId: "many-subagent-8" },
+			},
+			routing: agentsRouting,
+		}),
+	},
+};
+
+export const ManySubagentsShowAll: Story = {
+	args: { chats: [manySubagentsParent] },
+	parameters: {
+		reactRouter: reactRouterParameters({
+			location: {
+				path: "/agents/many-subagent-8",
+				pathParams: { agentId: "many-subagent-8" },
+			},
+			routing: agentsRouting,
+		}),
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			await within(canvasElement).findByRole("button", {
+				name: "Show 3 more subagents of Parent with many subagents",
+			}),
+		);
+	},
+};
+
 export const ArchivedChildChatRowHasCopyMenu: Story = {
 	args: {
 		chats: [
