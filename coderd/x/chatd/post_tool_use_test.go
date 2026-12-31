@@ -15,10 +15,12 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
@@ -194,6 +196,10 @@ func TestPostToolUseHookDynamicResult(t *testing.T) {
 	})
 	user, org, model := seedChatDependenciesWithProvider(t, db, "openai-compat", openAIURL)
 	var postCalls atomic.Int32
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	release := sync.OnceFunc(func() { close(releaseFirst) })
+	defer release()
 	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
 		var request agenthooks.Request
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
@@ -202,7 +208,17 @@ func TestPostToolUseHookDynamicResult(t *testing.T) {
 			require.NoError(t, err)
 			return
 		}
-		postCalls.Add(1)
+		// Hold the first hook until a retry also enters or is rejected.
+		if postCalls.Add(1) == 1 {
+			close(firstEntered)
+			select {
+			case <-releaseFirst:
+			case <-r.Context().Done():
+				return
+			}
+		} else {
+			release()
+		}
 		data := decodeHookData[agenthooks.PostToolUseData](t, request)
 		require.Equal(t, "call_dynamic_result", data.ToolUseID)
 		require.Equal(t, "my_dynamic_tool", data.ToolName)
@@ -231,7 +247,7 @@ func TestPostToolUseHookDynamicResult(t *testing.T) {
 		return err == nil && updated.Status == database.ChatStatusRequiresAction
 	}, testutil.IntervalFast)
 
-	err = server.SubmitToolResults(ctx, chatd.SubmitToolResultsOptions{
+	opts := chatd.SubmitToolResultsOptions{
 		ChatID:        chat.ID,
 		UserID:        user.ID,
 		ModelConfigID: model.ID,
@@ -239,20 +255,21 @@ func TestPostToolUseHookDynamicResult(t *testing.T) {
 			ToolCallID: "call_dynamic_result",
 			Output:     json.RawMessage(`{"answer":42}`),
 		}},
-	})
-	require.NoError(t, err)
-	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+	}
+	other := newHookTestServer(t, db, ps, consumer)
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- server.SubmitToolResults(ctx, opts) }()
+	testutil.TryReceive(ctx, t, firstEntered)
+	retryErr := other.SubmitToolResults(ctx, opts)
+	release()
+	firstErr := testutil.RequireReceive(ctx, t, firstDone)
+	t.Logf("first=%v retry=%v post_tool_use=%d", firstErr, retryErr, postCalls.Load())
 	require.Equal(t, int32(1), postCalls.Load())
+	require.NoError(t, firstErr)
+	require.ErrorIs(t, retryErr, chatd.ErrToolResultClaimConflict)
+	waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
 
-	err = server.SubmitToolResults(ctx, chatd.SubmitToolResultsOptions{
-		ChatID:        chat.ID,
-		UserID:        user.ID,
-		ModelConfigID: model.ID,
-		Results: []codersdk.ToolResult{{
-			ToolCallID: "call_dynamic_result",
-			Output:     json.RawMessage(`{"answer":42}`),
-		}},
-	})
+	err = server.SubmitToolResults(ctx, opts)
 	require.Error(t, err)
 	require.Equal(t, int32(1), postCalls.Load())
 	var notices int
@@ -262,6 +279,82 @@ func TestPostToolUseHookDynamicResult(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, notices)
+}
+
+func TestPostToolUseHookDynamicInterruptedSubmission(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, ps := dbtestutil.NewDB(t)
+	user, org, model := seedChatDependencies(t, db)
+	chat := dbgen.Chat(t, db, database.Chat{
+		OrganizationID:    org.ID,
+		OwnerID:           user.ID,
+		LastModelConfigID: model.ID,
+		Status:            database.ChatStatusRunning,
+		DynamicTools:      nullRawMessage(dynamicToolJSON(t, "lookup")),
+	})
+	machine := chatstate.NewChatMachine(db, ps, chat.ID)
+	// Reuse the call ID so validating the ID alone cannot reject the old result.
+	call := assistantMessageForTest(t, []codersdk.ChatMessagePart{
+		codersdk.ChatMessageToolCall("call_lookup", "lookup", json.RawMessage(`{}`)),
+	}, model.ID)
+	enter := func() {
+		t.Helper()
+		_, err := machine.Update(ctx, func(tx *chatstate.Tx, _ database.Store, _ *chatstate.ChatSnapshot) error {
+			if _, err := tx.CommitStep(chatstate.CommitStepInput{Messages: []chatstate.Message{call}}); err != nil {
+				return err
+			}
+			_, err := tx.EnterRequiresAction(chatstate.EnterRequiresActionInput{})
+			return err
+		})
+		require.NoError(t, err)
+	}
+
+	entered := make(chan chan struct{}, 2)
+	consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
+		var request agenthooks.Request
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+		require.Equal(t, agenthooks.EventPostToolUse, request.Type)
+		release := make(chan struct{})
+		entered <- release
+		select {
+		case <-release:
+			_, _ = w.Write([]byte(`{}`))
+		case <-r.Context().Done():
+		}
+	})
+	server := newHookTestServer(t, db, ps, consumer)
+	submit := func(output string) (chan struct{}, <-chan error) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() {
+			done <- server.SubmitToolResults(ctx, chatd.SubmitToolResultsOptions{
+				ChatID:  chat.ID,
+				UserID:  user.ID,
+				Results: []codersdk.ToolResult{{ToolCallID: "call_lookup", Output: json.RawMessage(output)}},
+			})
+		}()
+		return testutil.RequireReceive(ctx, t, entered), done
+	}
+
+	enter()
+	releaseOld, oldDone := submit(`"old"`)
+	_, interrupted, err := server.InterruptChat(ctx, chat)
+	require.NoError(t, err)
+	require.True(t, interrupted)
+	enter()
+	releaseNew, newDone := submit(`"new"`)
+
+	// The old completion must neither commit its result nor release the new claim.
+	close(releaseOld)
+	require.ErrorIs(t, testutil.RequireReceive(ctx, t, oldDone), chatd.ErrToolResultClaimConflict)
+	close(releaseNew)
+	require.NoError(t, testutil.RequireReceive(ctx, t, newDone))
+	parts := chatToolParts(ctx, t, db, chat.ID)
+	require.Len(t, parts, 4)
+	require.True(t, parts[1].IsError)
+	require.JSONEq(t, `"new"`, string(parts[3].Result))
 }
 
 func TestPostToolUseHookDynamicFailureRejectsSubmission(t *testing.T) {

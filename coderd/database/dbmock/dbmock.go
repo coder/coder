@@ -11204,6 +11204,20 @@ func (mr *MockStoreMockRecorder) ReindexStaleChatMessagesSearchTsv(ctx, batchSiz
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReindexStaleChatMessagesSearchTsv", reflect.TypeOf((*MockStore)(nil).ReindexStaleChatMessagesSearchTsv), ctx, batchSize)
 }
 
+// ReleaseChatToolResults mocks base method.
+func (m *MockStore) ReleaseChatToolResults(ctx context.Context, arg database.ReleaseChatToolResultsParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseChatToolResults", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReleaseChatToolResults indicates an expected call of ReleaseChatToolResults.
+func (mr *MockStoreMockRecorder) ReleaseChatToolResults(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseChatToolResults", reflect.TypeOf((*MockStore)(nil).ReleaseChatToolResults), ctx, arg)
+}
+
 // ReleaseExternalAuthLinkRefreshLease mocks base method.
 func (m *MockStore) ReleaseExternalAuthLinkRefreshLease(ctx context.Context, arg database.ReleaseExternalAuthLinkRefreshLeaseParams) error {
 	m.ctrl.T.Helper()
@@ -11519,6 +11533,21 @@ func (m *MockStore) TryAcquireLock(ctx context.Context, pgTryAdvisoryXactLock in
 func (mr *MockStoreMockRecorder) TryAcquireLock(ctx, pgTryAdvisoryXactLock any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TryAcquireLock", reflect.TypeOf((*MockStore)(nil).TryAcquireLock), ctx, pgTryAdvisoryXactLock)
+}
+
+// TryClaimChatToolResults mocks base method.
+func (m *MockStore) TryClaimChatToolResults(ctx context.Context, arg database.TryClaimChatToolResultsParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TryClaimChatToolResults", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// TryClaimChatToolResults indicates an expected call of TryClaimChatToolResults.
+func (mr *MockStoreMockRecorder) TryClaimChatToolResults(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TryClaimChatToolResults", reflect.TypeOf((*MockStore)(nil).TryClaimChatToolResults), ctx, arg)
 }
 
 // UnarchiveChatByID mocks base method.

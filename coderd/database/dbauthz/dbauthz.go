@@ -8332,6 +8332,13 @@ func (q *querier) ReindexStaleChatMessagesSearchTsv(ctx context.Context, batchSi
 	return q.db.ReindexStaleChatMessagesSearchTsv(ctx, batchSize)
 }
 
+func (q *querier) ReleaseChatToolResults(ctx context.Context, arg database.ReleaseChatToolResultsParams) error {
+	if err := q.authorizeChatByID(ctx, arg.ID, policy.ActionUpdate); err != nil {
+		return err
+	}
+	return q.db.ReleaseChatToolResults(ctx, arg)
+}
+
 func (q *querier) ReleaseExternalAuthLinkRefreshLease(ctx context.Context, arg database.ReleaseExternalAuthLinkRefreshLeaseParams) error {
 	fetch := func(ctx context.Context, arg database.ReleaseExternalAuthLinkRefreshLeaseParams) (database.ExternalAuthLink, error) {
 		return q.db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{UserID: arg.UserID, ProviderID: arg.ProviderID})
@@ -8491,6 +8498,13 @@ func (q *querier) TerminateChatAutomationMCPSubscription(ctx context.Context, ar
 
 func (q *querier) TryAcquireLock(ctx context.Context, id int64) (bool, error) {
 	return q.db.TryAcquireLock(ctx, id)
+}
+
+func (q *querier) TryClaimChatToolResults(ctx context.Context, arg database.TryClaimChatToolResultsParams) (int64, error) {
+	if err := q.authorizeChatByID(ctx, arg.ID, policy.ActionUpdate); err != nil {
+		return 0, err
+	}
+	return q.db.TryClaimChatToolResults(ctx, arg)
 }
 
 func (q *querier) UnarchiveChatByID(ctx context.Context, id uuid.UUID) ([]database.Chat, error) {

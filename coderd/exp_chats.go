@@ -9935,6 +9935,10 @@ func (api *API) postChatToolResults(rw http.ResponseWriter, r *http.Request) {
 			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 				Message: "Cannot submit tool results to an archived chat.",
 			})
+		case errors.Is(err, chatd.ErrToolResultClaimConflict):
+			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+				Message: "Tool results are already being submitted or the pending tool calls have changed.",
+			})
 		case errors.As(err, &conflictErr):
 			httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
 				Message: "Chat is not waiting for tool results.",

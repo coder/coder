@@ -946,6 +946,7 @@ func (q *sqlQuerier) GetAuthorizedChats(ctx context.Context, arg GetChatsParams,
 			&i.Chat.TitleSource,
 			&i.Chat.TitleUpdatedAt,
 			&i.Chat.AutomationID,
+			&i.Chat.ToolResultClaimID,
 			&i.HasUnread); err != nil {
 			return nil, err
 		}
@@ -1031,7 +1032,8 @@ func (q *sqlQuerier) GetAuthorizedChatsByChatFileID(ctx context.Context, fileID 
 			&i.CompactionRequestedAt,
 			&i.TitleSource,
 			&i.TitleUpdatedAt,
-			&i.AutomationID); err != nil {
+			&i.AutomationID,
+			&i.ToolResultClaimID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

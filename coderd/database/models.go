@@ -5955,6 +5955,7 @@ type Chat struct {
 	TitleSource              ChatTitleSource         `db:"title_source" json:"title_source"`
 	TitleUpdatedAt           time.Time               `db:"title_updated_at" json:"title_updated_at"`
 	AutomationID             uuid.NullUUID           `db:"automation_id" json:"automation_id"`
+	ToolResultClaimID        uuid.NullUUID           `db:"tool_result_claim_id" json:"tool_result_claim_id"`
 }
 
 // Saved prompts that Coder sends to a chat as their owner when the automation runs.
@@ -6387,6 +6388,8 @@ type ChatTable struct {
 	TitleUpdatedAt time.Time `db:"title_updated_at" json:"title_updated_at"`
 	// Chat automation whose run created this chat. Not a foreign key: it stays after the automation is deleted.
 	AutomationID uuid.NullUUID `db:"automation_id" json:"automation_id"`
+	// Submission dispatching hooks for the current pending tool calls.
+	ToolResultClaimID uuid.NullUUID `db:"tool_result_claim_id" json:"tool_result_claim_id"`
 }
 
 type ChatUsageLimitConfig struct {

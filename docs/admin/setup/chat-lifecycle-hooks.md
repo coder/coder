@@ -172,13 +172,15 @@ Coder treats a timeout, connection failure, non-`2xx` response, malformed respon
 A failure during generation moves the chat to the error state and records the dispatch ID in its error details.
 A failed prompt dispatch for an existing idle chat can also move that chat to the error state even though the API request is rejected.
 If the first `user_prompt_submit` dispatch fails during chat creation, Coder rejects the request and doesn't create the chat.
+
+While Coder processes results for pending tool calls, a retry for the same calls returns HTTP `409 Conflict` without another `post_tool_use` dispatch.
 If `post_tool_use` fails for a client-submitted tool result, Coder rejects the submission without committing the results, and the client can resubmit them after the consumer recovers.
 If a hook dispatch fails after Coder has already executed one or more tools in a batch, Coder commits the tool results first so the transcript reflects the completed side effects, then moves the chat to the error state.
 This covers a failed `post_tool_use` for an executed tool and a failed `user_prompt_submit` for a subagent spawn, where the spawn is refused but the tools that ran alongside it keep their results.
 
 Dispatch precedes persistence, so a delivered event doesn't guarantee that the operation commits.
-Coder checks admission before dispatching, but concurrent requests can still fail admission afterward, for example two sends racing for the last queue slot or duplicate submissions of the same tool results.
-The consumer then observes an event for a request that Coder rejects, and the rejected request doesn't persist a prompt or tool result.
+Coder checks admission before dispatch, but two prompts can still compete for the last queue slot.
+Your consumer can receive `user_prompt_submit` for both prompts even though Coder rejects one.
 Treat events as attempt notifications rather than proof of a committed operation, and key idempotent tool-event processing on `tool_use_id`.
 
 Each `coderd` replica runs at most 256 dispatches at once and waits up to 250&nbsp;ms for a free slot.
