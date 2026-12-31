@@ -14,6 +14,15 @@ import (
 type Recorder interface {
 	// RecordInterception records metadata about an interception with an upstream AI provider.
 	RecordInterception(ctx context.Context, req *InterceptionRecord) error
+	UsageRecorder
+}
+
+// UsageRecorder is the part of [Recorder] that records what happens during an
+// interception, after the interception itself has been recorded. Interceptors
+// receive a UsageRecorder because the request handler records the interception
+// synchronously before the interceptor runs, so that a failure to record it can
+// fail the request.
+type UsageRecorder interface {
 	// RecordInterceptionEnded records that given interception has completed.
 	RecordInterceptionEnded(ctx context.Context, req *InterceptionRecordEnded) error
 	// RecordTokenUsage records the tokens used in an interception with an upstream AI provider.

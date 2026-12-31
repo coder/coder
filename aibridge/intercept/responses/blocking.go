@@ -73,7 +73,7 @@ func buildBlockingInterceptor(
 	}
 }
 
-func (i *BlockingResponsesInterceptor) Setup(logger slog.Logger, rec recorder.Recorder, mcpProxy mcp.ServerProxier) {
+func (i *BlockingResponsesInterceptor) Setup(logger slog.Logger, rec recorder.UsageRecorder, mcpProxy mcp.ServerProxier) {
 	i.responsesInterceptionBase.Setup(logger.Named("blocking"), rec, mcpProxy)
 }
 

@@ -60,7 +60,7 @@ type responsesInterceptionBase struct {
 	logger slog.Logger
 	tracer trace.Tracer
 
-	recorder recorder.Recorder
+	recorder recorder.UsageRecorder
 	mcpProxy mcp.ServerProxier
 }
 
@@ -143,7 +143,7 @@ func (i *responsesInterceptionBase) Credential() credential.Credential {
 	return i.cred
 }
 
-func (i *responsesInterceptionBase) Setup(logger slog.Logger, rec recorder.Recorder, mcpProxy mcp.ServerProxier) {
+func (i *responsesInterceptionBase) Setup(logger slog.Logger, rec recorder.UsageRecorder, mcpProxy mcp.ServerProxier) {
 	i.logger = logger.With(slog.F("model", i.Model()))
 	i.recorder = rec
 	i.mcpProxy = mcpProxy

@@ -57,7 +57,7 @@ func NewStreamingInterceptor(
 	}}
 }
 
-func (i *StreamingInterception) Setup(logger slog.Logger, rec recorder.Recorder, mcpProxy mcp.ServerProxier) {
+func (i *StreamingInterception) Setup(logger slog.Logger, rec recorder.UsageRecorder, mcpProxy mcp.ServerProxier) {
 	i.interceptionBase.Setup(logger.Named("streaming"), rec, mcpProxy)
 }
 

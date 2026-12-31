@@ -29,8 +29,10 @@ var ErrInvalidRecord = xerrors.New("invalid record")
 //
 // Refusal is not equally visible per record type: an interception is recorded
 // synchronously and its error fails the intercepted request, while every other
-// record is dispatched through [AsyncRecorder], which discards errors. This
-// recorder therefore logs each refusal itself.
+// record is dispatched through [AsyncRecorder], which discards errors. The
+// enclosing [LogRecorder] logs every refusal as a failed record either way.
+// This recorder also logs each refusal itself, naming the unset field as a
+// stable, low cardinality reason to alert on.
 type ValidatingRecorder struct {
 	logger  slog.Logger
 	wrapped Recorder

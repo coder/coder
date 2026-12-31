@@ -42,7 +42,7 @@ func NewTraceRecorder(tracer trace.Tracer, wrapped Recorder) *TraceRecorder {
 	return &TraceRecorder{tracer: tracer, wrapped: wrapped}
 }
 
-// WithTracing returns a [Decorator] which wraps a [Recorder] in a
+// WithTracing returns a [Middleware] which wraps a [Recorder] in a
 // [TraceRecorder], for composition by [ChainMiddleware]. As [TraceRecorder] documents, it
 // belongs last in a chain, immediately above the recorder whose work its spans
 // measure.
