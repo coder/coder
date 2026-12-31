@@ -22103,6 +22103,13 @@ func TestAIModelAllowedGroups(t *testing.T) {
 
 	require.NoError(t, db.DeleteAIModelAllowedGroups(ctx, model.ID))
 	require.Empty(t, allowed())
+
+	// A retired model keeps its entries, and no groups can be added to it.
+	require.NoError(t, insert(alpha.ID))
+	_, err = db.RetireAIModel(ctx, model.ID)
+	require.NoError(t, err)
+	require.NoError(t, insert(beta.ID))
+	require.Equal(t, []uuid.UUID{alpha.ID}, allowed())
 }
 
 // The group-side lookup lists only active models on providers that are not

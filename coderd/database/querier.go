@@ -1411,9 +1411,11 @@ type sqlcQuerier interface {
 	// organization already has an active model for the provider and model.
 	// Retired models do not block it.
 	InsertAIModel(ctx context.Context, arg InsertAIModelParams) (AIModel, error)
-	// Adds groups to a model's allowlist. Groups already on it keep their entry.
-	// The organization is taken from the model, so a group of another
-	// organization fails the group foreign key.
+	// Adds groups to the allowlist of an active model. Groups already on it keep
+	// their entry. The organization is taken from the model, so a group of another
+	// organization fails the group foreign key. Nothing is inserted for a retired
+	// or unknown model, and no error is returned, so callers that need to report
+	// that must check the model with GetAIModelByIDForUpdate first.
 	InsertAIModelAllowedGroups(ctx context.Context, arg InsertAIModelAllowedGroupsParams) error
 	// Sets a model's organization price by inserting a new row, which becomes the
 	// latest. A NULL price is unknown, and a row with every price NULL clears the

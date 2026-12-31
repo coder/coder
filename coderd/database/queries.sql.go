@@ -5236,6 +5236,7 @@ SELECT ai_models.id, group_ids.group_id, ai_models.organization_id
 FROM ai_models
 CROSS JOIN unnest($1::uuid[]) AS group_ids(group_id)
 WHERE ai_models.id = $2::uuid
+	AND ai_models.state = 'active'
 ON CONFLICT (ai_model_id, group_id) DO NOTHING
 `
 
@@ -5244,9 +5245,11 @@ type InsertAIModelAllowedGroupsParams struct {
 	AIModelID uuid.UUID   `db:"ai_model_id" json:"ai_model_id"`
 }
 
-// Adds groups to a model's allowlist. Groups already on it keep their entry.
-// The organization is taken from the model, so a group of another
-// organization fails the group foreign key.
+// Adds groups to the allowlist of an active model. Groups already on it keep
+// their entry. The organization is taken from the model, so a group of another
+// organization fails the group foreign key. Nothing is inserted for a retired
+// or unknown model, and no error is returned, so callers that need to report
+// that must check the model with GetAIModelByIDForUpdate first.
 func (q *sqlQuerier) InsertAIModelAllowedGroups(ctx context.Context, arg InsertAIModelAllowedGroupsParams) error {
 	_, err := q.db.ExecContext(ctx, insertAIModelAllowedGroups, pq.Array(arg.GroupIds), arg.AIModelID)
 	return err

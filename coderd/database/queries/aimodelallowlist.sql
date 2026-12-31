@@ -19,14 +19,17 @@ WHERE ai_model_allowed_groups.ai_model_id = @ai_model_id::uuid
 ORDER BY groups.name ASC;
 
 -- name: InsertAIModelAllowedGroups :exec
--- Adds groups to a model's allowlist. Groups already on it keep their entry.
--- The organization is taken from the model, so a group of another
--- organization fails the group foreign key.
+-- Adds groups to the allowlist of an active model. Groups already on it keep
+-- their entry. The organization is taken from the model, so a group of another
+-- organization fails the group foreign key. Nothing is inserted for a retired
+-- or unknown model, and no error is returned, so callers that need to report
+-- that must check the model with GetAIModelByIDForUpdate first.
 INSERT INTO ai_model_allowed_groups (ai_model_id, group_id, organization_id)
 SELECT ai_models.id, group_ids.group_id, ai_models.organization_id
 FROM ai_models
 CROSS JOIN unnest(@group_ids::uuid[]) AS group_ids(group_id)
 WHERE ai_models.id = @ai_model_id::uuid
+	AND ai_models.state = 'active'
 ON CONFLICT (ai_model_id, group_id) DO NOTHING;
 
 -- name: DeleteAIModelAllowedGroup :exec
