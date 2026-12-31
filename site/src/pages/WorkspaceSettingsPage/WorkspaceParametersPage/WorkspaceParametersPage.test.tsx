@@ -6,12 +6,14 @@ import * as browserStreamsModule from "#/api/browserStreams";
 import type * as TypesGen from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
+	MockDropdownParameter,
 	MockOutdatedStoppedWorkspaceRequireActiveVersion,
 	MockPreviewParameter1,
 	MockPreviewParameter2,
 	MockPreviewParameter4,
 	MockPreviewParameter7,
 	MockStoppedWorkspace,
+	MockSwitchParameter,
 	MockTemplateVersion2,
 	MockWorkspace,
 	MockWorkspaceBuild,
@@ -85,6 +87,72 @@ describe("WorkspaceParametersPage", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
+	});
+
+	it("does not send an empty value for a newly revealed dropdown", async () => {
+		const mockAdvanced: TypesGen.PreviewParameter = {
+			...MockSwitchParameter,
+			form_type: "checkbox",
+			value: { valid: true, value: "false" },
+		};
+		vi.mocked(API.getWorkspaceByOwnerAndName)
+			.mockReset()
+			.mockResolvedValue(MockStoppedWorkspace);
+		vi.spyOn(API, "getWorkspaceBuildParameters").mockResolvedValueOnce([]);
+		const [, mockPublisher] = mockDynamicParameterWebSocket();
+		renderWorkspaceParametersPage(
+			`/@${MockStoppedWorkspace.owner_name}/${MockStoppedWorkspace.name}/settings`,
+		);
+		await connectWithInitialParameters(mockPublisher, [mockAdvanced]);
+		await waitForLoaderToBeRemoved();
+
+		await act(async () => {
+			await userEvent.click(
+				screen.getByRole("checkbox", { name: mockAdvanced.display_name }),
+			);
+		});
+		await waitFor(() => {
+			expect(mockPublisher.clientSentData).toHaveLength(1);
+		});
+		await act(async () => {
+			mockPublisher.publishJson({
+				id: 0,
+				parameters: [
+					{ ...mockAdvanced, value: { valid: true, value: "true" } },
+					{
+						...MockDropdownParameter,
+						value: MockDropdownParameter.default_value,
+					},
+				],
+				diagnostics: [],
+			});
+		});
+
+		expect(
+			mockPublisher.clientSentData.map((request) =>
+				JSON.parse(String(request)),
+			),
+		).toEqual([
+			expect.objectContaining({ inputs: { [mockAdvanced.name]: "true" } }),
+		]);
+
+		await userEvent.click(
+			screen.getByRole("button", { name: "Update and start" }),
+		);
+		await waitFor(() =>
+			expect(API.postWorkspaceBuild).toHaveBeenCalledWith(
+				MockStoppedWorkspace.id,
+				expect.objectContaining({
+					rich_parameter_values: [
+						{ name: mockAdvanced.name, value: "true" },
+						{
+							name: MockDropdownParameter.name,
+							value: MockDropdownParameter.default_value.value,
+						},
+					],
+				}),
+			),
+		);
 	});
 
 	it("waits for and sends initial build parameters", async () => {
