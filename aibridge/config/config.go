@@ -109,6 +109,8 @@ type AWSBedrock struct {
 	//
 	// For mantle, it is required and must be the Messages API prefix without
 	// /v1/messages, e.g. https://bedrock-mantle.{region}.api.aws/anthropic.
+	// Other APIs replace a trailing vendor suffix with their own path. See
+	// the URL layout in package awssig.
 	BaseURL string
 	// RoleARN, when set, is assumed via STS before calling Bedrock. The base
 	// identity (static keys or the AWS SDK default credential chain, e.g.

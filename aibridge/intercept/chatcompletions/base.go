@@ -67,7 +67,7 @@ func (i *interceptionBase) newCompletionsService(ctx context.Context) openai.Cha
 		)
 	}
 	if i.bedrockMantle != nil {
-		base, err := awssig.BaseURLForModel(i.bedrockMantle.BaseURL, i.Model())
+		base, err := awssig.MantleBaseURL(i.bedrockMantle.BaseURL, i.Model())
 		if err != nil {
 			// Fail the request loudly: a malformed base URL is a provider
 			// misconfiguration, not a retryable upstream error.

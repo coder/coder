@@ -28,14 +28,14 @@ import (
 // and require MANTLE_LIVE_REGION to be set, so they never run in CI.
 //
 // Rather than pinning specific models, the test discovers the catalog from
-// the Mantle /v1/models endpoint and probes every model on the route its
-// vendor prefix implies. Mantle routes are vendor-namespaced (verified live
-// 2026-08-20):
-//   - anthropic.* -> /anthropic/v1/messages
-//   - openai.*    -> /openai/v1/responses
-//   - other       -> /v1/chat/completions (no vendor prefix)
+// the Mantle /v1/models endpoint and probes every model on the routes its
+// vendor prefix implies:
+//   - anthropic.*      -> /anthropic/v1/messages
+//   - openai.gpt-oss-* -> /v1/chat/completions and /v1/responses
+//   - other openai.*   -> /openai/v1/responses
+//   - other            -> /v1/chat/completions
 //
-// Every supported model must return 200 on its prefix-implied route (a
+// Every supported model must return 200 on its prefix-implied routes (a
 // re-run usually clears first-touch Marketplace provisioning failures).
 // Families Mantle serves only on routes the prefix rules cannot reach are
 // listed in mantleLiveUnsupportedFamilies and asserted to fail; if one starts
@@ -79,23 +79,24 @@ func TestMantleLive(t *testing.T) {
 		t.Run(model, func(t *testing.T) {
 			t.Parallel()
 
-			call := mantleLiveRequest(model)
-			status, respBody := mantleLiveDo(t, bridgeServer, call)
+			for _, call := range mantleLiveRequests(model) {
+				status, respBody := mantleLiveDo(t, bridgeServer, call)
 
-			if mantleLiveUnsupported(model) {
-				// These families are pinned to routes Mantle does not serve
-				// them on, so the bridge cannot reach them. If one starts
-				// passing, Mantle added the route and the model should move
-				// to the supported set (and the bridge prefix rules revisited).
-				if status == http.StatusOK {
-					t.Logf("UNSUPPORTED-NOW-WORKS: %s returned 200 via %s; remove from mantleLiveUnsupportedFamilies", model, call.path)
-					return
+				if mantleLiveUnsupported(model) {
+					// These families are pinned to routes Mantle does not serve
+					// them on, so the bridge cannot reach them. If one starts
+					// passing, Mantle added the route and the model should move
+					// to the supported set (and the bridge prefix rules revisited).
+					if status == http.StatusOK {
+						t.Logf("UNSUPPORTED-NOW-WORKS: %s returned 200 via %s; remove from mantleLiveUnsupportedFamilies", model, call.path)
+						continue
+					}
+					t.Logf("expected unsupported: %s via %s -> %d", model, call.path, status)
+					continue
 				}
-				t.Logf("expected unsupported: %s via %s -> %d", model, call.path, status)
-				return
-			}
 
-			require.Equal(t, http.StatusOK, status, "model %s via %s: %s", model, call.path, respBody)
+				require.Equal(t, http.StatusOK, status, "model %s via %s: %s", model, call.path, respBody)
+			}
 		})
 	}
 }
@@ -104,13 +105,10 @@ func TestMantleLive(t *testing.T) {
 // catalog advertises but the bridge cannot reach, because Mantle serves them
 // only on routes the prefix-based selection does not choose (verified live
 // 2026-08-20):
-//   - openai.gpt-oss-*:   Chat-Completions-only, and only on the root
-//     /v1/chat/completions route, but the openai. prefix selects /openai/v1.
 //   - google.gemma-4-*:   served on /openai/v1/responses, but the non-prefixed
 //     selection sends them to root /v1/chat/completions.
 //   - xai.grok-*:         same as gemma-4.
 var mantleLiveUnsupportedFamilies = []string{
-	"openai.gpt-oss",
 	"google.gemma-4",
 	"xai.grok",
 }
@@ -136,38 +134,46 @@ func mantleLiveDo(t *testing.T, bridgeServer *bridgeTestServer, call mantleLiveC
 	return resp.StatusCode, body
 }
 
-// mantleLiveRequest returns the bridge path and request body for the model's
-// vendor-prefix-implied route.
-func mantleLiveRequest(model string) mantleLiveCall {
+// mantleLiveRequests returns the bridge path and request body for each of
+// the model's vendor-prefix-implied routes.
+func mantleLiveRequests(model string) []mantleLiveCall {
+	messages := mantleLiveCall{
+		path: "/bedrock/v1/messages",
+		body: []byte(fmt.Sprintf(`{
+			"model": %q,
+			"anthropic_version": "bedrock-2023-05-31",
+			"max_tokens": 16,
+			"messages": [{"role": "user", "content": "Say OK"}]
+		}`, model)),
+	}
+	responses := mantleLiveCall{
+		path: "/bedrock/v1/responses",
+		body: []byte(fmt.Sprintf(`{
+			"model": %q,
+			"input": "Say OK",
+			"max_output_tokens": 32
+		}`, model)),
+	}
+	chatCompletions := mantleLiveCall{
+		path: "/bedrock/v1/chat/completions",
+		body: []byte(fmt.Sprintf(`{
+			"model": %q,
+			"messages": [{"role": "user", "content": "Say OK"}],
+			"max_completion_tokens": 16
+		}`, model)),
+	}
+
 	switch {
 	case strings.HasPrefix(model, "anthropic."):
-		return mantleLiveCall{
-			path: "/bedrock/v1/messages",
-			body: []byte(fmt.Sprintf(`{
-				"model": %q,
-				"anthropic_version": "bedrock-2023-05-31",
-				"max_tokens": 16,
-				"messages": [{"role": "user", "content": "Say OK"}]
-			}`, model)),
-		}
+		return []mantleLiveCall{messages}
+	case strings.HasPrefix(model, "openai.gpt-oss-"):
+		// GPT-OSS is the only family the bridge routes to the root /v1
+		// endpoint for both OpenAI APIs.
+		return []mantleLiveCall{chatCompletions, responses}
 	case strings.HasPrefix(model, "openai."):
-		return mantleLiveCall{
-			path: "/bedrock/v1/responses",
-			body: []byte(fmt.Sprintf(`{
-				"model": %q,
-				"input": "Say OK",
-				"max_output_tokens": 32
-			}`, model)),
-		}
+		return []mantleLiveCall{responses}
 	default:
-		return mantleLiveCall{
-			path: "/bedrock/v1/chat/completions",
-			body: []byte(fmt.Sprintf(`{
-				"model": %q,
-				"messages": [{"role": "user", "content": "Say OK"}],
-				"max_completion_tokens": 16
-			}`, model)),
-		}
+		return []mantleLiveCall{chatCompletions}
 	}
 }
 

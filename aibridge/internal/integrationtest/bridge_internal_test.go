@@ -699,80 +699,120 @@ func TestAWSBedrockIntegration(t *testing.T) {
 	t.Run("mantle/v1/messages", func(t *testing.T) {
 		t.Parallel()
 
-		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
-		t.Cleanup(cancel)
-
-		fix := fixtures.Parse(t, fixtures.AntSingleBuiltinTool)
-		upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
-
-		// Mantle needs only region + credentials for signing (no Model fields:
-		// the client supplies the model).
-		bedrockCfg := &config.AWSBedrock{
-			Region:          "us-west-2",
-			AccessKey:       "test-access-key",
-			AccessKeySecret: "test-secret-key",
-			BaseURL:         upstream.URL + "/anthropic", // Use the mock server.
-			Protocol:        config.BedrockProtocolMantle,
+		// Messages uses the base path as configured and preserves its escaping.
+		cases := []struct {
+			name        string
+			basePath    string
+			upstreamURI string
+		}{
+			{name: "aws_base", basePath: "/anthropic", upstreamURI: "/anthropic/v1/messages"},
+			{name: "custom_base", basePath: "/tenant%2Fone//", upstreamURI: "/tenant%2Fone/v1/messages"},
 		}
-		// The client's model must be forwarded unchanged.
-		wantModel := gjson.GetBytes(fix.Request(), "model").String()
-		require.NotEmpty(t, wantModel)
 
-		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
-		)
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 
-		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request())
-		require.NoError(t, err)
-		defer resp.Body.Close()
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+				t.Cleanup(cancel)
 
-		received := upstream.ReceivedRequests()
-		require.Len(t, received, 1)
+				fix := fixtures.Parse(t, fixtures.AntSingleBuiltinTool)
+				var gotURI string
+				response := testutil.NewFixtureResponse(fix)
+				response.OnRequest = func(r *http.Request, _ []byte) {
+					gotURI = r.RequestURI
+				}
+				upstream := testutil.NewMockUpstream(ctx, t, response)
 
-		// Native passthrough: /anthropic Messages path, model kept in the body
-		// unchanged.
-		require.Equal(t, "/anthropic/v1/messages", received[0].Path)
-		require.Equal(t, wantModel, gjson.GetBytes(received[0].Body, "model").String(),
-			"model should be forwarded unchanged")
+				// Mantle needs only region + credentials for signing (no Model fields:
+				// the client supplies the model).
+				bedrockCfg := &config.AWSBedrock{
+					Region:          "us-west-2",
+					AccessKey:       "test-access-key",
+					AccessKeySecret: "test-secret-key",
+					BaseURL:         upstream.URL + tc.basePath,
+					Protocol:        config.BedrockProtocolMantle,
+				}
+				// The client's model must be forwarded unchanged.
+				wantModel := gjson.GetBytes(fix.Request(), "model").String()
+				require.NotEmpty(t, wantModel)
 
-		// SigV4-signed for the configured region and the bedrock-mantle service.
-		authHeader := received[0].Header.Get("Authorization")
-		require.True(t, strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256"), "missing SigV4 auth: %q", authHeader)
-		require.Contains(t, authHeader, "/us-west-2/bedrock-mantle/aws4_request",
-			"signature must be scoped to the configured region and the bedrock-mantle service")
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
+					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
+				)
 
-		require.Contains(t, received[0].Header.Get("User-Agent"),
-			awssig.PRMUserAgent)
+				resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request())
+				require.NoError(t, err)
+				defer resp.Body.Close()
 
-		interceptions := bridgeServer.Recorder.RecordedInterceptions()
-		require.Len(t, interceptions, 1)
-		require.Equal(t, wantModel, interceptions[0].Model)
-		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+				received := upstream.ReceivedRequests()
+				require.Len(t, received, 1)
+
+				require.Equal(t, tc.upstreamURI, gotURI)
+				require.Equal(t, wantModel, gjson.GetBytes(received[0].Body, "model").String(),
+					"model should be forwarded unchanged")
+
+				// SigV4-signed for the configured region and the bedrock-mantle service.
+				authHeader := received[0].Header.Get("Authorization")
+				require.True(t, strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256"), "missing SigV4 auth: %q", authHeader)
+				require.Contains(t, authHeader, "/us-west-2/bedrock-mantle/aws4_request",
+					"signature must be scoped to the configured region and the bedrock-mantle service")
+
+				require.Contains(t, received[0].Header.Get("User-Agent"),
+					awssig.PRMUserAgent)
+
+				interceptions := bridgeServer.Recorder.RecordedInterceptions()
+				require.Len(t, interceptions, 1)
+				require.Equal(t, wantModel, interceptions[0].Model)
+				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+			})
+		}
 	})
 
 	t.Run("mantle OpenAI routes", func(t *testing.T) {
 		t.Parallel()
 
 		cases := []struct {
-			name         string
-			fixture      []byte
-			model        string
-			requestPath  string
-			upstreamPath string
+			name        string
+			fixture     []byte
+			model       string
+			basePath    string
+			requestPath string
+			upstreamURI string
 		}{
 			{
-				name:         "responses",
-				fixture:      fixtures.OaiResponsesBlockingSimple,
-				model:        "openai.gpt-5.6-luna",
-				requestPath:  "/bedrock/v1/responses",
-				upstreamPath: "/openai/v1/responses",
+				// The base path AWS documents for Mantle.
+				name:        "responses",
+				fixture:     fixtures.OaiResponsesBlockingSimple,
+				model:       "openai.gpt-5.6-luna",
+				basePath:    "/anthropic",
+				requestPath: "/bedrock/v1/responses",
+				upstreamURI: "/openai/v1/responses",
 			},
 			{
-				name:         "chat completions",
-				fixture:      fixtures.OaiChatSimple,
-				model:        "mistral.ministral-3-3b-instruct",
-				requestPath:  "/bedrock/v1/chat/completions",
-				upstreamPath: "/v1/chat/completions",
+				name:        "gpt_oss_responses",
+				fixture:     fixtures.OaiResponsesBlockingSimple,
+				model:       "openai.gpt-oss-120b",
+				basePath:    "/tenant%2Fone/anthropic/",
+				requestPath: "/bedrock/v1/responses",
+				upstreamURI: "/tenant%2Fone/v1/responses",
+			},
+			{
+				name:        "chat completions",
+				fixture:     fixtures.OaiChatSimple,
+				model:       "mistral.ministral-3-3b-instruct",
+				basePath:    "/tenant%2Fone/anthropic/",
+				requestPath: "/bedrock/v1/chat/completions",
+				upstreamURI: "/tenant%2Fone/v1/chat/completions",
+			},
+			{
+				// A custom proxy path without a vendor suffix is kept whole.
+				name:        "chat_completions_custom_base",
+				fixture:     fixtures.OaiChatSimple,
+				model:       "openai.gpt-5.6-luna",
+				basePath:    "/tenant%2Fone/",
+				requestPath: "/bedrock/v1/chat/completions",
+				upstreamURI: "/tenant%2Fone/openai/v1/chat/completions",
 			},
 		}
 
@@ -784,18 +824,23 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				t.Cleanup(cancel)
 
 				fix := fixtures.Parse(t, tc.fixture)
-				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+				var gotURI string
+				response := testutil.NewFixtureResponse(fix)
+				response.OnRequest = func(r *http.Request, _ []byte) {
+					gotURI = r.RequestURI
+				}
+				upstream := testutil.NewMockUpstream(ctx, t, response)
 				bedrockCfg := config.AWSBedrock{
 					Region:          "us-west-2",
 					AccessKey:       "test-access-key",
 					AccessKeySecret: "test-secret-key",
-					BaseURL:         upstream.URL,
+					BaseURL:         upstream.URL + tc.basePath,
 					Protocol:        config.BedrockProtocolMantle,
 				}
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
 					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{
 						Name:       config.ProviderBedrock,
-						BaseURL:    upstream.URL,
+						BaseURL:    upstream.URL + tc.basePath,
 						HTTPClient: upstream.Client(),
 					}, bedrockCfg)),
 				)
@@ -811,7 +856,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 
 				received := upstream.ReceivedRequests()
 				require.Len(t, received, 1)
-				require.Equal(t, tc.upstreamPath, received[0].Path, "upstream path should match expected")
+				require.Equal(t, tc.upstreamURI, gotURI, "upstream RequestURI should match expected")
 				require.Equal(t, tc.model, gjson.GetBytes(received[0].Body, "model").String(),
 					"model should be forwarded unchanged")
 
@@ -1132,9 +1177,11 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				route: "/v1/models", wantURI: "/v1/models", response: catalog,
 			},
 			{
-				name: "get model through proxy", basePath: "/tenant%2Fone/openai/v1/",
-				route: "/v1/models/openai.gpt-5.6-luna", wantURI: "/tenant%2Fone/v1/models/openai.gpt-5.6-luna",
-				response: `{"id":"openai.gpt-5.6-luna"}`,
+				name:     "get_model_through_proxy",
+				basePath: "/tenant%2Fone/openai/v1/",
+				route:    "/v1/models/org%2Fmodel",
+				wantURI:  "/tenant%2Fone/v1/models/org%2Fmodel",
+				response: `{"id":"org/model"}`,
 			},
 			{
 				name: "vendor-named prefix", basePath: "/openai/anthropic",
@@ -1156,8 +1203,26 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				clientAuth: http.Header{"Authorization": {"Basic dXNlcjpwYXNz"}},
 			},
 			{
-				name: "count tokens", basePath: "/anthropic",
-				route: "/v1/messages/count_tokens", wantURI: "/anthropic/v1/messages/count_tokens",
+				name:     "count_tokens_escaped_route",
+				basePath: "/anthropic",
+				route:    "/v1/messages/count%5Ftokens",
+				wantURI:  "/anthropic/v1/messages/count_tokens",
+				body:     `{"model":"anthropic.claude-sonnet-5","messages":[{"role":"user","content":"hi"}]}`,
+				response: `{"input_tokens":1}`,
+			},
+			{
+				name:     "count_tokens_custom_base",
+				basePath: "/mantle-prod///",
+				route:    "/v1/messages/count_tokens",
+				wantURI:  "/mantle-prod/v1/messages/count_tokens",
+				body:     `{"model":"anthropic.claude-sonnet-5","messages":[{"role":"user","content":"hi"}]}`,
+				response: `{"input_tokens":1}`,
+			},
+			{
+				// Token counting uses the base URL as configured, including a
+				// host root.
+				name:  "count tokens from root",
+				route: "/v1/messages/count_tokens", wantURI: "/v1/messages/count_tokens",
 				body:     `{"model":"anthropic.claude-sonnet-5","messages":[{"role":"user","content":"hi"}]}`,
 				response: `{"input_tokens":1}`,
 			},
