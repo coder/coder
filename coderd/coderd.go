@@ -719,6 +719,7 @@ func New(options *Options) *API {
 	api := &API{
 		ctx:           ctx,
 		cancel:        cancel,
+		websockets:    make(map[uint64]context.CancelFunc),
 		DeploymentID:  depID,
 		ID:            uuid.New(),
 		Options:       options,
@@ -2416,7 +2417,15 @@ type API struct {
 
 	WebsocketWaitMutex sync.Mutex
 	WebsocketWaitGroup sync.WaitGroup
-	derpCloseFunc      func()
+
+	// drainMu guards draining, websockets and nextWebsocketID. websockets holds
+	// the cancel function of every websocket registered by trackWebsocket.
+	drainMu         sync.Mutex
+	draining        bool
+	websockets      map[uint64]context.CancelFunc
+	nextWebsocketID uint64
+
+	derpCloseFunc func()
 
 	metricsCache          *metricscache.Cache
 	updateChecker         *updatecheck.Checker

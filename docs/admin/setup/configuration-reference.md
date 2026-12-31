@@ -260,6 +260,24 @@ Accepted values are "ed25519", "ecdsa", or "rsa4096".
 - YAML key: `sshKeygenAlgorithm`
 - Default value: `ed25519`
 
+### Shutdown drain period
+
+How long to keep serving after a stop signal before the server shuts down.
+During this period, the server refuses new agent RPC, client coordinate, tailnet RPC, and DERP map websockets with a 503 response, and closes the existing ones one at a time with an equal delay between them.
+Agents and clients then reconnect to other replicas, spread out over time.
+Other long-lived connections, such as embedded DERP and workspace app websockets, close when the shutdown ends.
+Readiness (/healthz) does not change.
+Set the termination grace period of the process above this value plus the time the shutdown takes.
+The Helm chart sets it to 60 seconds and does not expose it.
+The drain runs only on SIGTERM and SIGHUP, not on SIGINT or on Windows.
+Zero turns off the drain.
+
+- Type: `duration`
+- Environment variable: `CODER_SHUTDOWN_DRAIN_PERIOD`
+- CLI flag: [`--shutdown-drain-period`](../../reference/cli/server/index.md#--shutdown-drain-period)
+- YAML key: `shutdownDrainPeriod`
+- Default value: `0s`
+
 ### Support links
 
 Support links to display in the top right drop down menu.

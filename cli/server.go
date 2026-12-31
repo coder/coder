@@ -1410,6 +1410,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			// A stop signal lets work in flight (provisioner jobs, AI
 			// Gateway requests) complete. Every other exit cancels it.
 			waitForInFlightWork := false
+			var drainPeriod time.Duration
 			// Currently there is no way to ask the server to shut
 			// itself down, so any exit signal will result in a non-zero
 			// exit of the server.
@@ -1418,6 +1419,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			case <-stopCtx.Done():
 				exitErr = stopCtx.Err()
 				waitForInFlightWork = true
+				drainPeriod = vals.ShutdownDrainPeriod.Value()
 				cliui.Info(inv.Stdout, cliui.Bold("Stop caught, waiting for provisioner jobs and AI Gateway requests to complete and gracefully exiting. Use ctrl+\\ to force quit"))
 			case <-interruptCtx.Done():
 				exitErr = interruptCtx.Err()
@@ -1478,6 +1480,18 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 					}
 					r.Verbosef(inv, "Gracefully shut down provisioner daemon %d", id)
 				}()
+			}
+
+			// Keep serving while readiness fails and long-lived
+			// connections move to other replicas, spread over the period.
+			// New work is already stopped above, so a provisioner job or a
+			// chat that starts during the drain cannot be cut by the exit.
+			if drainPeriod > 0 {
+				// Fail readiness before announcing the drain, so that anything
+				// that waits for the message sees the new state.
+				coderAPI.BeginDrain(drainPeriod)
+				cliui.Infof(inv.Stdout, "Draining for %s...\n", drainPeriod)
+				time.Sleep(drainPeriod)
 			}
 
 			// Stop accepting new connections without interrupting
