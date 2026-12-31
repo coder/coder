@@ -73,6 +73,14 @@ Always prompt all parameters. Does not pull parameter values from active templat
 
 Whether the new template will be marked active.
 
+### --failure-ttl
+
+| Property | Value                 |
+|----------|-----------------------|
+| Type     | <code>duration</code> |
+
+Set how long Coder waits after a failed start before stopping the workspace, even with --activate=false. Use at least 1m, or 0s to disable cleanup. Omit the flag to keep the current setting. Cleanup is off by default for new templates. Requires Advanced Template Scheduling.
+
 ### --private
 
 | Property | Value             |

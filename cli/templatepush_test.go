@@ -82,6 +82,15 @@ func TestTemplatePush(t *testing.T) {
 		require.Equal(t, "example", templateVersions[1].Name)
 	})
 
+	t.Run("FailureTTLOnAGPL", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, nil)
+		coderdtest.CreateFirstUser(t, client)
+		inv, root := clitest.New(t, "templates", "push", "example", "--failure-ttl=0s", "--directory=-")
+		clitest.SetupConfig(t, client, root)
+		require.ErrorContains(t, inv.Run(), "appears to be an AGPL deployment")
+	})
+
 	t.Run("Private", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
