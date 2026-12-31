@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
+import { useRef } from "react";
 import { Link as RouterLink } from "react-router";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Button } from "#/components/Button/Button";
@@ -9,6 +10,7 @@ import {
 	ChartTooltip,
 	ChartTooltipContent,
 	chartActiveDot,
+	useYAxisWidth,
 } from "#/components/Chart/Chart";
 import {
 	Collapsible,
@@ -63,6 +65,14 @@ const formatDayRange = (start: string, end: string) => {
 	})} to ${formatDate(endDate, options)}`;
 };
 
+// Abbreviate large counts (50K, 1M) to keep the axis narrow on small screens.
+// Two decimals keep labels such as 0.25 and 2.25K equal to their gridlines. The
+// tooltip and data table show exact counts.
+const compactNumber = new Intl.NumberFormat("en-US", {
+	notation: "compact",
+	maximumFractionDigits: 2,
+});
+
 type UserEngagementChartProps = {
 	data: UserEngagementDay[] | undefined;
 };
@@ -74,6 +84,9 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 		data && data.length > 0
 			? formatDayRange(data[0].date, data[data.length - 1].date)
 			: undefined;
+	const chartRef = useRef<HTMLDivElement>(null);
+	const yAxisTickMargin = 12;
+	const yAxisWidth = useYAxisWidth(chartRef, yAxisTickMargin);
 
 	return (
 		<section className="border rounded">
@@ -121,7 +134,7 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 						Daily engaged users, {range}
 					</p>
 				)}
-				<div className="h-64">
+				<div className="h-64" ref={chartRef}>
 					{data ? (
 						data.length > 0 ? (
 							<ChartContainer
@@ -161,11 +174,12 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 									/>
 									<YAxis
 										dataKey="users"
+										width={yAxisWidth}
 										tickLine={false}
 										axisLine={false}
-										tickMargin={12}
+										tickMargin={yAxisTickMargin}
 										tickFormatter={(value: number) => {
-											return value === 0 ? "" : value.toLocaleString();
+											return value === 0 ? "" : compactNumber.format(value);
 										}}
 									/>
 									<ChartTooltip

@@ -23,6 +23,20 @@ type Story = StoryObj<typeof UserEngagementChart>;
 
 export const Loaded: Story = {};
 
+// Large counts are abbreviated (250K, 1M) so the y-axis stays narrow on phones.
+export const LargeValues: Story = {
+	parameters: {
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	args: {
+		data: [
+			{ date: "1/1/2024", users: 400000 },
+			{ date: "1/2/2024", users: 1000000 },
+			{ date: "1/3/2024", users: 600000 },
+		],
+	},
+};
+
 export const KeyboardHighlight: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);

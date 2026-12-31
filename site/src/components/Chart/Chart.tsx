@@ -15,6 +15,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { flushSync } from "react-dom";
 import * as RechartsPrimitive from "recharts";
 import { formatDate } from "#/utils/time";
 
@@ -176,6 +177,81 @@ export function getDailyChartDescription(
 			second: undefined,
 		});
 	return `${summary} from ${format(dates[0])} to ${format(dates[dates.length - 1])}. ${hint}`;
+}
+
+// recharts draws a y-axis tick label this far from the plot: the tick line
+// length (6px by default, kept even when `tickLine` is false) plus `tickMargin`.
+const yAxisTickSize = 6;
+// The recharts 2 `YAxis` default width. An explicit `width={undefined}` renders
+// NaN coordinates instead of falling back to it.
+const defaultYAxisWidth = 60;
+
+/**
+ * Returns a `YAxis` width that fits the widest tick label rendered inside
+ * `containerRef`, instead of recharts 2's fixed 60px, which it returns until
+ * labels can be measured.
+ */
+export function useYAxisWidth(
+	containerRef: React.RefObject<HTMLElement | null>,
+	tickMargin: number,
+): number {
+	const [width, setWidth] = useState(defaultYAxisWidth);
+
+	useEffect(() => {
+		const container = containerRef.current;
+		if (!container) {
+			return;
+		}
+
+		const measure = () => {
+			const labels = container.querySelectorAll<SVGTextElement>(
+				".recharts-yAxis .recharts-cartesian-axis-tick-value",
+			);
+			let widest = 0;
+			for (const label of labels) {
+				// jsdom does not implement getBBox.
+				if (typeof label.getBBox !== "function") {
+					return;
+				}
+				widest = Math.max(widest, label.getBBox().width);
+			}
+			// No labels yet, all labels empty, or the chart is hidden.
+			if (widest === 0) {
+				return;
+			}
+			setWidth(Math.ceil(widest) + yAxisTickSize + tickMargin);
+		};
+
+		// Labels render after ResponsiveContainer sizes itself and change with the
+		// data. Ticks depend on the chart height, not this width, so one update
+		// settles it.
+		const observer = new MutationObserver(() => {
+			// Commit the new width before the browser paints the chart at the
+			// default width.
+			flushSync(measure);
+		});
+		observer.observe(container, {
+			childList: true,
+			subtree: true,
+			characterData: true,
+		});
+		measure();
+		// A late web font load changes label widths without a DOM change. jsdom
+		// has no `document.fonts.ready`.
+		let active = true;
+		void document.fonts?.ready?.then(() => {
+			if (active) {
+				measure();
+			}
+		});
+
+		return () => {
+			active = false;
+			observer.disconnect();
+		};
+	}, [containerRef, tickMargin]);
+
+	return width;
 }
 
 type ChartActivePointProps = {
