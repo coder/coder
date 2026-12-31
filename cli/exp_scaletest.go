@@ -1575,6 +1575,18 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 				return err
 			}
 
+			// Keep --target-workspaces indices relative to all matching workspaces.
+			selectedCount := len(workspaces)
+			workspaces = slices.DeleteFunc(workspaces, func(workspace codersdk.Workspace) bool {
+				return workspace.LatestBuild.Status != codersdk.WorkspaceStatusRunning
+			})
+			if skipped := selectedCount - len(workspaces); skipped > 0 {
+				cliui.Warnf(inv.Stderr, "skipped %d workspace(s) that are not running", skipped)
+			}
+			if len(workspaces) == 0 {
+				return xerrors.New("no running scaletest workspaces in the selected range")
+			}
+
 			appHost, err := client.AppHost(ctx)
 			if err != nil {
 				return xerrors.Errorf("get app host: %w", err)

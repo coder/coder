@@ -96,6 +96,10 @@ Traffic generation can be parametrized:
 1. Store provisioning results in JSON format.
 1. Expose a dedicated Prometheus address (`--scaletest-prometheus-address`) for scaletest-specific metrics.
 
+`workspace-traffic` applies `--target-workspaces` before filtering by latest build status.
+It logs how many workspaces in the selected range it skipped because they were not running.
+If none are running, the command exits with an error.
+
 The `workspace-traffic` supports also other modes - SSH traffic, workspace app:
 
 1. For SSH traffic: Use `--ssh` flag to generate SSH traffic instead of Web Terminal.
