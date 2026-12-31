@@ -1,6 +1,7 @@
 package codersdk_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,6 +9,8 @@ import (
 	"net/url"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -406,5 +409,36 @@ func TestResolveWorkspace(t *testing.T) {
 				require.NoError(t, err)
 			})
 		}
+	})
+}
+
+func TestUpdateWorkspaceUsageWithBodyContext(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitShort)
+		origin, err := url.Parse("https://coder.example.com")
+		require.NoError(t, err)
+
+		// The server never answers, so only the context of a post ends it.
+		client := codersdk.New(origin, codersdk.WithHTTPClient(&http.Client{
+			Transport: testutil.RoundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				select {
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}),
+		}))
+
+		sessionCtx, endSession := context.WithCancel(ctx)
+		start := time.Now()
+		stop := client.UpdateWorkspaceUsageWithBodyContext(sessionCtx, uuid.New(), codersdk.PostWorkspaceUsageRequest{})
+		require.Zero(t, time.Since(start), "the session waited for the first post")
+
+		endSession()
+		stop()
+		require.Equal(t, 5*time.Second, time.Since(start), "the first post ends with its own timeout, and stop waits for it")
 	})
 }
