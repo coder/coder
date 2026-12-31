@@ -1286,7 +1286,7 @@ describe("ChatsSidebar subagents", () => {
 		server.use(
 			http.get("/api/experimental/chats/projects", () => HttpResponse.json([])),
 		);
-		const subagent = buildChat({
+		const mockSubagent = buildChat({
 			id: "subagent",
 			title: "Review subagent",
 			parent_chat_id: "parent",
@@ -1303,7 +1303,7 @@ describe("ChatsSidebar subagents", () => {
 									buildChat({
 										id: "parent",
 										title: "Parent chat",
-										children: [subagent],
+										children: [mockSubagent],
 									}),
 									buildChat({ id: "other", title: "Other chat" }),
 								]}

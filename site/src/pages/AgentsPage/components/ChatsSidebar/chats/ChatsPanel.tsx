@@ -317,10 +317,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		movePinnedChat(String(source.id), source.index);
 	};
 
-	// Opening a subagent expands its ancestors so it is visible. Ancestors
-	// expanded this way collapse again when the user opens a chat outside
-	// them, unless the user toggled them in between. Runs only when
-	// activeChatId changes, so a collapse made while viewing a chat is kept.
+	// Ancestors expanded to reveal the active chat collapse again once the
+	// user opens a chat outside them, unless the user toggled them first. A
+	// collapse made while viewing a chat is kept.
 	const [seenActiveChatId, setSeenActiveChatId] = useState<string>();
 	const [autoExpandedIds, setAutoExpandedIds] = useState<ReadonlySet<string>>(
 		new Set(),
@@ -402,9 +401,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	const toggleExpanded = (chatID: string) => {
 		setExpandedById((prev) => ({ ...prev, [chatID]: !prev[chatID] }));
 		setAutoExpandedIds((prev) => {
-			if (!prev.has(chatID)) {
-				return prev;
-			}
 			const next = new Set(prev);
 			next.delete(chatID);
 			return next;
