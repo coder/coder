@@ -128,6 +128,28 @@ export const MockEventChatAutomation: ChatAutomation = {
 	},
 };
 
+/** A Coder event automation that the MCP server stopped sending events to. */
+export const MockStoppedEventChatAutomation: ChatAutomation = {
+	...MockEventChatAutomation,
+	id: "chat-needs-input",
+	name: "Chat needs input",
+	prompt: "Tell me when a chat waits for my input.",
+	event: {
+		mcp_server_config_id: "coder-mcp",
+		event_name: "chat.status_changed",
+		arguments: {},
+		delivery: "poll",
+		state: "terminated",
+	},
+	last_run: {
+		at: "2026-12-17T10:00:00Z",
+		outcome: "refused",
+		reason: "mcp_forbidden",
+		chat_id: null,
+		unaccepted_count: 1,
+	},
+};
+
 export const mockChatCost = (
 	chatId: string,
 	totalCostMicros = 0,

@@ -21,6 +21,7 @@ import type {
 	AuthorizationResponse,
 	ChatAutomation,
 	ChatAutomationRunResult,
+	Experiment,
 	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
@@ -32,6 +33,7 @@ import {
 	MockEventChatAutomation,
 	MockNewChatAutomation,
 	MockSecondOrganizationAutomation,
+	MockStoppedEventChatAutomation,
 } from "#/testHelpers/chatEntities";
 import {
 	MockAppearanceConfig,
@@ -73,12 +75,14 @@ const renderPage = (
 		queryClient = createTestQueryClient(),
 		initialFilter = "",
 		authorize,
+		experiments = [],
 	}: {
 		queryClient?: QueryClient;
 		initialFilter?: string;
 		authorize?: (
 			checks: AuthorizationRequest["checks"],
 		) => Response | Promise<Response>;
+		experiments?: Experiment[];
 	} = {},
 ) => {
 	const checked: AuthorizationRequest["checks"][] = [];
@@ -110,6 +114,7 @@ const renderPage = (
 				element: <div />,
 			},
 			{ path: "/agents/:chatId", element: <div /> },
+			{ path: "/agents/settings/mcp-events", element: <div /> },
 			{ path: "/agents", element: <div /> },
 		],
 		{
@@ -128,7 +133,9 @@ const renderPage = (
 					<DashboardContext.Provider
 						value={{
 							entitlements: MockEntitlements,
-							experiments: enabled ? ["chat-automations"] : [],
+							experiments: enabled
+								? ["chat-automations", ...experiments]
+								: experiments,
 							appearance: MockAppearanceConfig,
 							buildInfo: MockBuildInfo,
 							organizations,
@@ -453,6 +460,35 @@ it("navigates to the target chat, editor, and creation page", async () => {
 		expect(router.state.location.pathname).toBe("/agents/automations/new"),
 	);
 	expect(router.state.location.search).toBe("?archived=archived");
+});
+
+it("links the owner of a stopped Coder event automation to their MCP event settings", async () => {
+	const user = userEvent.setup();
+	server.use(
+		http.get(endpoint, ({ params }) =>
+			HttpResponse.json(
+				params.organizationId === MockDefaultOrganization.id
+					? [MockStoppedEventChatAutomation]
+					: [],
+			),
+		),
+	);
+	const { router } = renderPage(
+		true,
+		{},
+		{ experiments: ["mcp-server-producer-events"] },
+	);
+
+	await user.hover(await screen.findByRole("button", { name: "Failed" }));
+	await user.click(
+		await screen.findByRole("link", { name: "Open MCP events settings" }),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/settings/mcp-events"),
+	);
+	expect(router.state.location.search).toBe(
+		`?org=${MockDefaultOrganization.name}`,
+	);
 });
 
 it.each([

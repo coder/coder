@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import {
@@ -9,13 +9,17 @@ import { Loader } from "#/components/Loader/Loader";
 import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
 import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useSearchParamsKey } from "#/hooks/useSearchParamsKey";
 import {
 	getMemberOrganizations,
 	useDashboard,
 } from "#/modules/dashboard/useDashboard";
 import { MCPEventTypeGroups } from "#/modules/mcpEvents/MCPEventTypeGroups";
 import { RequirePermission } from "#/modules/permissions/RequirePermission";
-import { selectModelOrganization } from "#/pages/AISettingsPage/ModelsPage/organizationModels";
+import {
+	modelOrganizationSearchParam,
+	selectModelOrganization,
+} from "#/pages/AISettingsPage/ModelsPage/organizationModels";
 import { QueryErrorAlert } from "../../components/QueryErrorAlert";
 import { SectionHeader } from "../../components/SectionHeader";
 
@@ -24,12 +28,13 @@ const AgentSettingsMCPEventsPage: React.FC = () => {
 	const { user } = useAuthenticated();
 	const { experiments, organizations } = useDashboard();
 	const memberOrganizations = getMemberOrganizations(organizations, user);
-	const [selectedOrganizationName, setSelectedOrganizationName] = useState<
-		string | null
-	>(null);
+	const organizationParam = useSearchParamsKey({
+		key: modelOrganizationSearchParam,
+		replace: false,
+	});
 	const selected = selectModelOrganization(
 		memberOrganizations,
-		selectedOrganizationName,
+		organizationParam.value,
 	).organization;
 
 	return (
@@ -48,7 +53,7 @@ const AgentSettingsMCPEventsPage: React.FC = () => {
 								organizations={memberOrganizations}
 								organization={selected}
 								onChange={(organization) =>
-									setSelectedOrganizationName(organization.name)
+									organizationParam.setValue(organization.name)
 								}
 								showLabel={false}
 							/>

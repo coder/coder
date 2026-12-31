@@ -6,6 +6,7 @@ import { API } from "#/api/api";
 import type * as DashboardModule from "#/modules/dashboard/useDashboard";
 import {
 	MockOrganization,
+	MockOrganization2,
 	MockUserMember,
 	mockApiError,
 } from "#/testHelpers/entities";
@@ -15,14 +16,17 @@ import AgentSettingsMCPEventsPage from "./AgentSettingsMCPEventsPage";
 
 vi.mock("#/hooks/useAuthenticated", () => ({
 	useAuthenticated: () => ({
-		user: { ...MockUserMember, organization_ids: [MockOrganization.id] },
+		user: {
+			...MockUserMember,
+			organization_ids: [MockOrganization.id, MockOrganization2.id],
+		},
 	}),
 }));
 vi.mock("#/modules/dashboard/useDashboard", async (importOriginal) => ({
 	...(await importOriginal<typeof DashboardModule>()),
 	useDashboard: () => ({
 		experiments: ["mcp-server-producer-events"],
-		organizations: [MockOrganization],
+		organizations: [MockOrganization, MockOrganization2],
 	}),
 }));
 
@@ -84,4 +88,47 @@ it("reloads the member's choices when a change fails", async () => {
 		await screen.findByRole("switch", { name: "chat.status_changed" }),
 	);
 	await waitFor(() => expect(getPreferences).toHaveBeenCalledTimes(2));
+});
+
+it("opens on the organization in the link and keeps the chosen one in it", async () => {
+	const user = userEvent.setup();
+	const getPreferences = vi
+		.spyOn(API.experimental, "getOrganizationMCPEventPreferences")
+		.mockResolvedValue(MockOrganizationMCPEventPreferences);
+	const router = createMemoryRouter(
+		[
+			{
+				path: "/agents/settings/mcp-events",
+				element: <AgentSettingsMCPEventsPage />,
+			},
+		],
+		{
+			initialEntries: [
+				`/agents/settings/mcp-events?org=${MockOrganization2.name}`,
+			],
+		},
+	);
+	renderWithRouter(router);
+
+	await waitFor(() =>
+		expect(getPreferences).toHaveBeenCalledWith(MockOrganization2.id),
+	);
+	expect(getPreferences).not.toHaveBeenCalledWith(MockOrganization.id);
+
+	await user.click(
+		screen.getByRole("combobox", {
+			name: `Organization ${MockOrganization2.display_name}`,
+		}),
+	);
+	await user.click(
+		screen.getByRole("option", {
+			name: new RegExp(`${MockOrganization.display_name}$`),
+		}),
+	);
+	await waitFor(() =>
+		expect(router.state.location.search).toBe(`?org=${MockOrganization.name}`),
+	);
+	await waitFor(() =>
+		expect(getPreferences).toHaveBeenCalledWith(MockOrganization.id),
+	);
 });
