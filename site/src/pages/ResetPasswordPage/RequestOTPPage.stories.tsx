@@ -33,7 +33,8 @@ export const InvalidEmail: Story = {
 		const user = userEvent.setup();
 		const emailInput = await canvas.findByLabelText(/email/i);
 		await user.type(emailInput, "not-an-email");
-		await user.click(canvas.getByRole("button", { name: /reset password/i }));
+		await user.tab();
+		await canvas.findByText("Please enter a valid email address.");
 	},
 };
 
