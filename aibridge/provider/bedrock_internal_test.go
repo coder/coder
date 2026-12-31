@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge/config"
 	"github.com/coder/coder/v2/aibridge/credential"
 )
@@ -637,6 +639,26 @@ func TestBedrock_CreateInterceptor_InvokeModelOpenAIRoutes(t *testing.T) {
 			require.Nil(t, interceptor)
 		})
 	}
+}
+
+// InvokeModel has no routes the proxy can forward. A direct caller must not
+// get the Mantle signer for a bedrock-runtime upstream.
+func TestBedrock_ResolveUpstreamAuth_InvokeModel(t *testing.T) {
+	t.Parallel()
+
+	p := newTestBedrock(t, config.Anthropic{}, config.AWSBedrock{
+		Protocol:        config.BedrockProtocolInvokeModel,
+		Region:          "us-west-2",
+		AccessKey:       "test-key",
+		AccessKeySecret: "test-secret",
+		Model:           "m",
+		SmallFastModel:  "s",
+	})
+
+	req := httptest.NewRequest(http.MethodPost, routeMessages, bytes.NewBufferString(`{}`))
+	auth, err := p.ResolveUpstreamAuth(req, slog.Logger{})
+	require.ErrorIs(t, err, errors.ErrUnsupported)
+	require.Nil(t, auth)
 }
 
 func TestNewBedrock_BaseURLInheritance(t *testing.T) {

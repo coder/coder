@@ -163,8 +163,21 @@ func (p *Bedrock) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trac
 	return intr, outErr
 }
 
-// CreateExtractor returns nil. No Bedrock route has an extractor yet.
-func (*Bedrock) CreateExtractor(string, slog.Logger) extractors.Extractor { return nil }
+// CreateExtractor selects the extractor for the requested Mantle API.
+func (p *Bedrock) CreateExtractor(path string, logger slog.Logger) extractors.Extractor {
+	if !p.isMantle() {
+		return nil
+	}
+	switch path {
+	case p.RoutePrefix() + routeMessages:
+		return extractors.NewMessages(logger)
+	case p.RoutePrefix() + routeBedrockChatCompletions:
+		return extractors.NewChatCompletions()
+	case p.RoutePrefix() + routeBedrockResponses:
+		return extractors.NewResponses(logger)
+	}
+	return nil
+}
 
 // createMessagesInterceptor builds a messages interceptor wired to the full
 // Bedrock runtime. The runtime carries the InvokeModel remap config and the
@@ -301,46 +314,71 @@ func (p *Bedrock) BaseURL() string {
 	return p.cfg.BaseURL
 }
 
-// ResolveUpstreamAuth forwards a user key as a Mantle bearer token. It rejects
-// requests that need the provider's AWS credentials until the proxy can route
-// and sign Mantle requests for the selected model.
+// ResolveUpstreamAuth selects a user bearer token or the Mantle signer.
+// InvokeModel has no forwardable routes and must not get the Mantle signer.
 func (p *Bedrock) ResolveUpstreamAuth(r *http.Request, _ slog.Logger) (*UpstreamAuth, error) {
+	if !p.isMantle() {
+		return nil, errors.ErrUnsupported
+	}
 	cred, err := p.ResolveCredential(r)
 	if err != nil {
 		return nil, err
 	}
-	byok, ok := credential.AsBYOK(cred)
-	if !ok {
+	// An Authorization header that is not a bearer token, such as a client's
+	// own SigV4 signature, cannot be forwarded. Signing instead would run the
+	// request under the gateway's AWS identity.
+	if _, ok := credential.AsBYOK(cred); !ok && r.Header.Get(aibheaders.AuthHeaderAuthorization) != "" {
 		return nil, errors.ErrUnsupported
 	}
+	return p.mantleAuth(cred, false), nil
+}
+
+// mantleAuth authenticates with the user's bearer token, or signs with the
+// provider's AWS credentials when cred is not a user key. passthrough marks
+// requests that reach the transport without the forwarding handler.
+func (p *Bedrock) mantleAuth(cred credential.Credential, passthrough bool) *UpstreamAuth {
+	byok, _ := credential.AsBYOK(cred)
 	authenticate := awssig.MantleAuthMiddleware(p.runtime.Creds, p.runtime.Cfg.Region, byok.Secret)
 	return &UpstreamAuth{
 		kind: cred.Kind(),
 		hint: cred.Hint(),
-		wrap: func(inner http.RoundTripper, _ string) http.RoundTripper {
-			return upstreamTransport(func(req *http.Request) (*http.Response, error) {
-				return awssig.RoundTrip(inner, req, authenticate)
-			})
+		wrap: func(inner http.RoundTripper, model string) http.RoundTripper {
+			return &mantleTransport{inner: inner, provider: p, model: model, passthrough: passthrough, authenticate: authenticate}
 		},
-	}, nil
+	}
 }
 
-// WrapPassthroughTransport authenticates Mantle requests. InvokeModel does
-// not serve the passthrough routes and must not sign them.
+// WrapPassthroughTransport authenticates Mantle requests. Passthrough has no
+// preflight or model extraction, so the credential is resolved on each round
+// trip.
 func (p *Bedrock) WrapPassthroughTransport(inner http.RoundTripper) http.RoundTripper {
 	if !p.isMantle() {
 		return inner
 	}
-	return &mantleTransport{inner: inner, provider: p}
+	return upstreamTransport(func(req *http.Request) (*http.Response, error) {
+		cred, err := p.ResolveCredential(req)
+		if err != nil {
+			if req.Body != nil {
+				_ = req.Body.Close()
+			}
+			return nil, xerrors.Errorf("resolve bedrock credential: %w", err)
+		}
+		return p.mantleAuth(cred, true).WrapTransport(inner, "").RoundTrip(req)
+	})
 }
 
 type mantleTransport struct {
 	inner    http.RoundTripper
 	provider *Bedrock
+	model    string
+	// passthrough is set for the passthrough reverse proxy. Its requests
+	// still carry client headers, and its span holds the upstream URL.
+	passthrough  bool
+	authenticate utils.SDKMiddleware
 }
 
 func (t *mantleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	return awssig.RoundTrip(t.inner, req, t.authenticate)
+	return awssig.RoundTrip(t.inner, req, t.prepareRequest)
 }
 
 // rewritePath resolves the final Mantle path before signing.
@@ -358,40 +396,41 @@ func (t *mantleTransport) rewritePath(req *http.Request) error {
 	// See the URL layout in package awssig.
 	var upstreamBasePath string
 	switch {
-	case route == routeBedrockCountTokens:
+	case route == routeMessages || route == routeBedrockCountTokens:
 		upstreamBasePath = awssig.MantleMessagesBasePath(t.provider.basePath)
+	case route == routeBedrockChatCompletions || route == routeBedrockResponses:
+		// The vendor path already includes the API version where required.
+		upstreamBasePath = awssig.MantleBasePath(t.provider.basePath, awssig.MantlePathForModel(t.model))
+		route = strings.TrimPrefix(route, bedrockOpenAIPrefix)
 	case route == routeBedrockModels || strings.HasPrefix(route, routeBedrockModels+"/"):
 		upstreamBasePath = awssig.MantleBasePath(t.provider.basePath, "")
 		// Model IDs can contain escaped slashes. Keep them inside their segment.
 		route = escapedRoute
+
+	// Any other route must not reach the upstream with gateway credentials.
 	default:
 		return ErrUnknownRoute
 	}
 
 	req.URL.RawPath = upstreamBasePath + route
-	path, err := url.PathUnescape(req.URL.RawPath)
-	if err != nil {
+	if req.URL.Path, err = url.PathUnescape(req.URL.RawPath); err != nil {
 		return xerrors.Errorf("mantle path: %w", err)
 	}
-	req.URL.Path = path
-	trace.SpanFromContext(req.Context()).SetAttributes(attribute.String(tracing.PassthroughUpstreamURL, req.URL.String()))
 	return nil
 }
 
-func (t *mantleTransport) authenticate(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+func (t *mantleTransport) prepareRequest(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
 	if err := t.rewritePath(req); err != nil {
 		return nil, err
 	}
-
-	cred, err := t.provider.ResolveCredential(req)
-	if err != nil {
-		return nil, xerrors.Errorf("resolve bedrock credential: %w", err)
+	if t.passthrough {
+		// The span already holds the upstream URL from before the rewrite.
+		trace.SpanFromContext(req.Context()).SetAttributes(attribute.String(tracing.PassthroughUpstreamURL, req.URL.String()))
+		// Strip client auth and forwarding headers that proxies may change after signing.
+		// The forwarding handler has already sanitized bridged requests.
+		req.Header = aibheaders.PrepareClientHeaders(req.Header)
 	}
-	byok, _ := credential.AsBYOK(cred)
-	// Strip client auth and forwarding headers that proxies may change after signing.
-	req.Header = aibheaders.PrepareClientHeaders(req.Header)
-	runtime := t.provider.runtime
-	return awssig.MantleAuthMiddleware(runtime.Creds, runtime.Cfg.Region, byok.Secret)(req, next)
+	return t.authenticate(req, next)
 }
 
 func (*Bedrock) AuthHeader() string {
