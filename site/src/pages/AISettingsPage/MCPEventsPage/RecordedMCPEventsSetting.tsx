@@ -60,7 +60,6 @@ export const RecordedMCPEventsSetting: React.FC<
 					group: eventType.group,
 					description: eventType.description,
 					checked: enabled.has(eventType.name),
-					canTurnOn: true,
 				}))}
 				busy={updateMutation.isPending}
 				onChange={(changes) =>

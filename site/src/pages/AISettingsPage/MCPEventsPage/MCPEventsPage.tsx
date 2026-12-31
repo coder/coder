@@ -61,7 +61,7 @@ const MCPEventsPage: React.FC = () => {
 				{organization && (
 					<OrganizationSettingsSection
 						title="Recorded events"
-						description="An event is recorded only when this organization records its type and its owner turned the type on in their own MCP events settings. Event types start off, including types added later."
+						description="An event is recorded only when this organization records its type and the owner of the workspace or chat turned that type on in their Coder Agents settings. Event types start off, including types added later."
 						organization={organization}
 						organizations={manageableOrganizations}
 						onSelectOrganization={(selected) => {

@@ -109,7 +109,6 @@ const MemberMCPEventChoices: React.FC<MemberMCPEventChoicesProps> = ({
 					group: preference.group,
 					description: preference.description,
 					checked: pending[preference.name] ?? preference.enabled,
-					canTurnOn: preference.enabled_by_organization,
 					cannotTurnOnReason: preference.enabled_by_organization
 						? undefined
 						: "This organization does not record this event type. Ask an organization admin to turn it on.",

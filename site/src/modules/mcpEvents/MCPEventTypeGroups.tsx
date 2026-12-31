@@ -9,8 +9,10 @@ export type MCPEventTypeRow = Pick<
 	"name" | "group" | "description"
 > & {
 	checked: boolean;
-	/** A checked type can always be turned off. */
-	canTurnOn: boolean;
+	/**
+	 * Says why the type cannot be turned on. A checked type can always be
+	 * turned off.
+	 */
 	cannotTurnOnReason?: string;
 };
 
@@ -78,8 +80,10 @@ const MCPEventTypeGroup: React.FC<MCPEventTypeGroupProps> = ({
 	const switchId = useId();
 	const checked =
 		rows.some((row) => row.checked) &&
-		rows.every((row) => row.checked || !row.canTurnOn);
-	const toTurnOn = rows.filter((row) => row.canTurnOn && !row.checked);
+		rows.every((row) => row.checked || row.cannotTurnOnReason);
+	const toTurnOn = rows.filter(
+		(row) => !row.cannotTurnOnReason && !row.checked,
+	);
 	const locked = busy || (!checked && toTurnOn.length === 0);
 
 	return (
@@ -131,7 +135,7 @@ const MCPEventTypeItem: React.FC<MCPEventTypeItemProps> = ({
 	const switchId = useId();
 	const descriptionId = useId();
 	const reasonId = useId();
-	const locked = busy || (!row.checked && !row.canTurnOn);
+	const locked = busy || (!row.checked && Boolean(row.cannotTurnOnReason));
 
 	return (
 		<li className="flex items-start gap-3 px-4 py-3 not-last:border-b">

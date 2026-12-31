@@ -71,6 +71,23 @@ const organizationScopedPath = (
 		: "",
 });
 
+/**
+ * Scopes the path to the selected organization only when it is one of the
+ * given organizations, so the page does not open on an organization it
+ * will not show.
+ */
+const listedOrganizationPath = (
+	pathname: string,
+	organizations: readonly Organization[],
+	organizationName: string | null,
+): To =>
+	organizationScopedPath(
+		pathname,
+		organizations.some((organization) => organization.name === organizationName)
+			? organizationName
+			: null,
+	);
+
 const ModelsSidebarNavItem: React.FC<{ href: To }> = ({ href }) => {
 	const legacyMatch = useMatch("/ai/settings/models/*");
 	const organizationMatch = useMatch(
@@ -127,6 +144,26 @@ const ModelNavItems: React.FC<{
 	</>
 );
 
+const MCPEventsNavItem: React.FC<{
+	organizations: readonly Organization[];
+	organizationName: string | null;
+}> = ({ organizations, organizationName }) => {
+	if (organizations.length === 0) {
+		return null;
+	}
+	return (
+		<SidebarNavItem
+			href={listedOrganizationPath(
+				"/ai/settings/mcp-events",
+				organizations,
+				organizationName,
+			)}
+		>
+			MCP events
+		</SidebarNavItem>
+	);
+};
+
 const SidebarSkeleton: React.FC = () => (
 	<BaseSidebar>
 		<div className="flex flex-col gap-1">
@@ -168,28 +205,10 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 		"/ai/settings/instructions",
 		organizationName,
 	);
-	// The Skills page denies an organization the user cannot read rather than
-	// replacing it, and the MCP events page warns about one the user cannot
-	// manage, so only carry over an organization the page will show.
-	const listedOrganizationPath = (
-		pathname: string,
-		organizations: readonly Organization[],
-	) =>
-		organizationScopedPath(
-			pathname,
-			organizations.some(
-				(organization) => organization.name === organizationName,
-			)
-				? organizationName
-				: null,
-		);
 	const skillsPath = listedOrganizationPath(
 		"/ai/settings/skills",
 		skillOrganizations,
-	);
-	const mcpEventsPath = listedOrganizationPath(
-		"/ai/settings/mcp-events",
-		mcpEventOrganizations,
+		organizationName,
 	);
 
 	if (isLoading) {
@@ -275,9 +294,10 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 							<SubNavItem href={skillsPath}>Skills</SubNavItem>
 						</SubNavGroup>
 					)}
-				{mcpEventOrganizations.length > 0 && (
-					<SidebarNavItem href={mcpEventsPath}>MCP events</SidebarNavItem>
-				)}
+				<MCPEventsNavItem
+					organizations={mcpEventOrganizations}
+					organizationName={organizationName}
+				/>
 			</div>
 		</BaseSidebar>
 	);

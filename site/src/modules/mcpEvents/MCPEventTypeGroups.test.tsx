@@ -8,7 +8,6 @@ const mockStatusChangedRow: MCPEventTypeRow = {
 	group: "Chats",
 	description: "A chat changed status.",
 	checked: false,
-	canTurnOn: true,
 };
 
 const mockNotRecordedRow: MCPEventTypeRow = {
@@ -16,7 +15,6 @@ const mockNotRecordedRow: MCPEventTypeRow = {
 	group: "Chats",
 	description: "A chat was created.",
 	checked: false,
-	canTurnOn: false,
 	cannotTurnOnReason: "This organization does not record this event type.",
 };
 
