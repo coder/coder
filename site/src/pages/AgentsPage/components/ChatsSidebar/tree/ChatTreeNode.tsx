@@ -98,6 +98,8 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	const cappedChildIDs = childIDs.filter(
 		(childID, index) => index < SUBAGENT_ROW_CAP || childID === activeChatId,
 	);
+	// Counted against the cap even when every row shows, so the toggle stays
+	// rendered after expanding and keeps focus.
 	const hiddenChildCount = childIDs.length - cappedChildIDs.length;
 	const shownChildIDs = showAllChildren ? childIDs : cappedChildIDs;
 	const isDelegated = Boolean(getParentChatID(chat));
@@ -482,10 +484,7 @@ type SubagentRowsToggleProps = {
 	readonly parentTitle: string;
 };
 
-/**
- * Shows and hides the subagent rows past the cap, lined up with the subagent
- * titles. It stays rendered after expanding so it keeps focus.
- */
+/** Shows and hides the subagent rows past the cap, lined up with their titles. */
 const SubagentRowsToggle: React.FC<SubagentRowsToggleProps> = ({
 	depth,
 	hiddenCount,
