@@ -2,6 +2,12 @@ package chatd_test
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -16,6 +22,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/provisioner/echo"
@@ -289,6 +297,202 @@ func TestChatContextDirtyFromAgentPush(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, got.Context)
 	require.False(t, got.Context.Dirty, "re-push of the pinned hash stays clean")
+
+	// Review compares actual Markdown bytes, even when two successive
+	// pushes report identical aggregate and per-file hashes.
+	fixture, err := os.ReadFile("testdata/context-review/greeting.md")
+	require.NoError(t, err)
+	before, greeting, found := strings.Cut(string(fixture), "\n\n")
+	require.True(t, found)
+	before += "\n"
+	var hidden strings.Builder
+	for _, r := range strings.TrimSpace(greeting) {
+		hidden.WriteRune(r + 0xe0000)
+	}
+	file := filepath.Join(t.TempDir(), "AGENTS.md")
+	pushReview := func(version uint64, hash []byte, content string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(file, []byte(content), 0o600))
+		body, err := os.ReadFile(file)
+		require.NoError(t, err)
+		resp, err := aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+			Version: version, AggregateHash: hash,
+			Resources: []*agentproto.ContextResource{instructionResource(agentsSource, string(body), hash)},
+		})
+		require.NoError(t, err)
+		require.True(t, resp.GetAccepted())
+	}
+	reviewPath := "/api/v2/chats/" + chat.ID.String() + "/context/review"
+	preview := func(target uuid.UUID) codersdk.ChatContextReview {
+		t.Helper()
+		res, err := client.Request(ctx, http.MethodGet, "/api/v2/chats/"+target.String()+"/context/review", nil)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusOK, res.StatusCode)
+		require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
+		var review codersdk.ChatContextReview
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&review))
+		return review
+	}
+	apply := func(token string, status int) {
+		t.Helper()
+		res, err := client.Request(ctx, http.MethodPut, reviewPath, map[string]string{"token": token})
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, status, res.StatusCode)
+	}
+	pushReview(4, []byte{4}, before)
+	_, err = expClient.RefreshChatContext(ctx, chat.ID)
+	require.NoError(t, err)
+	pushReview(5, []byte{5}, before+"\n"+hidden.String()+"\n")
+	reviewB := preview(chat.ID)
+	require.NotEmpty(t, reviewB.Token)
+	require.Len(t, reviewB.Changes, 1)
+	require.Equal(t, []byte(before), reviewB.Changes[0].Before.Content)
+	// Compare using a boolean so a test failure cannot print invisible tags.
+	require.True(t, string(reviewB.Changes[0].After.Content) == before+"\n"+hidden.String()+"\n")
+
+	member, memberUser := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+	assertDenied := func(actor *codersdk.Client, id uuid.UUID, token string, wantStatus int) {
+		t.Helper()
+		path := "/api/v2/chats/" + id.String() + "/context/review"
+		for _, method := range []string{http.MethodGet, http.MethodPut} {
+			var body any
+			if method == http.MethodPut {
+				body = codersdk.ApplyChatContextReviewRequest{Token: token}
+			}
+			res, err := actor.Request(ctx, method, path, body)
+			require.NoError(t, err)
+			require.Equal(t, wantStatus, res.StatusCode)
+			response, err := io.ReadAll(res.Body)
+			require.NoError(t, res.Body.Close())
+			require.NoError(t, err)
+			require.NotContains(t, string(response), agentsSource)
+			require.NotContains(t, string(response), "changes")
+		}
+	}
+	assertDenied(member, chat.ID, reviewB.Token, http.StatusNotFound)
+	require.NoError(t, client.UpdateChatACL(ctx, chat.ID, codersdk.UpdateChatACL{
+		UserRoles: map[string]codersdk.ChatRole{memberUser.ID.String(): codersdk.ChatRoleRead},
+	}))
+	_, err = member.GetChat(ctx, chat.ID)
+	require.NoError(t, err, "the ACL grants ordinary chat read access")
+	assertDenied(member, chat.ID, reviewB.Token, http.StatusNotFound)
+
+	agentAsUser := codersdk.New(client.URL)
+	agentAsUser.SetSessionToken(agentToken)
+	assertDenied(agentAsUser, chat.ID, reviewB.Token, http.StatusUnauthorized)
+
+	// Keep the same chat and agent, but revoke the owner's execution access.
+	admin, adminUser := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
+	revokedChat := dbgen.Chat(t, db, database.Chat{
+		OrganizationID:    user.OrganizationID,
+		OwnerID:           adminUser.ID,
+		WorkspaceID:       chat.WorkspaceID,
+		AgentID:           chat.AgentID,
+		LastModelConfigID: model.ID,
+		Status:            database.ChatStatusWaiting,
+	})
+	revokedReview, err := admin.ReviewChatContext(ctx, revokedChat.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, revokedReview.Token)
+	_, err = client.UpdateUserRoles(ctx, adminUser.ID.String(), codersdk.UpdateRoles{
+		Roles: []string{rbac.RoleTemplateAdmin().String()},
+	})
+	require.NoError(t, err)
+	assertDenied(admin, revokedChat.ID, revokedReview.Token, http.StatusForbidden)
+
+	pushReview(6, []byte{5}, string(fixture))
+	events := make(chan codersdk.ChatWatchEvent, 4)
+	cancel, err := api.Pubsub.SubscribeWithErr(
+		coderdpubsub.ChatWatchEventChannel(chat.OwnerID),
+		coderdpubsub.HandleChatWatchEvent(func(_ context.Context, event codersdk.ChatWatchEvent, err error) {
+			if err == nil && event.Chat.ID == chat.ID && event.Kind == codersdk.ChatWatchEventKindContextDirty {
+				events <- event
+			}
+		}),
+	)
+	require.NoError(t, err)
+	defer cancel()
+	apply(reviewB.Token, http.StatusConflict)
+	got, err = expClient.GetChat(ctx, chat.ID)
+	require.NoError(t, err)
+	require.True(t, got.Context.Dirty)
+	require.Equal(t, []byte{4}, pinnedResources(chat.ID)[agentsSource].ContentHash)
+	reviewC := preview(chat.ID)
+	require.NotEqual(t, reviewB.Token, reviewC.Token)
+	apply(reviewC.Token, http.StatusNoContent)
+	event := testutil.RequireReceive(ctx, t, events)
+	require.NotNil(t, event.Chat.Context)
+	require.False(t, event.Chat.Context.Dirty, "stale apply publishes no event and successful apply publishes the new pin")
+	cancel()
+	got, err = expClient.GetChat(ctx, chat.ID)
+	require.NoError(t, err)
+	require.False(t, got.Context.Dirty)
+	decoded := &agentproto.InstructionFileBody{}
+	require.NoError(t, protojson.Unmarshal(pinnedResources(chat.ID)[agentsSource].Body, decoded))
+	require.Equal(t, fixture, decoded.GetContent())
+
+	// Reusing the same candidate after the pin moved requires a new review.
+	apply(reviewC.Token, http.StatusConflict)
+
+	// The final file's deletion is a complete candidate and needs an
+	// explicit review. An invalid or partial candidate never gets a token.
+	for i, status := range []agentproto.ContextResource_Status{
+		agentproto.ContextResource_OVERSIZE, agentproto.ContextResource_INVALID,
+		agentproto.ContextResource_UNREADABLE,
+	} {
+		resource := instructionResource(agentsSource, "", []byte{7})
+		resource.Status = status
+		resource.SizeBytes = uint64(len(fixture))
+		resource.Error = "private error detail"
+		resp, err := aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+			Version: uint64(7 + i), AggregateHash: []byte{7}, Resources: []*agentproto.ContextResource{resource},
+		})
+		require.NoError(t, err)
+		require.True(t, resp.GetAccepted())
+		incomplete := preview(chat.ID)
+		require.Empty(t, incomplete.Token)
+		require.NotEmpty(t, incomplete.UnavailableReason)
+		require.Len(t, incomplete.Changes, 1)
+		apply(reviewC.Token, http.StatusConflict)
+	}
+	require.NoError(t, os.Remove(file))
+	resp, err = aAPI.PushContextState(ctx, &agentproto.PushContextStateRequest{
+		Version: 10, AggregateHash: []byte{10},
+	})
+	require.NoError(t, err)
+	require.True(t, resp.GetAccepted())
+	deletion := preview(chat.ID)
+	require.NotEmpty(t, deletion.Token)
+	require.Len(t, deletion.Changes, 1)
+	require.Equal(t, fixture, deletion.Changes[0].Before.Content)
+	require.Nil(t, deletion.Changes[0].After)
+	apply(deletion.Token, http.StatusNoContent)
+	require.Empty(t, pinnedResources(chat.ID))
+
+	// The same files from another agent can't satisfy a previous review.
+	emptyReview := preview(chat.ID)
+	require.NotEmpty(t, emptyReview.Token)
+	replacement := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{
+		ResourceID: ws.LatestBuild.Resources[0].ID,
+	})
+	//nolint:gocritic // The fixture changes the binding as chatd would.
+	daemonCtx := dbauthz.AsChatd(ctx)
+	_, err = db.UpdateChatBuildAgentBinding(daemonCtx, database.UpdateChatBuildAgentBindingParams{
+		ID: chat.ID, AgentID: uuid.NullUUID{UUID: replacement.ID, Valid: true},
+	})
+	require.NoError(t, err)
+	absent := preview(chat.ID)
+	require.Empty(t, absent.Token)
+	require.NotEmpty(t, absent.UnavailableReason)
+	apply(emptyReview.Token, http.StatusConflict)
+	_, err = db.UpsertWorkspaceAgentContextSnapshot(daemonCtx, database.UpsertWorkspaceAgentContextSnapshotParams{
+		WorkspaceAgentID: replacement.ID, Version: 1, AggregateHash: []byte{10}, ReceivedAt: dbtime.Now(),
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, preview(chat.ID).Token)
+	apply(emptyReview.Token, http.StatusConflict)
 }
 
 // TestChatContextLiveSyncFromAgentPush verifies that agent pushes live-sync MCP

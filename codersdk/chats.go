@@ -3333,6 +3333,53 @@ func (c *Client) RefreshChatContext(ctx context.Context, chatID uuid.UUID) (Chat
 	return requestJSON[Chat](ctx, c, http.MethodPut, fmt.Sprintf("/api/v2/chats/%s/context", chatID), http.StatusOK, nil)
 }
 
+// ChatContextReview contains changes between a chat's pinned workspace
+// instructions and skills and the agent's latest snapshot.
+type ChatContextReview struct {
+	Changes           []ChatContextReviewChange `json:"changes"`
+	Token             string                    `json:"token,omitempty"`
+	UnavailableReason string                    `json:"unavailable_reason,omitempty"`
+}
+
+// ChatContextReviewChange contains the original and candidate versions of one
+// resource. Additions omit before and removals omit after.
+type ChatContextReviewChange struct {
+	Before *ChatContextReviewResource `json:"before,omitempty"`
+	After  *ChatContextReviewResource `json:"after,omitempty"`
+}
+
+// ChatContextReviewResource contains review-only metadata and original file bytes.
+type ChatContextReviewResource struct {
+	Source           string                    `json:"source"`
+	SourcePath       string                    `json:"source_path,omitempty"`
+	PluginName       string                    `json:"plugin_name,omitempty"`
+	Kind             ChatContextResourceKind   `json:"kind"`
+	Status           ChatContextResourceStatus `json:"status"`
+	SizeBytes        int64                     `json:"size_bytes"`
+	SkillName        string                    `json:"skill_name,omitempty"`
+	SkillDescription string                    `json:"skill_description,omitempty"`
+	// Content is the original file encoded as base64 in JSON.
+	Content []byte `json:"content,omitempty" swaggertype:"string" format:"byte"`
+}
+
+// ApplyChatContextReviewRequest supplies the comparison token returned by a
+// complete review.
+type ApplyChatContextReviewRequest struct {
+	Token string `json:"token"`
+}
+
+// ReviewChatContext previews workspace instruction and skill changes without
+// modifying the chat.
+func (c *Client) ReviewChatContext(ctx context.Context, chatID uuid.UUID) (ChatContextReview, error) {
+	return requestJSON[ChatContextReview](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/context/review", chatID), http.StatusOK, nil)
+}
+
+// ApplyChatContextReview refreshes the chat if its reviewed context is still
+// current. The server returns HTTP 409 when a new review is required.
+func (c *Client) ApplyChatContextReview(ctx context.Context, chatID uuid.UUID, req ApplyChatContextReviewRequest) error {
+	return requestNoContent(ctx, c, http.MethodPut, fmt.Sprintf("/api/v2/chats/%s/context/review", chatID), req)
+}
+
 func (c *Client) GetChatACL(ctx context.Context, chatID uuid.UUID) (ChatACL, error) {
 	return requestJSON[ChatACL](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/acl", chatID), http.StatusOK, nil)
 }

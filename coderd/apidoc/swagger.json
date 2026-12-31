@@ -5156,6 +5156,80 @@
 				]
 			}
 		},
+		"/api/v2/chats/{chat}/context/review": {
+			"get": {
+				"description": "Previews changes to workspace instructions and skills between the chat pin and the workspace agent's latest snapshot.",
+				"produces": ["application/json"],
+				"tags": ["Chats"],
+				"summary": "Review workspace context changes",
+				"operationId": "review-workspace-context-changes",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Chat ID",
+						"name": "chat",
+						"in": "path",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.ChatContextReview"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				]
+			},
+			"put": {
+				"description": "Refreshes the chat only if the comparison token still matches the pinned and candidate workspace instructions and skills.",
+				"consumes": ["application/json"],
+				"tags": ["Chats"],
+				"summary": "Apply reviewed workspace context changes",
+				"operationId": "apply-reviewed-workspace-context-changes",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Chat ID",
+						"name": "chat",
+						"in": "path",
+						"required": true
+					},
+					{
+						"description": "Comparison token",
+						"name": "request",
+						"in": "body",
+						"required": true,
+						"schema": {
+							"$ref": "#/definitions/codersdk.ApplyChatContextReviewRequest"
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "No Content"
+					},
+					"409": {
+						"description": "Conflict",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				]
+			}
+		},
 		"/api/v2/chats/{chat}/cost": {
 			"get": {
 				"description": "Returns the AI Gateway spend of a chat in millionths of a dollar, with the number of requests and how many of them had no price.\nCost covers the whole chat tree: the root chat plus every\nsubagent chat beneath it. Requesting cost for a subagent chat\nreturns that same total.\n\nCost is derived from AI Gateway data, which is subject to its\nown retention period, 60 days by default, configured\nindependently of chat retention. Spend for requests older than\nthat period is no longer reported, so a chat whose requests\nhave all been purged reports zero cost.",
@@ -21122,6 +21196,14 @@
 				}
 			}
 		},
+		"codersdk.ApplyChatContextReviewRequest": {
+			"type": "object",
+			"properties": {
+				"token": {
+					"type": "string"
+				}
+			}
+		},
 		"codersdk.ArchiveTemplateVersionsRequest": {
 			"type": "object",
 			"properties": {
@@ -22217,6 +22299,68 @@
 				"ChatContextResourceStatusInvalid",
 				"ChatContextResourceStatusExcluded"
 			]
+		},
+		"codersdk.ChatContextReview": {
+			"type": "object",
+			"properties": {
+				"changes": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.ChatContextReviewChange"
+					}
+				},
+				"token": {
+					"type": "string"
+				},
+				"unavailable_reason": {
+					"type": "string"
+				}
+			}
+		},
+		"codersdk.ChatContextReviewChange": {
+			"type": "object",
+			"properties": {
+				"after": {
+					"$ref": "#/definitions/codersdk.ChatContextReviewResource"
+				},
+				"before": {
+					"$ref": "#/definitions/codersdk.ChatContextReviewResource"
+				}
+			}
+		},
+		"codersdk.ChatContextReviewResource": {
+			"type": "object",
+			"properties": {
+				"content": {
+					"description": "Content is the original file encoded as base64 in JSON.",
+					"type": "string",
+					"format": "byte"
+				},
+				"kind": {
+					"$ref": "#/definitions/codersdk.ChatContextResourceKind"
+				},
+				"plugin_name": {
+					"type": "string"
+				},
+				"size_bytes": {
+					"type": "integer"
+				},
+				"skill_description": {
+					"type": "string"
+				},
+				"skill_name": {
+					"type": "string"
+				},
+				"source": {
+					"type": "string"
+				},
+				"source_path": {
+					"type": "string"
+				},
+				"status": {
+					"$ref": "#/definitions/codersdk.ChatContextResourceStatus"
+				}
+			}
 		},
 		"codersdk.ChatContextTool": {
 			"type": "object",

@@ -97,6 +97,8 @@ func (api *API) registerChatAPIRoutes(r chi.Router, apiKeyMiddleware func(http.H
 				api.chatWorkspaceUploadMiddleware,
 			).Post("/workspace-files", api.postChatWorkspaceFile)
 			r.Put("/context", api.refreshChatContext)
+			r.Get("/context/review", api.getChatContextReview)
+			r.Put("/context/review", api.putChatContextReview)
 			r.Route("/queue/{queuedMessage}", func(r chi.Router) {
 				r.Patch("/", api.patchChatQueuedMessage)
 				r.Delete("/", api.deleteChatQueuedMessage)
