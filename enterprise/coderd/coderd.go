@@ -383,6 +383,20 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 			r.Get("/{aimodel}", api.organizationAIModel)
 			r.Put("/{aimodel}/price", api.putOrganizationAIModelPrice)
 			r.Delete("/{aimodel}/price", api.deleteOrganizationAIModelPrice)
+			r.Get("/{aimodel}/allowlist", api.organizationAIModelAllowlist)
+			r.Put("/{aimodel}/allowlist", api.putOrganizationAIModelAllowlist)
+			r.Put("/{aimodel}/allowlist/groups/{group}", api.putOrganizationAIModelAllowlistGroup)
+			r.Delete("/{aimodel}/allowlist/groups/{group}", api.deleteOrganizationAIModelAllowlistGroup)
+		})
+		r.Route("/organizations/{organization}/groups/{groupName}/ai/models", func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				api.templateRBACEnabledMW,
+				httpmw.ExtractOrganizationParam(api.Database),
+				api.RequireFeatureMW(codersdk.FeatureAIBridge),
+				httpmw.ExtractGroupByNameParam(api.Database),
+			)
+			r.Get("/", api.groupAIModels)
 		})
 		r.Route("/organizations/{organization}/ai/spend", func(r chi.Router) {
 			// AI cost controls are a paid feature (AI Governance).

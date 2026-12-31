@@ -1334,6 +1334,28 @@ title: Schemas
 |----------------|---------|----------|--------------|------------------------------------------------------------------------------------------|
 | `retention_ms` | integer | false    |              | Retention ms is the retention duration in milliseconds. Zero means data is never purged. |
 
+## codersdk.AIGroupAllowedModel
+
+```json
+{
+  "added_at": "2019-08-24T14:15:22Z",
+  "ai_model_id": "915b3a5e-8fa2-405f-adc7-5e1780a52a7d",
+  "model": "string",
+  "provider_id": "fe3d49af-4061-436b-ae60-f7044f252a44",
+  "provider_name": "string"
+}
+```
+
+### Properties
+
+| Name            | Type   | Required | Restrictions | Description |
+|-----------------|--------|----------|--------------|-------------|
+| `added_at`      | string | false    |              |             |
+| `ai_model_id`   | string | false    |              |             |
+| `model`         | string | false    |              |             |
+| `provider_id`   | string | false    |              |             |
+| `provider_name` | string | false    |              |             |
+
 ## codersdk.AIModel
 
 ```json
@@ -1568,6 +1590,54 @@ title: Schemas
 | `site_wide_price`             | [codersdk.AIModelTokenPrices](#codersdkaimodeltokenprices)                   | false    |              | Site wide price is the site-wide price for the provider's type, preferring a custom price over the price book. It is nil when there is none. Read PriceSource to tell whether it applies.                                                      |
 | `state`                       | [codersdk.AIModelState](#codersdkaimodelstate)                               | false    |              |                                                                                                                                                                                                                                                |
 | `updated_at`                  | string                                                                       | false    |              |                                                                                                                                                                                                                                                |
+
+## codersdk.AIModelAllowlist
+
+```json
+{
+  "ai_model_id": "915b3a5e-8fa2-405f-adc7-5e1780a52a7d",
+  "groups": [
+    {
+      "added_at": "2019-08-24T14:15:22Z",
+      "avatar_url": "string",
+      "display_name": "string",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string"
+    }
+  ],
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6"
+}
+```
+
+### Properties
+
+| Name              | Type                                                                      | Required | Restrictions | Description                                                                                |
+|-------------------|---------------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------|
+| `ai_model_id`     | string                                                                    | false    |              |                                                                                            |
+| `groups`          | array of [codersdk.AIModelAllowlistGroup](#codersdkaimodelallowlistgroup) | false    |              | Groups is empty when only users with the unrestricted organization role can use the model. |
+| `organization_id` | string                                                                    | false    |              |                                                                                            |
+
+## codersdk.AIModelAllowlistGroup
+
+```json
+{
+  "added_at": "2019-08-24T14:15:22Z",
+  "avatar_url": "string",
+  "display_name": "string",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "name": "string"
+}
+```
+
+### Properties
+
+| Name           | Type   | Required | Restrictions | Description |
+|----------------|--------|----------|--------------|-------------|
+| `added_at`     | string | false    |              |             |
+| `avatar_url`   | string | false    |              |             |
+| `display_name` | string | false    |              |             |
+| `id`           | string | false    |              |             |
+| `name`         | string | false    |              |             |
 
 ## codersdk.AIModelEffectivePriceSource
 
@@ -18503,6 +18573,22 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 | `models`       | array of [codersdk.UnpricedAIModel](#codersdkunpricedaimodel) | false    |              | Models are one page of the models, ordered by unpriced token count, highest first. |
 | `period_end`   | string                                                        | false    |              | The exclusive upper bound of the applied period.                                   |
 | `period_start` | string                                                        | false    |              | The inclusive lower bound of the applied period.                                   |
+
+## codersdk.UpdateAIModelAllowlistRequest
+
+```json
+{
+  "group_ids": [
+    "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+  ]
+}
+```
+
+### Properties
+
+| Name        | Type            | Required | Restrictions | Description                                                                                                               |
+|-------------|-----------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------|
+| `group_ids` | array of string | true     |              | Group ids is the full allowlist. An empty list clears it. Each group must be in the model's organization and listed once. |
 
 ## codersdk.UpdateAIProviderRequest
 

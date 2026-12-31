@@ -655,7 +655,7 @@ func (api *API) organizationAIModel(rw http.ResponseWriter, r *http.Request) {
 // @x-apidocgen {"skip": true}
 func (api *API) putOrganizationAIModelPrice(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	org, id, ok := api.authorizeAIModelPriceChange(rw, r)
+	org, id, ok := api.authorizeAIModelUpdate(rw, r)
 	if !ok {
 		return
 	}
@@ -702,7 +702,7 @@ func (api *API) putOrganizationAIModelPrice(rw http.ResponseWriter, r *http.Requ
 // @Router /api/experimental/organizations/{organization}/ai/models/{aimodel}/price [delete]
 // @x-apidocgen {"skip": true}
 func (api *API) deleteOrganizationAIModelPrice(rw http.ResponseWriter, r *http.Request) {
-	org, id, ok := api.authorizeAIModelPriceChange(rw, r)
+	org, id, ok := api.authorizeAIModelUpdate(rw, r)
 	if !ok {
 		return
 	}
@@ -712,11 +712,11 @@ func (api *API) deleteOrganizationAIModelPrice(rw http.ResponseWriter, r *http.R
 	api.changeOrganizationAIModelPrice(rw, r, org, id, database.AuditActionWrite, codersdk.AIModelTokenPrices{})
 }
 
-// authorizeAIModelPriceChange checks that the caller can read and update the
+// authorizeAIModelUpdate checks that the caller can read and update the
 // organization's AI Governance models, and returns the organization and the
-// model ID from the path. The response holds the model, so read is needed
+// model ID from the path. Responses hold what was changed, so read is needed
 // as well as update.
-func (api *API) authorizeAIModelPriceChange(rw http.ResponseWriter, r *http.Request) (database.Organization, uuid.UUID, bool) {
+func (api *API) authorizeAIModelUpdate(rw http.ResponseWriter, r *http.Request) (database.Organization, uuid.UUID, bool) {
 	org := httpmw.OrganizationParam(r)
 	object := rbac.ResourceAIModelConfig.InOrg(org.ID)
 	if !api.Authorize(r, policy.ActionRead, object) || !api.Authorize(r, policy.ActionUpdate, object) {

@@ -455,6 +455,19 @@ export interface AIGatewayRetention {
 	readonly retention_ms: number;
 }
 
+// From codersdk/aimodelallowlist.go
+/**
+ * AIGroupAllowedModel is an active AI Governance model whose allowlist
+ * includes a group.
+ */
+export interface AIGroupAllowedModel {
+	readonly ai_model_id: string;
+	readonly provider_id: string;
+	readonly provider_name: string;
+	readonly model: string;
+	readonly added_at: string;
+}
+
 // From codersdk/aimodels.go
 /**
  * AIModel is an AI Governance model: one model on one configured AI provider
@@ -503,6 +516,34 @@ export interface AIModel {
 	readonly coder_agents_configurations: readonly ChatModel[];
 	readonly created_at: string;
 	readonly updated_at: string;
+}
+
+// From codersdk/aimodelallowlist.go
+/**
+ * AIModelAllowlist is the group allowlist of an AI Governance model. Members
+ * of a listed group may use the model through AI Gateway in the model's
+ * organization.
+ */
+export interface AIModelAllowlist {
+	readonly ai_model_id: string;
+	readonly organization_id: string;
+	/**
+	 * Groups is empty when only users with the unrestricted organization role
+	 * can use the model.
+	 */
+	readonly groups: readonly AIModelAllowlistGroup[];
+}
+
+// From codersdk/aimodelallowlist.go
+/**
+ * AIModelAllowlistGroup is one group on an AI Governance model's allowlist.
+ */
+export interface AIModelAllowlistGroup {
+	readonly id: string;
+	readonly name: string;
+	readonly display_name: string;
+	readonly avatar_url: string;
+	readonly added_at: string;
 }
 
 // From codersdk/aimodels.go
@@ -12120,6 +12161,19 @@ export interface UnpricedAIModels extends AISpendPeriodWindow {
 	 * highest first.
 	 */
 	readonly models: readonly UnpricedAIModel[];
+}
+
+// From codersdk/aimodelallowlist.go
+/**
+ * UpdateAIModelAllowlistRequest replaces the whole allowlist of an AI
+ * Governance model.
+ */
+export interface UpdateAIModelAllowlistRequest {
+	/**
+	 * GroupIDs is the full allowlist. An empty list clears it. Each group must
+	 * be in the model's organization and listed once.
+	 */
+	readonly group_ids: readonly string[];
 }
 
 // From codersdk/aiproviders.go
