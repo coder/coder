@@ -1173,6 +1173,23 @@ func TestGroups(t *testing.T) {
 
 			require.Empty(t, g.Members)
 		}
+
+		_, err = client.PatchWorkspaceSharingSettings(ctx, user.OrganizationID.String(), codersdk.UpdateWorkspaceSharingSettingsRequest{
+			ShareableWorkspaceOwners: codersdk.ShareableWorkspaceOwnersNone,
+		})
+		require.NoError(t, err)
+
+		summaries, err := user5Client.OrganizationGroupsPaginated(ctx, user.OrganizationID, codersdk.PaginatedGroupsRequest{})
+		require.NoError(t, err)
+		require.Equal(t, 2, summaries.Count)
+		require.ElementsMatch(t, []uuid.UUID{everyoneGroup.ID, group2.ID}, slice.List(summaries.Groups, func(g codersdk.PaginatedGroup) uuid.UUID {
+			return g.ID
+		}))
+
+		_, err = user5Client.OrganizationGroupsPaginated(ctx, user.OrganizationID, codersdk.PaginatedGroupsRequest{
+			Pagination: codersdk.Pagination{Limit: 1},
+		})
+		require.ErrorContains(t, err, "unauthorized")
 	})
 }
 
