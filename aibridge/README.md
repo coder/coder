@@ -94,9 +94,13 @@ type Recorder interface {
 
 Each provider instance is mounted under `/api/v2/ai-gateway/<name>`, where `<name>` is the provider's configured name. For example, with an Anthropic provider named `my-anthropic`, its `/messages` endpoint would be reachable at `/api/v2/ai-gateway/my-anthropic/v1/messages`.
 
-If a name is not set, the route path defaults to the provider's type: `anthropic`, `openai`, or `copilot`. The table below uses the default names.
+If a name is not set, the route path defaults to the provider's type: `anthropic`, `bedrock`, `openai`, or `copilot`. The table below uses the default names.
 
 `(/*)` denotes a route that handles both the exact path and any subpaths. A trailing `/*` denotes subpaths only.
+
+The Anthropic, Bedrock, and OpenAI `models` routes accept only `GET` and `HEAD`. The `count_tokens` and `event_logging` routes and all Bedrock inference routes accept only `POST`. Other methods on these routes return `404`. A WebSocket handshake on an inference route returns `501`, so the client falls back to HTTP.
+
+With Bedrock Mantle, the gateway registers all Bedrock routes below. With InvokeModel, it registers only `POST /bedrock/v1/messages`, and only in interception mode. In proxy mode, InvokeModel returns `404` on every Bedrock route.
 
 | Provider  | Route                                 | Type                  |
 |-----------|---------------------------------------|-----------------------|
@@ -104,6 +108,11 @@ If a name is not set, the route path defaults to the provider's type: `anthropic
 | Anthropic | `/anthropic/v1/messages/count_tokens` | Passthrough           |
 | Anthropic | `/anthropic/v1/models(/*)`            | Passthrough           |
 | Anthropic | `/anthropic/api/event_logging/*`      | Passthrough           |
+| Bedrock   | `/bedrock/v1/messages`                | Bridged (intercepted) |
+| Bedrock   | `/bedrock/v1/chat/completions`        | Bridged (intercepted) |
+| Bedrock   | `/bedrock/v1/responses`               | Bridged (intercepted) |
+| Bedrock   | `/bedrock/v1/messages/count_tokens`   | Passthrough           |
+| Bedrock   | `/bedrock/v1/models(/*)`              | Passthrough           |
 | OpenAI    | `/openai/v1/chat/completions`         | Bridged (intercepted) |
 | OpenAI    | `/openai/v1/responses`                | Bridged (intercepted) |
 | OpenAI    | `/openai/v1/responses/*`              | Passthrough           |

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 
 	"go.opentelemetry.io/otel/trace"
@@ -41,9 +40,8 @@ var _ http.Handler = (*Router)(nil)
 // NewRouter creates a [*Router] for the given set of providers.
 // Provider names must be valid and unique.
 //
-// Disabled providers serve 503 on every path under their name. Enabled
-// providers proxy passthrough routes upstream, and bridged routes return 501
-// after validation succeeds.
+// Disabled providers serve 503 on every path under their name.
+// The proxy skips routes that require protocol translation.
 // All routes reuse the same inflight gate across a server's snapshots.
 // Shutdown drains all admitted requests. Recorder is shared across requests.
 func NewRouter(ctx context.Context, providers []provider.Provider, logger slog.Logger, m *metrics.Metrics, tracer trace.Tracer, inflight *aibridge.InflightGate, rec recorder.Recorder) (*Router, error) {
@@ -54,7 +52,8 @@ func NewRouter(ctx context.Context, providers []provider.Provider, logger slog.L
 	snapshot := slices.Clone(providers)
 	mux := http.NewServeMux()
 	fallback := routing.NewProviderMux(logger)
-	mux.Handle("/", inflight.Middleware(fallback))
+	unsupported := inflight.Middleware(fallback)
+	mux.Handle("/", unsupported)
 	router := &Router{providers: snapshot, mux: mux}
 	for _, prov := range snapshot {
 		if !prov.Enabled() {
@@ -68,12 +67,17 @@ func NewRouter(ctx context.Context, providers []provider.Provider, logger slog.L
 		if err != nil {
 			return nil, xerrors.Errorf("configure provider %q bridged handler: %w", prov.Name(), err)
 		}
-		for _, path := range prov.BridgedRoutes() {
-			pattern, err := url.JoinPath(prov.RoutePrefix(), path)
+		for _, route := range prov.BridgedRoutes() {
+			// InvokeModel translation will remain exclusive to interception mode.
+			if route.RequiresTranslation {
+				continue
+			}
+			pattern, err := route.MountPattern(prov.RoutePrefix())
 			if err != nil {
 				return nil, xerrors.Errorf("configure provider %q bridged route: %w", prov.Name(), err)
 			}
 			mux.Handle(pattern, bridged)
+			routing.HandleWebSocketUpgrade(mux, pattern, bridged, unsupported)
 			logger.Debug(ctx, "registered bridged route",
 				slog.F("provider", prov.Name()),
 				slog.F("path", pattern),

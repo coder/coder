@@ -29,18 +29,19 @@ type MockProvider struct {
 	InterceptorFunc func(w http.ResponseWriter, r *http.Request, tracer trace.Tracer) (intercept.Interceptor, error)
 }
 
-func (m *MockProvider) Type() string            { return m.NameStr }
-func (m *MockProvider) Name() string            { return m.NameStr }
-func (m *MockProvider) Enabled() bool           { return !m.Disabled }
-func (m *MockProvider) BaseURL() string         { return m.URL }
-func (m *MockProvider) RoutePrefix() string     { return fmt.Sprintf("/%s", m.NameStr) }
-func (m *MockProvider) BridgedRoutes() []string { return m.Bridged }
-func (*MockProvider) AuthHeader() string        { return "Authorization" }
+func (m *MockProvider) Type() string        { return m.NameStr }
+func (m *MockProvider) Name() string        { return m.NameStr }
+func (m *MockProvider) Enabled() bool       { return !m.Disabled }
+func (m *MockProvider) BaseURL() string     { return m.URL }
+func (m *MockProvider) RoutePrefix() string { return fmt.Sprintf("/%s", m.NameStr) }
+func (*MockProvider) AuthHeader() string    { return "Authorization" }
 
-// PassthroughRoutes serves each Passthrough path for any method.
-func (m *MockProvider) PassthroughRoutes() []provider.Route {
-	routes := make([]provider.Route, 0, len(m.Passthrough))
-	for _, path := range m.Passthrough {
+func (m *MockProvider) BridgedRoutes() []provider.Route     { return routesForPaths(m.Bridged) }
+func (m *MockProvider) PassthroughRoutes() []provider.Route { return routesForPaths(m.Passthrough) }
+
+func routesForPaths(paths []string) []provider.Route {
+	routes := make([]provider.Route, 0, len(paths))
+	for _, path := range paths {
 		routes = append(routes, provider.Route{Path: path})
 	}
 	return routes

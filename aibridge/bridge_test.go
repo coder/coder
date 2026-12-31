@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -431,6 +432,65 @@ func TestPassthroughRejectsEncodedPathTraversal(t *testing.T) {
 	}
 }
 
+// TestPassthroughMethods verifies that passthrough routes which serve one
+// operation forward only its method. These requests can carry the provider's
+// centralized key, so a destructive method must not reach the upstream.
+func TestPassthroughMethods(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		served bool
+	}{
+		// The served cases show the rejections are due to the method.
+		{name: "openai_get_model", method: http.MethodGet, path: "/openai/v1/models/ft:gpt-4", served: true},
+		// A GET route also serves HEAD.
+		{name: "openai_head_model", method: http.MethodHead, path: "/openai/v1/models/ft:gpt-4", served: true},
+		{name: "openai_delete_model", method: http.MethodDelete, path: "/openai/v1/models/ft:gpt-4"},
+		{name: "openai_create_model", method: http.MethodPost, path: "/openai/v1/models"},
+		// Subtrees that serve several operations accept every method.
+		{name: "openai_delete_conversation", method: http.MethodDelete, path: "/openai/v1/conversations/conv_1", served: true},
+		{name: "anthropic_get_model", method: http.MethodGet, path: "/anthropic/v1/models/claude", served: true},
+		{name: "anthropic_delete_model", method: http.MethodDelete, path: "/anthropic/v1/models/claude"},
+		{name: "anthropic_count_tokens", method: http.MethodPost, path: "/anthropic/v1/messages/count_tokens", served: true},
+		{name: "anthropic_get_count_tokens", method: http.MethodGet, path: "/anthropic/v1/messages/count_tokens"},
+		{name: "anthropic_event_logging", method: http.MethodPost, path: "/anthropic/api/event_logging/batch", served: true},
+		{name: "anthropic_delete_event_logging", method: http.MethodDelete, path: "/anthropic/api/event_logging/batch"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var upstreamCalls atomic.Int32
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				upstreamCalls.Add(1)
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(upstream.Close)
+
+			bridge, err := aibridge.NewRequestBridge(t.Context(), []provider.Provider{
+				aibridge.NewOpenAIProvider(config.OpenAI{BaseURL: upstream.URL}),
+				aibridgetest.NewAnthropicProvider(t, config.Anthropic{BaseURL: upstream.URL}, nil),
+			}, &testutil.MockRecorder{}, nil, slogtest.Make(t, nil), nil, bridgeTestTracer)
+			require.NoError(t, err)
+
+			resp := httptest.NewRecorder()
+			bridge.ServeHTTP(resp, httptest.NewRequest(tc.method, tc.path, nil))
+
+			if tc.served {
+				assert.Equal(t, http.StatusOK, resp.Code)
+				assert.EqualValues(t, 1, upstreamCalls.Load())
+				return
+			}
+			assert.Equal(t, http.StatusNotFound, resp.Code)
+			assert.Zero(t, upstreamCalls.Load(), "request must not reach the upstream")
+		})
+	}
+}
+
 func TestBridgedRouteTakesPrecedenceOverPassthroughCatchAll(t *testing.T) {
 	t.Parallel()
 
@@ -528,10 +588,10 @@ func TestRequestBodySizeLimit(t *testing.T) {
 		path     string
 		body     []byte
 	}{
-		{name: "openai_passthrough", provider: newOpenAI, path: "/openai/v1/models", body: chatCompletionsBody},
+		{name: "openai_passthrough", provider: newOpenAI, path: "/openai/v1/conversations", body: chatCompletionsBody},
 		{name: "openai_chat_completions", provider: newOpenAI, path: "/openai/v1/chat/completions", body: chatCompletionsBody},
 		{name: "openai_responses", provider: newOpenAI, path: "/openai/v1/responses", body: responsesBody},
-		{name: "anthropic_passthrough", provider: newAnthropic, path: "/anthropic/v1/models", body: messagesBody},
+		{name: "anthropic_passthrough", provider: newAnthropic, path: "/anthropic/v1/messages/count_tokens", body: messagesBody},
 		{name: "anthropic_messages", provider: newAnthropic, path: "/anthropic/v1/messages", body: messagesBody},
 		{name: "copilot_passthrough", provider: newCopilot, path: "/copilot/models", body: chatCompletionsBody},
 		{name: "copilot_chat_completions", provider: newCopilot, path: "/copilot/chat/completions", body: chatCompletionsBody},

@@ -151,10 +151,10 @@ func (p *OpenAI) RoutePrefix() string {
 	return fmt.Sprintf("/%s/v1", p.Name())
 }
 
-func (*OpenAI) BridgedRoutes() []string {
-	return []string{
-		routeChatCompletions,
-		routeResponses,
+func (*OpenAI) BridgedRoutes() []Route {
+	return []Route{
+		{Path: routeChatCompletions},
+		{Path: routeResponses},
 	}
 }
 
@@ -168,8 +168,11 @@ func (*OpenAI) PassthroughRoutes() []Route {
 		// but without non trailing slash route requests to `/v1/conversations` are going to catch all
 		{Path: "/conversations"},
 		{Path: "/conversations/"},
-		{Path: "/models"},
-		{Path: "/models/"},
+		// Read-only: DELETE removes a fine-tuned model, which a centralized
+		// key must not do for a user. The other subtrees serve several
+		// methods, so they accept all of them.
+		{Method: http.MethodGet, Path: "/models"},
+		{Method: http.MethodGet, Path: "/models/"},
 		{Path: "/responses/"}, // Forwards other responses API endpoints, eg: https://platform.openai.com/docs/api-reference/responses/get
 	}
 }

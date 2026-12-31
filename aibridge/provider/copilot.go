@@ -83,11 +83,11 @@ func (p *Copilot) RoutePrefix() string {
 	return fmt.Sprintf("/%s", p.Name())
 }
 
-func (*Copilot) BridgedRoutes() []string {
-	return []string{
-		routeCopilotChatCompletions,
-		routeCopilotResponses,
-		routeCopilotMessages,
+func (*Copilot) BridgedRoutes() []Route {
+	return []Route{
+		{Path: routeCopilotChatCompletions},
+		{Path: routeCopilotResponses},
+		{Path: routeCopilotMessages},
 	}
 }
 

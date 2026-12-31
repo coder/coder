@@ -125,6 +125,10 @@ API support is divided into two categories:
 Where relevant, both streaming and non-streaming requests are supported.
 Paths are relative to the provider's base URL, such as `https://ai-gateway.example.com/openai/v1` or `https://ai-gateway.example.com/anthropic`.
 
+For the OpenAI, Anthropic, and Amazon Bedrock providers, a passthrough route that serves a single operation accepts only the HTTP method of that operation: `GET` for the `/v1/models` routes, and `POST` for `/v1/messages/count_tokens` and `/api/event_logging/*`.
+AI Gateway also forwards `HEAD` requests on the `/v1/models` routes.
+A request that uses another method, such as `DELETE /v1/models/<model>`, receives a `404` response and does not reach the provider.
+
 ### OpenAI
 
 The OpenAI provider also serves the Azure OpenAI, Google, OpenRouter, Vercel, and OpenAI-compatible provider types.
