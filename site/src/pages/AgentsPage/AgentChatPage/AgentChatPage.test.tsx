@@ -812,7 +812,7 @@ describe("AgentChatPage", () => {
 					.mockReturnValue(edit.promise);
 				const viewport = await waitForLoadedChat();
 				const edits = await page.view.findAllByRole("button", {
-					name: "Edit message",
+					name: /^Edit message/,
 				});
 				await page.user.click(edits[2]);
 				await page.user.click(
@@ -2496,7 +2496,7 @@ describe("AgentChatPage", () => {
 			};
 			await changeReasoningEffort("{ArrowRight}");
 			await user.click(
-				await screen.findByRole("button", { name: "Edit message" }),
+				await screen.findByRole("button", { name: /^Edit message/ }),
 			);
 			await user.click(screen.getByRole("button", { name: "Save edit" }));
 			await waitFor(() => {
@@ -2527,7 +2527,7 @@ describe("AgentChatPage", () => {
 			]);
 			const replacement = await screen.findByTestId("chat-message-message:7");
 			await user.click(
-				within(replacement).getByRole("button", { name: "Edit message" }),
+				within(replacement).getByRole("button", { name: /^Edit message/ }),
 			);
 			await changeReasoningEffort("{ArrowLeft}");
 			await user.click(screen.getByRole("button", { name: "Save edit" }));
@@ -2592,7 +2592,7 @@ describe("AgentChatPage", () => {
 			renderChatPage(staleChat);
 
 			await user.click(
-				await screen.findByRole("button", { name: "Edit message" }),
+				await screen.findByRole("button", { name: /^Edit message/ }),
 			);
 			await user.click(screen.getByRole("button", { name: "Save edit" }));
 

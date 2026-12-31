@@ -1559,10 +1559,10 @@ export const UserMessageJumpArrows: Story = {
 		}
 
 		const prevButtons = canvas.getAllByRole("button", {
-			name: "Jump to previous user message",
+			name: /^Jump to previous user message/,
 		});
 		const nextButtons = canvas.getAllByRole("button", {
-			name: "Jump to next user message",
+			name: /^Jump to next user message/,
 		});
 		expect(prevButtons).toHaveLength(3);
 		expect(nextButtons).toHaveLength(3);
@@ -1598,7 +1598,7 @@ export const UserMessageCopyButton: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		canvas.getByRole("button", { name: "Edit message" }).focus();
+		canvas.getByRole("button", { name: /^Edit message/ }).focus();
 	},
 };
 

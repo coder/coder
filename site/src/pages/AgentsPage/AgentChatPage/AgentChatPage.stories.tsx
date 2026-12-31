@@ -3151,7 +3151,7 @@ export const EditAppliesMCPServerSelection: Story = {
 		});
 
 		await userEvent.click(
-			await canvas.findByRole("button", { name: "Edit message" }),
+			await canvas.findByRole("button", { name: /^Edit message/ }),
 		);
 		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
 		await userEvent.click(
@@ -3222,7 +3222,9 @@ export const EditInFlightShowsDraftWorkspaceUpload: Story = {
 			new File(["zip"], "archive.zip", { type: "application/zip" }),
 		);
 		await canvas.findByRole("button", { name: "Remove archive.zip" });
-		await userEvent.click(canvas.getByRole("button", { name: "Edit message" }));
+		await userEvent.click(
+			canvas.getByRole("button", { name: /^Edit message/ }),
+		);
 		await userEvent.click(
 			await canvas.findByRole("button", { name: "Save edit" }),
 		);

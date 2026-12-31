@@ -9,7 +9,9 @@ const DEFAULT_THINKING_TITLE = "Thinking";
 const PREVIEW_TITLE_MAX_GRAPHEMES = 100;
 // Bounds the Markdown parsing, which reruns for every streamed chunk of
 // reasoning that can grow to many kilobytes.
-const PARSED_SOURCE_MAX_LENGTH = PREVIEW_TITLE_MAX_GRAPHEMES * 4;
+const PARSED_SOURCE_CHARS_PER_GRAPHEME = 4;
+const PARSED_SOURCE_MAX_LENGTH =
+	PREVIEW_TITLE_MAX_GRAPHEMES * PARSED_SOURCE_CHARS_PER_GRAPHEME;
 
 // Uses the chat body's remark setup so titles read Markdown the way the body
 // does.
@@ -291,22 +293,40 @@ const removeHeading = (text: string, heading: HeadingMatch): string => {
 const isHeadingInProgress = (text: string): boolean =>
 	/^(\*\*|__)(?:(?!\1).)*$/.test(text.trimStart());
 
-const getPreviewTitle = (text: string, isStreaming: boolean): string => {
-	if (isStreaming && isHeadingInProgress(text)) {
-		return "";
-	}
-	const source = sliceAtGraphemeBoundary(text, PARSED_SOURCE_MAX_LENGTH);
-	const isSourceCut = source.length < text.length;
+/**
+ * Returns the plain text of the start of `markdown`, at most `maxGraphemes`
+ * graphemes plus an ellipsis when cut. Only the start of the source is
+ * parsed, so the cost does not grow with the message.
+ */
+export const getMarkdownPreview = (
+	markdown: string,
+	maxGraphemes: number,
+	{ isStreaming = false }: { isStreaming?: boolean } = {},
+): string => {
+	const source = sliceAtGraphemeBoundary(
+		markdown,
+		maxGraphemes * PARSED_SOURCE_CHARS_PER_GRAPHEME,
+	);
+	const isSourceCut = source.length < markdown.length;
 	// Streamed or cut text can stop inside markup, which the streaming body
 	// repairs the same way.
 	const preview = getPlainText(
 		markdownParser.parse(isStreaming || isSourceCut ? remend(source) : source),
 	);
-	const title = sliceGraphemes(preview, PREVIEW_TITLE_MAX_GRAPHEMES);
+	const title = sliceGraphemes(preview, maxGraphemes);
 	if (!preview || (title === preview && !isSourceCut)) {
 		return preview;
 	}
 	return `${title.trimEnd()}…`;
+};
+
+const getPreviewTitle = (text: string, isStreaming: boolean): string => {
+	if (isStreaming && isHeadingInProgress(text)) {
+		return "";
+	}
+	return getMarkdownPreview(text, PREVIEW_TITLE_MAX_GRAPHEMES, {
+		isStreaming,
+	});
 };
 
 export const getThinkingDisclosureDisplay = (

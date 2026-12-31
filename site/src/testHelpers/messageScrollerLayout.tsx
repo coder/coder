@@ -86,7 +86,7 @@ export const viewport = () => screen.getByRole("region", { name: "Messages" });
 export const latestPromptJump = (direction: "previous" | "next") => {
 	const button = within(viewport())
 		.getAllByRole<HTMLButtonElement>("button", {
-			name: `Jump to ${direction} user message`,
+			name: new RegExp(`^Jump to ${direction} user message`),
 		})
 		.findLast((button) => !button.disabled);
 	if (!button) {
