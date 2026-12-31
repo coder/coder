@@ -3550,7 +3550,17 @@ func (c *Client) GetChatDiffContents(
 	return requestJSON[ChatDiffContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), http.StatusOK, nil, opts...)
 }
 
-// WithChatDiffStatusRef selects the ref for GetChatDiffContents.
+// GetChatDiffFile returns the text of a file version in the repository of the
+// ref that the chat tracks. It uses the caller's git provider account. blobID
+// is the git blob ID from a diff's index line. Without options, it uses the
+// primary ref. Pass WithChatDiffStatusRef to select another ref.
+func (c *Client) GetChatDiffFile(ctx context.Context, chatID uuid.UUID, blobID string, opts ...RequestOption) (ChatDiffFileContents, error) {
+	opts = append(opts, WithQueryParam("blob_id", blobID))
+	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file", chatID), http.StatusOK, nil, opts...)
+}
+
+// WithChatDiffStatusRef selects the ref for GetChatDiffContents and
+// GetChatDiffFile.
 // The ref must match a ref that the chat tracks.
 func WithChatDiffStatusRef(ref DiffStatusRef) RequestOption {
 	return func(r *http.Request) {

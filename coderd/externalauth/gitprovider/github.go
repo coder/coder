@@ -1,6 +1,7 @@
 package gitprovider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -442,23 +443,7 @@ func (g *githubProvider) decodeJSON(
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset", "X-Ratelimit-Remaining"); rlErr != nil {
-			return rlErr
-		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		if readErr != nil {
-			err := xerrors.Errorf(
-				"github request failed with status %d",
-				resp.StatusCode,
-			)
-			return rejectedOrOriginal(resp, err)
-		}
-		err := xerrors.Errorf(
-			"github request failed with status %d: %s",
-			resp.StatusCode,
-			strings.TrimSpace(string(body)),
-		)
-		return rejectedOrOriginal(resp, err)
+		return g.responseError(resp)
 	}
 
 	body, err := io.ReadAll(resp.Body)
@@ -474,6 +459,94 @@ func (g *githubProvider) decodeJSON(
 	// response does not poison the cache.
 	g.cache.store(cacheKey, resp.Header.Get("ETag"), body)
 	return nil
+}
+
+// responseError returns the error for a response with an unexpected status.
+func (g *githubProvider) responseError(resp *http.Response) error {
+	if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset", "X-Ratelimit-Remaining"); rlErr != nil {
+		return rlErr
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if readErr != nil {
+		err := xerrors.Errorf(
+			"github request failed with status %d",
+			resp.StatusCode,
+		)
+		return rejectedOrOriginal(resp, err)
+	}
+	err := xerrors.Errorf(
+		"github request failed with status %d: %s",
+		resp.StatusCode,
+		strings.TrimSpace(string(body)),
+	)
+	return rejectedOrOriginal(resp, err)
+}
+
+func (g *githubProvider) FetchTextBlob(ctx context.Context, token, owner, repo, blobID string) (string, error) {
+	// Only GraphQL accepts the abbreviated IDs that diffs contain.
+	body, err := json.Marshal(map[string]any{
+		"query": `query($owner: String!, $repo: String!, $blobID: String!) {
+			repository(owner: $owner, name: $repo) {
+				object(expression: $blobID) { ... on Blob { text isTruncated } }
+			}
+		}`,
+		"variables": map[string]string{"owner": owner, "repo": repo, "blobID": blobID},
+	})
+	if err != nil {
+		return "", xerrors.Errorf("encode github request: %w", err)
+	}
+
+	// GitHub Enterprise Server serves REST at /api/v3 and GraphQL at /api/graphql.
+	requestURL := strings.TrimSuffix(g.apiBaseURL, "/v3") + "/graphql"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
+	if err != nil {
+		return "", xerrors.Errorf("create github request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "coder-chat-diff")
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := g.do(ctx, req, promoauth.SourceGitProviderBlob)
+	if err != nil {
+		return "", xerrors.Errorf("execute github request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", g.responseError(resp)
+	}
+
+	var result struct {
+		Data struct {
+			Repository struct {
+				Object struct {
+					Text        *string `json:"text"`
+					IsTruncated bool    `json:"isTruncated"`
+				} `json:"object"`
+			} `json:"repository"`
+		} `json:"data"`
+		Errors []struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return "", xerrors.Errorf("decode github response: %w", err)
+	}
+
+	// GraphQL reports most errors with status 200.
+	if len(result.Errors) > 0 && result.Errors[0].Type != "NOT_FOUND" {
+		return "", RejectedError("github rejected the query: " + result.Errors[0].Message)
+	}
+
+	blob := result.Data.Repository.Object
+	if blob.IsTruncated {
+		return "", ErrBlobTooLarge
+	}
+	if blob.Text == nil {
+		return "", NotFoundError("github text blob not found")
+	}
+	return *blob.Text, nil
 }
 
 func (g *githubProvider) do(ctx context.Context, req *http.Request, source promoauth.Oauth2Source) (*http.Response, error) {

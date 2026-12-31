@@ -200,6 +200,18 @@ type Provider interface {
 	BuildPullRequestURL(ref PRRef) string
 }
 
+// ErrBlobTooLarge is returned when a provider cannot return a whole blob.
+var ErrBlobTooLarge = xerrors.New("blob is too large")
+
+// BlobFetcher is implemented by providers that can fetch a file version by the
+// blob ID in a diff's index line.
+type BlobFetcher interface {
+	// FetchTextBlob returns the text of a blob. blobID can be abbreviated. It
+	// returns a NotFoundError if the token cannot access a text blob with that
+	// ID, or ErrBlobTooLarge.
+	FetchTextBlob(ctx context.Context, token, owner, repo, blobID string) (string, error)
+}
+
 // New creates a Provider for the given provider type and API base
 // URL. Returns (nil, nil) for unsupported provider types and a
 // non-nil error if construction fails.
@@ -315,6 +327,14 @@ func (e RejectedError) Error() string {
 type UnauthorizedError string
 
 func (e UnauthorizedError) Error() string {
+	return string(e)
+}
+
+// NotFoundError indicates that something does not exist or that the token
+// cannot access it.
+type NotFoundError string
+
+func (e NotFoundError) Error() string {
 	return string(e)
 }
 

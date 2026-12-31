@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -4623,6 +4624,164 @@ func (api *API) getChatDiffContents(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, diff)
 }
 
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Get a file from a chat's remote diff
+// @ID get-a-file-from-a-chats-remote-diff
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Param origin query string false "Git remote origin of the tracked ref. Set it together with `branch`, or omit both to use the primary ref."
+// @Param branch query string false "Git branch of the tracked ref. Set it together with `origin`, or omit both to use the primary ref."
+// @Param blob_id query string true "Git blob ID of the file version, which can be abbreviated. Diffs contain it in their index lines."
+// @Success 200 {object} codersdk.ChatDiffFileContents
+// @Failure 400 {object} codersdk.Response
+// @Failure 403 {object} codersdk.Response "The caller has not linked the git provider, or it denied access"
+// @Failure 404 {object} codersdk.Response
+// @Failure 413 {object} codersdk.Response
+// @Failure 422 {object} codersdk.Response "The git provider is not supported"
+// @Failure 429 {object} codersdk.Response "The git provider rate limited the caller"
+// @Failure 500 {object} codersdk.Response
+// @Failure 502 {object} codersdk.Response
+// @Router /api/v2/chats/{chat}/diff/file [get]
+// @Description Returns the text of a file version in the repository of the pull request or branch a chat is tracking. Reads it with the caller's git provider account, not the chat owner's. Supports GitHub only.
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
+func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+
+	query := r.URL.Query()
+	selector := codersdk.DiffStatusRef{
+		RemoteOrigin: strings.TrimSpace(query.Get("origin")),
+		GitBranch:    strings.TrimSpace(query.Get("branch")),
+	}
+	if (selector.RemoteOrigin == "") != (selector.GitBranch == "") {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Set the origin and branch query parameters together, or omit both.",
+		})
+		return
+	}
+
+	blobID := query.Get("blob_id")
+	if !gitBlobIDRegex.MatchString(blobID) {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "The blob_id query parameter must be a hexadecimal git blob ID.",
+		})
+		return
+	}
+
+	statuses, err := api.Database.GetChatDiffStatusesByChatID(ctx, chat.ID)
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	status, found := selectChatDiffStatus(statuses, selector)
+	if !found {
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+			Message: "The chat does not track that ref.",
+		})
+		return
+	}
+
+	contents, err := api.fetchChatDiffFile(ctx, httpmw.APIKey(r).UserID, status, blobID)
+	if err != nil {
+		api.writeChatDiffFileError(ctx, rw, chat.ID, err)
+		return
+	}
+
+	rw.Header().Set("Cache-Control", "no-store")
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: contents})
+}
+
+var gitBlobIDRegex = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+var errChatDiffFileUnsupported = xerrors.New("no configured git provider can read files from the repository")
+
+// fetchChatDiffFile fetches a file version from the repository in status using
+// userID's git provider account.
+func (api *API) fetchChatDiffFile(ctx context.Context, userID uuid.UUID, status database.ChatDiffStatus, blobID string) (string, error) {
+	origin := strings.TrimSpace(status.GitRemoteOrigin)
+	pullRequestURL := strings.TrimSpace(status.Url.String)
+
+	// Only configs matching the repository are tried, so a token is never sent
+	// to a different provider.
+	unavailableErr := errChatDiffFileUnsupported
+	for _, config := range api.ExternalAuthConfigs {
+		if config.Regex == nil || !config.Regex.MatchString(cmp.Or(origin, pullRequestURL)) {
+			continue
+		}
+		gp, err := config.Git()
+		if err != nil {
+			return "", xerrors.Errorf("construct git provider: %w", err)
+		}
+		fetcher, ok := gp.(gitprovider.BlobFetcher)
+		if !ok {
+			continue
+		}
+
+		token, err := api.externalAuthAccessToken(ctx, config, userID)
+		if errors.Is(err, gitsync.ErrNoTokenAvailable) {
+			unavailableErr = err
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+
+		if ref, ok := gp.ParsePullRequestURL(pullRequestURL); ok {
+			return fetcher.FetchTextBlob(ctx, token, ref.Owner, ref.Repo, blobID)
+		}
+		if owner, repo, _, ok := gp.ParseRepositoryOrigin(origin); ok {
+			return fetcher.FetchTextBlob(ctx, token, owner, repo, blobID)
+		}
+	}
+	return "", unavailableErr
+}
+
+func (api *API) writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, chatID uuid.UUID, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	switch {
+	case dbauthz.IsNotAuthorizedError(err):
+		httpapi.Forbidden(rw)
+	case errors.Is(err, errChatDiffFileUnsupported):
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{
+			Message: "Diffs from this git provider cannot be expanded.",
+		})
+	case errors.Is(err, gitprovider.ErrBlobTooLarge):
+		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
+			Message: chatDiffFileTooLargeMessage,
+		})
+	case errors.Is(err, gitsync.ErrNoTokenAvailable):
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Your git provider account is not linked, or its link has expired.",
+			Detail:  "Link it in your external authentication settings to expand the diff.",
+		})
+	case errors.As(err, new(*gitprovider.RateLimitError)):
+		httpapi.Write(ctx, rw, http.StatusTooManyRequests, codersdk.Response{
+			Message: "The git provider rate limited your account. Try again later.",
+		})
+	case errors.As(err, new(gitprovider.NotFoundError)):
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+			Message: "The file does not exist, or your git provider account cannot access it.",
+		})
+	case errors.As(err, new(gitprovider.UnauthorizedError)), errors.As(err, new(gitprovider.RejectedError)):
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "The git provider denied access to the file.",
+			Detail:  "Check that your account can access the repository, or link it again in your external authentication settings.",
+		})
+	default:
+		api.Logger.Warn(ctx, "read chat diff file from git provider", slog.F("chat_id", chatID), slog.Error(err))
+		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
+			Message: "Failed to read the file from the git provider.",
+		})
+	}
+}
+
 // chatRenderTemplateParameters evaluates a template version's parameters
 // for the chat owner with no inputs, which is the form state the owner would
 // see on the workspace creation page. It authorizes as the owner itself, like
@@ -5197,6 +5356,33 @@ func (api *API) resolveChatGitAccessToken(
 	}
 
 	return nil, gitsync.ErrNoTokenAvailable
+}
+
+// externalAuthAccessToken returns userID's access token for config, refreshing
+// it if it has expired. It returns gitsync.ErrNoTokenAvailable if the user must
+// link config or link it again.
+func (api *API) externalAuthAccessToken(ctx context.Context, config *externalauth.Config, userID uuid.UUID) (string, error) {
+	link, err := api.Database.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{
+		ProviderID: config.ID,
+		UserID:     userID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", gitsync.ErrNoTokenAvailable
+	}
+	if err != nil {
+		return "", xerrors.Errorf("get external auth link: %w", err)
+	}
+
+	if !link.OAuthToken().Valid() {
+		link, err = config.RefreshToken(ctx, api.Database, link)
+		if externalauth.IsInvalidTokenError(err) {
+			return "", gitsync.ErrNoTokenAvailable
+		}
+		if err != nil {
+			return "", xerrors.Errorf("refresh external auth token: %w", err)
+		}
+	}
+	return link.OAuthAccessToken, nil
 }
 
 type createChatWorkspaceSelection struct {

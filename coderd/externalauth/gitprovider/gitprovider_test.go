@@ -51,6 +51,19 @@ func TestRejectedResponses(t *testing.T) {
 			},
 		},
 		{
+			name:         "GitHubBlob",
+			providerType: "github",
+			message:      "github request failed with status",
+			fetch: func(ctx context.Context, provider gitprovider.Provider) error {
+				fetcher, ok := provider.(gitprovider.BlobFetcher)
+				if !ok {
+					return xerrors.New("provider cannot fetch blobs")
+				}
+				_, err := fetcher.FetchTextBlob(ctx, "test-token", "org", "repo", "abcdef1")
+				return err
+			},
+		},
+		{
 			name:         "GitLabPullRequestDiff",
 			providerType: "gitlab",
 			message:      "gitlab get merge request raw diffs: unexpected status",
