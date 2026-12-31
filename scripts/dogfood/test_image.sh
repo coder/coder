@@ -15,10 +15,10 @@
 #   GITHUB_BASE_REF   Base branch for diff-only lint checks (e.g. emdash).
 #                     Set automatically by GitHub Actions for PRs.
 #   GO_LINT_NEW_CODE_BASE
-#                     Revision lint/go/new-code diffs against. Defaults to the
-#                     Makefile's origin/main locally; under GitHub Actions it
-#                     defaults to HEAD^1 for PRs and HEAD otherwise, as in
-#                     ci.yaml.
+#                     Revision lint/go/new-code and lint/go/complexity diff
+#                     against. Defaults to the Makefile's origin/main locally;
+#                     under GitHub Actions it defaults to HEAD^1 for PRs and
+#                     HEAD otherwise, as in ci.yaml.
 #   CI                When set, fmt targets run in check-mode and actionlint
 #                     is excluded from make lint (it runs separately in CI).
 #   STEPS             Space-separated list of steps to run. Defaults to all.
