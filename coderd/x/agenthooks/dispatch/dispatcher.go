@@ -588,6 +588,20 @@ func rejectDuplicateKeys(decoder *json.Decoder, depth int, matching keyMatching)
 }
 
 func validateResponse(eventType agenthooks.EventType, response agenthooks.Response) error {
+	if eventType == agenthooks.EventPreWorkspaceContext {
+		if response.Permission == nil {
+			return xerrors.New("pre_workspace_context requires an explicit permission decision")
+		}
+		if len(response.Permission.InputOverride) != 0 || response.ModelContext != "" || response.UserMessage != "" {
+			return xerrors.New("pre_workspace_context does not accept overrides or injected content")
+		}
+		switch response.Permission.Decision {
+		case agenthooks.PermissionAllow, agenthooks.PermissionDeny:
+			return nil
+		default:
+			return xerrors.New("pre_workspace_context requires an allow or deny decision")
+		}
+	}
 	if len(response.ModelContext) > maxModelContextBytes {
 		return xerrors.New("model_context exceeds 16 KiB")
 	}
@@ -661,6 +675,18 @@ func marshalEventData(event Event) (json.RawMessage, error) {
 		}
 		if value.ToolUseID == "" || value.ToolName == "" {
 			return nil, xerrors.New("pre_tool_use data requires tool_use_id and tool_name")
+		}
+	case agenthooks.EventPreWorkspaceContext:
+		value, ok := dataValue[agenthooks.PreWorkspaceContextData](event.Data)
+		if !ok || value.OrganizationID == uuid.Nil || value.AgentID == uuid.Nil ||
+			event.WorkspaceID == nil || *event.WorkspaceID == uuid.Nil || value.Resources == nil ||
+			value.ManifestVersion != agenthooks.WorkspaceContextManifestVersion {
+			return nil, xerrors.New("invalid pre_workspace_context data")
+		}
+		switch value.Purpose {
+		case agenthooks.WorkspaceContextGeneration, agenthooks.WorkspaceContextSkillInvocation:
+		default:
+			return nil, xerrors.New("invalid pre_workspace_context purpose")
 		}
 	case agenthooks.EventPostToolUse:
 		value, ok := dataValue[agenthooks.PostToolUseData](event.Data)

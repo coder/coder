@@ -16,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
+	"github.com/coder/coder/v2/codersdk/x/agenthooks"
 )
 
 // contextBodyUnmarshalOptions reads the ProtoJSON bodies encoded by
@@ -170,6 +171,8 @@ func decodeSkillIdentity(body json.RawMessage) (name, description string, decode
 	return decodedBody.GetName(), decodedBody.GetDescription(), true
 }
 
+// TODO(human): Document pinned Markdown approval and concurrent refresh in ARCHITECTURE.md.
+//
 // pinnedWorkspaceContext builds the system-prompt instruction block and
 // workspace skills from the chat's pinned context resources
 // (chat_context_resources), populated at hydrate and refresh time. A chat
@@ -184,9 +187,13 @@ func (server *Server) pinnedWorkspaceContext(
 	chat database.Chat,
 	agent database.WorkspaceAgent,
 ) (instruction string, skills []chattool.SkillMeta, err error) {
-	resources, err := server.db.ListChatContextResourcesByChatID(ctx, chat.ID)
+	binding, resources, err := server.workspaceContextResources(ctx, chat, agenthooks.WorkspaceContextGeneration)
 	if err != nil {
-		return "", nil, xerrors.Errorf("list chat context resources: %w", err)
+		return "", nil, err
+	}
+	if server.workspaceContextApproval && binding.AgentID.UUID != agent.ID {
+		// The capture may reflect a rebind since the agent lookup.
+		agent = database.WorkspaceAgent{}
 	}
 	if len(resources) == 0 {
 		return "", nil, nil

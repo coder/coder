@@ -4750,6 +4750,17 @@ Write out the current server config as YAML to stdout.`,
 			YAML:        "hookEnabled",
 		},
 		{
+			Name:        "Chat: Require Workspace Context Approval",
+			Description: "Require explicit lifecycle hook approval before Coder Agents load workspace instructions and skills.",
+			Flag:        "chat-require-workspace-context-approval",
+			Hidden:      true,
+			Env:         "CODER_CHAT_REQUIRE_WORKSPACE_CONTEXT_APPROVAL",
+			Value:       &c.AI.Chat.RequireWorkspaceContextApproval,
+			Default:     "false",
+			Group:       &deploymentGroupChat,
+			YAML:        "requireWorkspaceContextApproval",
+		},
+		{
 			Name:        "Chat: Hook Allow Insecure",
 			Description: "Allow the chat hook URL to use plain HTTP for any host. Plain HTTP exposes sensitive chat data and lets an on-path attacker forge hook responses that control agent execution, so only enable this on a network you fully trust.",
 			Flag:        "chat-hook-allow-insecure",
@@ -5385,6 +5396,8 @@ type ChatConfig struct {
 	// Deprecated: AI Gateway routing is now the only routing path. Setting this
 	// value has no effect. This option will be removed in a future release.
 	AIGatewayRoutingEnabled serpent.Bool `json:"ai_gateway_routing_enabled" typescript:",notnull" swaggerignore:"true"`
+
+	RequireWorkspaceContextApproval serpent.Bool `json:"require_workspace_context_approval" typescript:",notnull"`
 }
 
 type AIConfig struct {
@@ -5504,6 +5517,17 @@ func (c *DeploymentValues) Validate() error {
 			"default OAuth refresh lifetime (%s) must be strictly greater than session duration (%s); set --default-oauth-refresh-lifetime to a value greater than --session-duration",
 			refresh, access,
 		)
+	}
+
+	if c.AI.Chat.RequireWorkspaceContextApproval.Value() {
+		if !slices.ContainsFunc(c.Experiments.Value(), func(experiment string) bool {
+			return strings.ToLower(experiment) == string(ExperimentAgentLifecycleHooks)
+		}) || !c.AI.Chat.HookEnabled.Value() || c.AI.Chat.HookURL.String() == "" {
+			return xerrors.New("--chat-require-workspace-context-approval requires the agent-lifecycle-hooks experiment, --chat-hook-enabled, and --chat-hook-url")
+		}
+		if !c.AI.BridgeConfig.Enabled.Value() {
+			return xerrors.New("--chat-require-workspace-context-approval requires --ai-gateway-enabled")
+		}
 	}
 
 	// Disabled hooks must not validate inert settings.

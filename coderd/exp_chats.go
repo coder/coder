@@ -133,13 +133,17 @@ func writeChatError(ctx context.Context, rw http.ResponseWriter, err error) {
 		denied      *chathooks.UserPromptDeniedError
 		dispatchErr *dispatch.Error
 	)
+	var approvalKind codersdk.ChatErrorKind
+	if approval, ok := errors.AsType[*chatd.WorkspaceContextApprovalError](err); ok {
+		approvalKind = approval.Kind()
+	}
 	switch {
-	case errors.As(err, &denied):
+	case errors.As(err, &denied) || approvalKind == codersdk.ChatErrorKindHookDenied:
 		httpapi.Write(ctx, rw, status, codersdk.ChatHookDeniedResponse{
 			Response: resp,
 			Kind:     codersdk.ChatErrorKindHookDenied,
 		})
-	case errors.As(err, &dispatchErr):
+	case errors.As(err, &dispatchErr) || approvalKind == codersdk.ChatErrorKindHookDispatchFailed:
 		httpapi.Write(ctx, rw, status, codersdk.ChatHookDispatchFailedResponse{
 			Response: resp,
 			Kind:     codersdk.ChatErrorKindHookDispatchFailed,
@@ -8356,14 +8360,23 @@ func (api *API) writeChatFileError(ctx context.Context, rw http.ResponseWriter, 
 	return maybeWriteChatError(ctx, rw, api.chatFileError(err))
 }
 
-// chatSkillInvocationError returns a 400 response error for a message that
-// invokes too many skills or a skill the chat owner cannot use, or nil for
-// any other error.
+// chatSkillInvocationError maps skill invocation errors to API responses.
+// Other errors return nil.
 func chatSkillInvocationError(err error) error {
 	if errors.Is(err, chatd.ErrTooManySkillInvocations) {
 		return httperror.WrapResponseError(http.StatusBadRequest, codersdk.Response{
 			Message: "Too many skill invocations.",
 			Detail:  err.Error(),
+		}, err)
+	}
+	var approval *chatd.WorkspaceContextApprovalError
+	if errors.As(err, &approval) {
+		status := http.StatusForbidden
+		if approval.Kind() == codersdk.ChatErrorKindHookDispatchFailed {
+			status = http.StatusBadGateway
+		}
+		return httperror.WrapResponseError(status, codersdk.Response{
+			Message: approval.Error(),
 		}, err)
 	}
 	var unavailable *chatd.SkillInvocationUnavailableError

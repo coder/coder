@@ -18,13 +18,14 @@ const MaxRequestBodyBytes int64 = 10 << 20 // 10 MiB
 
 // Hooks lets a consumer implement only the lifecycle events it uses.
 type Hooks struct {
-	SessionStart     func(context.Context, Meta, SessionStartData) (Response, error)
-	UserPromptSubmit func(context.Context, Meta, UserPromptSubmitData) (Response, error)
-	PreToolUse       func(context.Context, Meta, PreToolUseData) (Response, error)
-	PostToolUse      func(context.Context, Meta, PostToolUseData) (Response, error)
-	PreCompact       func(context.Context, Meta, PreCompactData) (Response, error)
-	PostCompact      func(context.Context, Meta, PostCompactData) (Response, error)
-	Stop             func(context.Context, Meta, StopData) (Response, error)
+	SessionStart        func(context.Context, Meta, SessionStartData) (Response, error)
+	UserPromptSubmit    func(context.Context, Meta, UserPromptSubmitData) (Response, error)
+	PreToolUse          func(context.Context, Meta, PreToolUseData) (Response, error)
+	PreWorkspaceContext func(context.Context, Meta, PreWorkspaceContextData) (Response, error)
+	PostToolUse         func(context.Context, Meta, PostToolUseData) (Response, error)
+	PreCompact          func(context.Context, Meta, PreCompactData) (Response, error)
+	PostCompact         func(context.Context, Meta, PostCompactData) (Response, error)
+	Stop                func(context.Context, Meta, StopData) (Response, error)
 }
 
 // HandlerOption configures NewHTTPHandler.
@@ -164,6 +165,11 @@ func dispatch(ctx context.Context, hooks Hooks, request Request) (Response, erro
 		return dispatchHook(ctx, request, hooks.UserPromptSubmit)
 	case EventPreToolUse:
 		return dispatchHook(ctx, request, hooks.PreToolUse)
+	case EventPreWorkspaceContext:
+		if hooks.PreWorkspaceContext == nil {
+			return Response{Permission: &Permission{Decision: PermissionDeny}}, nil
+		}
+		return dispatchHook(ctx, request, hooks.PreWorkspaceContext)
 	case EventPostToolUse:
 		return dispatchHook(ctx, request, hooks.PostToolUse)
 	case EventPreCompact:

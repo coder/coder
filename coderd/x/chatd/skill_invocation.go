@@ -16,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	skillspkg "github.com/coder/coder/v2/coderd/x/skills"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/x/agenthooks"
 )
 
 // MaxSkillInvocationsPerMessage bounds the skill-invocation parts in one
@@ -95,8 +96,15 @@ func (p *Server) resolveSkillInvocations(
 		return p.chatOwnerSubject(ctx, chat.OwnerID)
 	})
 	loadWorkspaceSkills := sync.OnceValues(func() ([]chattool.SkillMeta, error) {
-		_, skills, err := p.resolveTurnWorkspaceContext(ctx, chat, database.WorkspaceAgent{})
-		return skills, err
+		if !chat.WorkspaceID.Valid {
+			return nil, nil
+		}
+		_, resources, err := p.workspaceContextResources(ctx, chat, agenthooks.WorkspaceContextSkillInvocation)
+		if err != nil {
+			return nil, err
+		}
+		_, skills, _ := contextResourcesToPrompt(resources, "", "")
+		return skills, nil
 	})
 	type invokedSkill struct {
 		body        string

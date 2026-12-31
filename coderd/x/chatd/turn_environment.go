@@ -28,6 +28,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatadvisor"
+	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
@@ -474,8 +475,15 @@ func (p *Server) buildTurnEnvironment(
 		p.ensureChatContextPinnedOnFirstTurn(ctx, workspaceCtx.currentChatSnapshot())
 
 		var resolveErr error
-		instruction, workspaceSkills, resolveErr = p.resolveTurnWorkspaceContext(ctx, chat, agent)
+		instruction, workspaceSkills, resolveErr = p.resolveTurnWorkspaceContext(ctx, workspaceCtx.currentChatSnapshot(), agent)
 		if resolveErr != nil {
+			var approvalErr *WorkspaceContextApprovalError
+			if errors.As(resolveErr, &approvalErr) {
+				return turnEnvironment{}, terminalGeneration(chaterror.WithClassification(resolveErr, chaterror.ClassifiedError{
+					Kind:    cmp.Or(approvalErr.Kind(), codersdk.ChatErrorKindHookDispatchFailed),
+					Message: approvalErr.Error(),
+				}))
+			}
 			return turnEnvironment{}, resolveErr
 		}
 	}
