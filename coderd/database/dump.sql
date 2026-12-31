@@ -3581,6 +3581,14 @@ CREATE TABLE organization_member_disabled_skills (
 
 COMMENT ON TABLE organization_member_disabled_skills IS 'Organization skills that a member turned off for their own chats. Applied only while organizations.members_can_disable_skills is true.';
 
+CREATE TABLE organization_member_mcp_event_types (
+    organization_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    event_type text NOT NULL
+);
+
+COMMENT ON TABLE organization_member_mcp_event_types IS 'MCP event types that an organization member turned on for their own resources. Applied only while the type is in organizations.mcp_event_types; a choice is kept while the organization has the type off.';
+
 CREATE TABLE organization_member_skill_settings (
     organization_id uuid NOT NULL,
     user_id uuid NOT NULL,
@@ -3603,7 +3611,8 @@ CREATE TABLE organizations (
     deleted boolean DEFAULT false NOT NULL,
     shareable_workspace_owners shareable_workspace_owners DEFAULT 'everyone'::shareable_workspace_owners NOT NULL,
     default_org_member_roles text[] NOT NULL,
-    members_can_disable_skills boolean DEFAULT false NOT NULL
+    members_can_disable_skills boolean DEFAULT false NOT NULL,
+    mcp_event_types text[] DEFAULT '{}'::text[] NOT NULL
 );
 
 COMMENT ON COLUMN organizations.shareable_workspace_owners IS 'Controls whose workspaces can be shared: none, everyone, or service_accounts.';
@@ -3611,6 +3620,8 @@ COMMENT ON COLUMN organizations.shareable_workspace_owners IS 'Controls whose wo
 COMMENT ON COLUMN organizations.default_org_member_roles IS 'Roles granted to every member of this organization at request time. The set is unioned into each member''s effective roles when GetAuthorizationUserRoles runs, so changes propagate to all members on the next request. Deployments can use this column to revoke capabilities that would otherwise be considered normal organization member permissions.';
 
 COMMENT ON COLUMN organizations.members_can_disable_skills IS 'Whether organization members can turn off organization skills for their own chats. While false, member choices are kept but ignored.';
+
+COMMENT ON COLUMN organizations.mcp_event_types IS 'MCP event types that the organization records. A member''s event is recorded only when the member also turned the type on in organization_member_mcp_event_types.';
 
 CREATE TABLE parameter_schemas (
     id uuid NOT NULL,
@@ -5361,6 +5372,9 @@ ALTER TABLE ONLY oauth2_provider_apps
 ALTER TABLE ONLY organization_member_disabled_skills
     ADD CONSTRAINT organization_member_disabled_skills_pkey PRIMARY KEY (organization_id, user_id, skill_id);
 
+ALTER TABLE ONLY organization_member_mcp_event_types
+    ADD CONSTRAINT organization_member_mcp_event_types_pkey PRIMARY KEY (organization_id, user_id, event_type);
+
 ALTER TABLE ONLY organization_member_skill_settings
     ADD CONSTRAINT organization_member_skill_settings_pkey PRIMARY KEY (organization_id, user_id);
 
@@ -6475,6 +6489,9 @@ ALTER TABLE ONLY organization_member_disabled_skills
 
 ALTER TABLE ONLY organization_member_disabled_skills
     ADD CONSTRAINT organization_member_disabled_skills_skill_id_fkey FOREIGN KEY (skill_id) REFERENCES skills(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY organization_member_mcp_event_types
+    ADD CONSTRAINT organization_member_mcp_event_type_organization_id_user_id_fkey FOREIGN KEY (organization_id, user_id) REFERENCES organization_members(organization_id, user_id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY organization_member_skill_settings
     ADD CONSTRAINT organization_member_skill_settings_organization_id_user_id_fkey FOREIGN KEY (organization_id, user_id) REFERENCES organization_members(organization_id, user_id) ON DELETE CASCADE;

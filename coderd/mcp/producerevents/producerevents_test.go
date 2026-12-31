@@ -25,6 +25,8 @@ func TestRecordChatStatusChanges(t *testing.T) {
 
 	org := dbgen.Organization(t, db, database.Organization{})
 	owner := dbgen.User(t, db, database.User{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: org.ID, UserID: owner.ID})
+	dbgen.MCPEventOptIn(t, db, org.ID, owner.ID, mcp.EventChatStatusChanged)
 	_ = dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai", DisplayName: "OpenAI"})
 	modelCfg := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
 		Model:                "test-model",

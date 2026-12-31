@@ -34,7 +34,7 @@ var ErrMCPAuthRequired = xerrors.New("the chat owner must connect to the MCP ser
 var (
 	errNoEvents             = xerrors.New("MCP events are not available in this chat")
 	errUnknownMCPServer     = xerrors.New("this chat has no MCP server with that slug that supports events")
-	errUnknownEvent         = xerrors.New("the MCP server offers no event with that name in a delivery mode that this deployment receives; run list_event_types")
+	errUnknownEvent         = xerrors.New("the MCP server offers no event with that name in a delivery mode that this deployment receives; run list_event_types, and if the event is missing there, an admin of the MCP server may have to turn it on")
 	errSubscribeInterrupted = xerrors.New("the automation was disabled or deleted while it subscribed")
 )
 

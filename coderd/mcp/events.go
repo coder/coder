@@ -77,6 +77,12 @@ const (
 	// codeHeaderMismatch is the MCP error code for routing headers that
 	// do not match the request body.
 	codeHeaderMismatch = -32020
+	// codeEventNotFound is the extension's error code for an event type
+	// that the server does not offer to the caller.
+	codeEventNotFound = -32023
+	// codeEventForbidden is the extension's error code for an event type
+	// that the caller may not poll.
+	codeEventForbidden = -32024
 	// minVersionForStandardHeaders is the first protocol revision that
 	// requires the Mcp-Method and Mcp-Name headers.
 	minVersionForStandardHeaders = "2026-07-28"
@@ -89,7 +95,16 @@ type EventType struct {
 	Delivery      []string        `json:"delivery"`
 	InputSchema   json.RawMessage `json:"inputSchema,omitempty"`
 	PayloadSchema json.RawMessage `json:"payloadSchema,omitempty"`
+	// Group is the heading that settings pages list the type under. It is
+	// not part of the events/list result.
+	Group string `json:"-"`
 }
+
+// Event type groups.
+const (
+	EventGroupWorkspaces = "Workspaces"
+	EventGroupChats      = "Chats"
+)
 
 // EventCatalog lists the event types the server produces. Payloads hold
 // only IDs, enums and numbers: names, titles and error text are written by
@@ -100,6 +115,7 @@ var EventCatalog = []EventType{
 		Name:        EventWorkspaceBuildCompleted,
 		Description: "A build of a workspace that you can read succeeded, failed or was canceled.",
 		Delivery:    []string{"poll"},
+		Group:       EventGroupWorkspaces,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"workspace_id":{"type":"string","format":"uuid","description":"Only builds of this workspace."},` +
 			`"template_id":{"type":"string","format":"uuid","description":"Only builds of workspaces from this template."},` +
@@ -119,6 +135,7 @@ var EventCatalog = []EventType{
 		Name:        EventChatStatusChanged,
 		Description: "A chat that you can read changed status, for example to requires_action.",
 		Delivery:    []string{"poll"},
+		Group:       EventGroupChats,
 		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
 			`"chat_id":{"type":"string","format":"uuid","description":"Only this chat."},` +
 			`"status":{"type":"string","enum":` + chatStatusEnum + `,"description":"Only changes to this status."}` +
@@ -134,13 +151,36 @@ var EventCatalog = []EventType{
 const chatStatusEnum = `["waiting","running","error","requires_action","interrupting","paused"]`
 
 func knownEventType(name string) bool {
+	_, ok := LookupEventType(name)
+	return ok
+}
+
+// LookupEventType returns the catalog entry of the event type name.
+func LookupEventType(name string) (EventType, bool) {
 	for _, et := range EventCatalog {
 		if et.Name == name {
-			return true
+			return et, true
 		}
 	}
-	return false
+	return EventType{}, false
 }
+
+// EventAccess is what the caller of a request may do with one event type.
+// An event is recorded only when its organization records the type and its
+// owner turned the type on in that organization.
+type EventAccess int
+
+const (
+	// EventAccessOff means that no organization of the caller records the
+	// type.
+	EventAccessOff EventAccess = iota
+	// EventAccessNotOptedIn means that an organization of the caller
+	// records the type, but the caller turned it on in none of them.
+	EventAccessNotOptedIn
+	// EventAccessOn means that the caller turned the type on in an
+	// organization that records it.
+	EventAccessOn
+)
 
 // EventCursor is a position in the event outbox: the writing
 // transaction's ID and the row ID. Rows are read in (Xid, ID) order. At is
@@ -237,6 +277,9 @@ type EventHead struct {
 // EventSource reads produced events visible to the caller of the request
 // whose context it receives.
 type EventSource interface {
+	// Access returns the caller's access to each event type. A type that
+	// is missing is EventAccessOff.
+	Access(ctx context.Context) (map[string]EventAccess, error)
 	// Head returns the current EventHead. Its cursor's At is the current
 	// time.
 	Head(ctx context.Context) (EventHead, error)
@@ -307,7 +350,11 @@ func (s *Server) RegisterEvents(reqCtx context.Context, src EventSource, metrics
 				if p != nil && p.Cursor != "" {
 					return nil, invalidParams("events/list has a single page")
 				}
-				return &eventsListResult{ResultType: resultTypeComplete, Events: EventCatalog}, nil
+				events, err := listEvents(reqCtx, src)
+				if err != nil {
+					return nil, s.wireError(reqCtx, err)
+				}
+				return &eventsListResult{ResultType: resultTypeComplete, Events: events}, nil
 			}),
 		mcp.AddReceivingCustomMethod(s.mcpServer, "events/poll",
 			func(_ context.Context, _ *mcp.ServerSession, p *eventsPollParams) (*eventsPollResult, error) {
@@ -341,9 +388,42 @@ func (s *Server) wireError(ctx context.Context, err error) error {
 	return &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "internal error"}
 }
 
+// listEvents returns the catalog entries of the event types that an
+// organization of the caller records. A type the caller has not turned on
+// is listed, so that a client learns from its poll how to turn it on.
+func listEvents(ctx context.Context, src EventSource) ([]EventType, error) {
+	access, err := src.Access(ctx)
+	if err != nil {
+		return nil, xerrors.Errorf("read event access: %w", err)
+	}
+	events := []EventType{}
+	for _, et := range EventCatalog {
+		if access[et.Name] != EventAccessOff {
+			events = append(events, et)
+		}
+	}
+	return events, nil
+}
+
 func pollEvents(ctx context.Context, src EventSource, p *eventsPollParams) (*eventsPollResult, error) {
 	if p == nil || !knownEventType(p.Name) {
 		return nil, invalidParams("unknown event type")
+	}
+	access, err := src.Access(ctx)
+	if err != nil {
+		return nil, xerrors.Errorf("read event access: %w", err)
+	}
+	switch access[p.Name] {
+	case EventAccessOff:
+		return nil, &jsonrpc.Error{
+			Code:    codeEventNotFound,
+			Message: fmt.Sprintf("no organization of yours records %s events: an organization admin must turn the event type on in the organization's MCP event settings", p.Name),
+		}
+	case EventAccessNotOptedIn:
+		return nil, &jsonrpc.Error{
+			Code:    codeEventForbidden,
+			Message: fmt.Sprintf("you have not turned on %s events: turn them on in your MCP event preferences of an organization that records them", p.Name),
+		}
 	}
 	maxEvents := defaultMaxEvents
 	if p.MaxEvents != nil {

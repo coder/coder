@@ -408,6 +408,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"shareable_workspace_owners": ActionTrack,
 		"default_org_member_roles":   ActionTrack,
 		"members_can_disable_skills": ActionTrack,
+		"mcp_event_types":            ActionTrack,
 	},
 	&database.NotificationTemplate{}: {
 		"id":                 ActionIgnore,

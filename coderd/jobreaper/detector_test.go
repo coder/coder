@@ -835,6 +835,8 @@ func TestDetectorHungWorkspaceBuildRecordsMCPProducerEvent(t *testing.T) {
 			now := time.Now()
 			org := dbgen.Organization(t, db, database.Organization{})
 			user := dbgen.User(t, db, database.User{})
+			dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
+			dbgen.MCPEventOptIn(t, db, org.ID, user.ID, mcp.EventWorkspaceBuildCompleted)
 			hung := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
 				OrganizationID: org.ID,
 				OwnerID:        user.ID,

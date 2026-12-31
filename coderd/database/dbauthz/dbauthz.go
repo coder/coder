@@ -3052,6 +3052,13 @@ func (q *querier) DeleteOrganizationMemberDisabledSkill(ctx context.Context, arg
 	return q.db.DeleteOrganizationMemberDisabledSkill(ctx, arg)
 }
 
+func (q *querier) DeleteOrganizationMemberMCPEventType(ctx context.Context, arg database.DeleteOrganizationMemberMCPEventTypeParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdatePersonal, rbac.ResourceUserObject(arg.UserID)); err != nil {
+		return err
+	}
+	return q.db.DeleteOrganizationMemberMCPEventType(ctx, arg)
+}
+
 func (q *querier) DeleteOrganizationSkillByOrganizationIDAndName(ctx context.Context, arg database.DeleteOrganizationSkillByOrganizationIDAndNameParams) (database.Skill, error) {
 	fetch := func(ctx context.Context, arg database.DeleteOrganizationSkillByOrganizationIDAndNameParams) (database.Skill, error) {
 		return q.db.GetOrganizationSkillByOrganizationIDAndName(ctx, database.GetOrganizationSkillByOrganizationIDAndNameParams(arg))
@@ -4969,6 +4976,13 @@ func (q *querier) GetLogoURL(ctx context.Context) (string, error) {
 	return q.db.GetLogoURL(ctx)
 }
 
+func (q *querier) GetMCPEventTypesForUser(ctx context.Context, userID uuid.UUID) ([]database.GetMCPEventTypesForUserRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(userID)); err != nil {
+		return nil, err
+	}
+	return q.db.GetMCPEventTypesForUser(ctx, userID)
+}
+
 func (q *querier) GetMCPServerConfigByID(ctx context.Context, id uuid.UUID) (database.MCPServerConfig, error) {
 	return fetch(q.log, q.auth, q.db.GetMCPServerConfigByID)(ctx, id)
 }
@@ -5227,6 +5241,13 @@ func (q *querier) GetOrganizationIDsByMemberIDs(ctx context.Context, ids []uuid.
 	// TODO: This should be rewritten to return a list of database.OrganizationMember for consistent RBAC objects.
 	// Currently this row returns a list of org ids per user, which is challenging to check against the RBAC system.
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetOrganizationIDsByMemberIDs)(ctx, ids)
+}
+
+func (q *querier) GetOrganizationMemberMCPEventTypes(ctx context.Context, arg database.GetOrganizationMemberMCPEventTypesParams) ([]string, error) {
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(arg.UserID)); err != nil {
+		return nil, err
+	}
+	return q.db.GetOrganizationMemberMCPEventTypes(ctx, arg)
 }
 
 func (q *querier) GetOrganizationResourceCountByID(ctx context.Context, organizationID uuid.UUID) (database.GetOrganizationResourceCountByIDRow, error) {
@@ -7472,6 +7493,13 @@ func (q *querier) InsertOrganizationMemberDisabledSkill(ctx context.Context, arg
 	return q.db.InsertOrganizationMemberDisabledSkill(ctx, arg)
 }
 
+func (q *querier) InsertOrganizationMemberMCPEventType(ctx context.Context, arg database.InsertOrganizationMemberMCPEventTypeParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdatePersonal, rbac.ResourceUserObject(arg.UserID)); err != nil {
+		return err
+	}
+	return q.db.InsertOrganizationMemberMCPEventType(ctx, arg)
+}
+
 func (q *querier) InsertOrganizationSkill(ctx context.Context, arg database.InsertOrganizationSkillParams) (database.Skill, error) {
 	if err := q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceOrganizationSkill.InOrg(arg.OrganizationID)); err != nil {
 		return database.Skill{}, err
@@ -9164,6 +9192,13 @@ func (q *querier) UpdateOrganizationDeletedByID(ctx context.Context, arg databas
 		})
 	}
 	return deleteQ(q.log, q.auth, q.db.GetOrganizationByID, deleteF)(ctx, arg.ID)
+}
+
+func (q *querier) UpdateOrganizationMCPEventTypes(ctx context.Context, arg database.UpdateOrganizationMCPEventTypesParams) (database.Organization, error) {
+	fetch := func(ctx context.Context, arg database.UpdateOrganizationMCPEventTypesParams) (database.Organization, error) {
+		return q.db.GetOrganizationByID(ctx, arg.ID)
+	}
+	return updateWithReturn(q.log, q.auth, fetch, q.db.UpdateOrganizationMCPEventTypes)(ctx, arg)
 }
 
 func (q *querier) UpdateOrganizationMembersCanDisableSkills(ctx context.Context, arg database.UpdateOrganizationMembersCanDisableSkillsParams) (database.Organization, error) {

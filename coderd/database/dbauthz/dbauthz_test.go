@@ -3256,6 +3256,16 @@ func (s *MethodTestSuite) TestOrganization() {
 		dbm.EXPECT().UpdateOrganizationWorkspaceSharingSettings(gomock.Any(), arg).Return(org, nil).AnyTimes()
 		check.Args(arg).Asserts(org, policy.ActionUpdate).Returns(org)
 	}))
+	s.Run("UpdateOrganizationMCPEventTypes", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		org := testutil.Fake(s.T(), faker, database.Organization{})
+		arg := database.UpdateOrganizationMCPEventTypesParams{
+			ID:            org.ID,
+			MCPEventTypes: []string{"chat.status_changed"},
+		}
+		dbm.EXPECT().GetOrganizationByID(gomock.Any(), org.ID).Return(org, nil).AnyTimes()
+		dbm.EXPECT().UpdateOrganizationMCPEventTypes(gomock.Any(), arg).Return(org, nil).AnyTimes()
+		check.Args(arg).Asserts(org, policy.ActionUpdate).Returns(org)
+	}))
 	s.Run("InsertOrganizationMember", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		o := testutil.Fake(s.T(), faker, database.Organization{DefaultOrgMemberRoles: []string{}})
 		u := testutil.Fake(s.T(), faker, database.User{})
@@ -7682,6 +7692,31 @@ func (s *MethodTestSuite) TestOrganizationSkills() {
 	s.Run("DeleteOrganizationMemberDisabledSkill", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.DeleteOrganizationMemberDisabledSkillParams{OrganizationID: uuid.New(), UserID: uuid.New(), SkillID: uuid.New()}
 		dbm.EXPECT().DeleteOrganizationMemberDisabledSkill(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceUserObject(arg.UserID), policy.ActionUpdatePersonal).Returns()
+	}))
+}
+
+func (s *MethodTestSuite) TestMCPEventPreferences() {
+	s.Run("GetMCPEventTypesForUser", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		userID := uuid.New()
+		rows := []database.GetMCPEventTypesForUserRow{{EventType: "chat.status_changed", OptedIn: true}}
+		dbm.EXPECT().GetMCPEventTypesForUser(gomock.Any(), userID).Return(rows, nil).AnyTimes()
+		check.Args(userID).Asserts(rbac.ResourceUserObject(userID), policy.ActionReadPersonal).Returns(rows)
+	}))
+	s.Run("GetOrganizationMemberMCPEventTypes", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetOrganizationMemberMCPEventTypesParams{OrganizationID: uuid.New(), UserID: uuid.New()}
+		types := []string{"chat.status_changed"}
+		dbm.EXPECT().GetOrganizationMemberMCPEventTypes(gomock.Any(), arg).Return(types, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceUserObject(arg.UserID), policy.ActionReadPersonal).Returns(types)
+	}))
+	s.Run("InsertOrganizationMemberMCPEventType", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.InsertOrganizationMemberMCPEventTypeParams{OrganizationID: uuid.New(), UserID: uuid.New(), EventType: "chat.status_changed"}
+		dbm.EXPECT().InsertOrganizationMemberMCPEventType(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceUserObject(arg.UserID), policy.ActionUpdatePersonal).Returns()
+	}))
+	s.Run("DeleteOrganizationMemberMCPEventType", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.DeleteOrganizationMemberMCPEventTypeParams{OrganizationID: uuid.New(), UserID: uuid.New(), EventType: "chat.status_changed"}
+		dbm.EXPECT().DeleteOrganizationMemberMCPEventType(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceUserObject(arg.UserID), policy.ActionUpdatePersonal).Returns()
 	}))
 }

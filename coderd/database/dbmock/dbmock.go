@@ -1722,6 +1722,20 @@ func (mr *MockStoreMockRecorder) DeleteOrganizationMemberDisabledSkill(ctx, arg 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOrganizationMemberDisabledSkill", reflect.TypeOf((*MockStore)(nil).DeleteOrganizationMemberDisabledSkill), ctx, arg)
 }
 
+// DeleteOrganizationMemberMCPEventType mocks base method.
+func (m *MockStore) DeleteOrganizationMemberMCPEventType(ctx context.Context, arg database.DeleteOrganizationMemberMCPEventTypeParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteOrganizationMemberMCPEventType", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteOrganizationMemberMCPEventType indicates an expected call of DeleteOrganizationMemberMCPEventType.
+func (mr *MockStoreMockRecorder) DeleteOrganizationMemberMCPEventType(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOrganizationMemberMCPEventType", reflect.TypeOf((*MockStore)(nil).DeleteOrganizationMemberMCPEventType), ctx, arg)
+}
+
 // DeleteOrganizationSkillByOrganizationIDAndName mocks base method.
 func (m *MockStore) DeleteOrganizationSkillByOrganizationIDAndName(ctx context.Context, arg database.DeleteOrganizationSkillByOrganizationIDAndNameParams) (database.Skill, error) {
 	m.ctrl.T.Helper()
@@ -5350,6 +5364,21 @@ func (mr *MockStoreMockRecorder) GetLogoURL(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetLogoURL", reflect.TypeOf((*MockStore)(nil).GetLogoURL), ctx)
 }
 
+// GetMCPEventTypesForUser mocks base method.
+func (m *MockStore) GetMCPEventTypesForUser(ctx context.Context, userID uuid.UUID) ([]database.GetMCPEventTypesForUserRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPEventTypesForUser", ctx, userID)
+	ret0, _ := ret[0].([]database.GetMCPEventTypesForUserRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPEventTypesForUser indicates an expected call of GetMCPEventTypesForUser.
+func (mr *MockStoreMockRecorder) GetMCPEventTypesForUser(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPEventTypesForUser", reflect.TypeOf((*MockStore)(nil).GetMCPEventTypesForUser), ctx, userID)
+}
+
 // GetMCPServerConfigByID mocks base method.
 func (m *MockStore) GetMCPServerConfigByID(ctx context.Context, id uuid.UUID) (database.MCPServerConfig, error) {
 	m.ctrl.T.Helper()
@@ -5933,6 +5962,21 @@ func (m *MockStore) GetOrganizationIDsByMemberIDs(ctx context.Context, ids []uui
 func (mr *MockStoreMockRecorder) GetOrganizationIDsByMemberIDs(ctx, ids any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOrganizationIDsByMemberIDs", reflect.TypeOf((*MockStore)(nil).GetOrganizationIDsByMemberIDs), ctx, ids)
+}
+
+// GetOrganizationMemberMCPEventTypes mocks base method.
+func (m *MockStore) GetOrganizationMemberMCPEventTypes(ctx context.Context, arg database.GetOrganizationMemberMCPEventTypesParams) ([]string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetOrganizationMemberMCPEventTypes", ctx, arg)
+	ret0, _ := ret[0].([]string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetOrganizationMemberMCPEventTypes indicates an expected call of GetOrganizationMemberMCPEventTypes.
+func (mr *MockStoreMockRecorder) GetOrganizationMemberMCPEventTypes(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOrganizationMemberMCPEventTypes", reflect.TypeOf((*MockStore)(nil).GetOrganizationMemberMCPEventTypes), ctx, arg)
 }
 
 // GetOrganizationResourceCountByID mocks base method.
@@ -9720,6 +9764,20 @@ func (mr *MockStoreMockRecorder) InsertOrganizationMemberDisabledSkill(ctx, arg 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertOrganizationMemberDisabledSkill", reflect.TypeOf((*MockStore)(nil).InsertOrganizationMemberDisabledSkill), ctx, arg)
 }
 
+// InsertOrganizationMemberMCPEventType mocks base method.
+func (m *MockStore) InsertOrganizationMemberMCPEventType(ctx context.Context, arg database.InsertOrganizationMemberMCPEventTypeParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertOrganizationMemberMCPEventType", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertOrganizationMemberMCPEventType indicates an expected call of InsertOrganizationMemberMCPEventType.
+func (mr *MockStoreMockRecorder) InsertOrganizationMemberMCPEventType(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertOrganizationMemberMCPEventType", reflect.TypeOf((*MockStore)(nil).InsertOrganizationMemberMCPEventType), ctx, arg)
+}
+
 // InsertOrganizationSkill mocks base method.
 func (m *MockStore) InsertOrganizationSkill(ctx context.Context, arg database.InsertOrganizationSkillParams) (database.Skill, error) {
 	m.ctrl.T.Helper()
@@ -12490,6 +12548,21 @@ func (m *MockStore) UpdateOrganizationDeletedByID(ctx context.Context, arg datab
 func (mr *MockStoreMockRecorder) UpdateOrganizationDeletedByID(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateOrganizationDeletedByID", reflect.TypeOf((*MockStore)(nil).UpdateOrganizationDeletedByID), ctx, arg)
+}
+
+// UpdateOrganizationMCPEventTypes mocks base method.
+func (m *MockStore) UpdateOrganizationMCPEventTypes(ctx context.Context, arg database.UpdateOrganizationMCPEventTypesParams) (database.Organization, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateOrganizationMCPEventTypes", ctx, arg)
+	ret0, _ := ret[0].(database.Organization)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateOrganizationMCPEventTypes indicates an expected call of UpdateOrganizationMCPEventTypes.
+func (mr *MockStoreMockRecorder) UpdateOrganizationMCPEventTypes(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateOrganizationMCPEventTypes", reflect.TypeOf((*MockStore)(nil).UpdateOrganizationMCPEventTypes), ctx, arg)
 }
 
 // UpdateOrganizationMembersCanDisableSkills mocks base method.

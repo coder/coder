@@ -4,6 +4,10 @@
 -- that is set again does not produce a second event. Latest is in the order
 -- that readers deliver, (xid, id), so the check compares with the event that
 -- a reader saw last.
+--
+-- The row is written only when the organization records the type and the
+-- owner turned it on in that organization. The check is part of the
+-- statement, so a change to either setting applies to the next write.
 INSERT INTO mcp_server_producer_events (
     event_type,
     organization_id,
@@ -17,7 +21,17 @@ SELECT
     @owner_id,
     @resource_id,
     @data
-WHERE NOT (
+WHERE EXISTS (
+    SELECT 1
+    FROM organizations AS org
+    JOIN organization_member_mcp_event_types AS opt_in
+        ON opt_in.organization_id = org.id
+        AND opt_in.user_id = @owner_id
+        AND opt_in.event_type = @event_type
+    WHERE org.id = @organization_id
+        AND @event_type = ANY(org.mcp_event_types)
+)
+AND NOT (
     @skip_repeat::boolean
     AND EXISTS (
         SELECT 1 FROM (
@@ -155,3 +169,42 @@ FROM
 WHERE
     event_type = @event_type
     AND xid >= pg_snapshot_xmin(pg_current_snapshot())::text::bigint;
+
+-- name: GetMCPEventTypesForUser :many
+-- Returns each MCP event type that an organization of the user records, and
+-- whether the user turned it on in at least one organization that records
+-- it.
+SELECT
+    enabled.event_type::text AS event_type,
+    bool_or(opt_in.user_id IS NOT NULL)::boolean AS opted_in
+FROM organization_members AS member
+JOIN organizations AS org
+    ON org.id = member.organization_id
+    AND NOT org.deleted
+CROSS JOIN LATERAL unnest(org.mcp_event_types) AS enabled(event_type)
+LEFT JOIN organization_member_mcp_event_types AS opt_in
+    ON opt_in.organization_id = member.organization_id
+    AND opt_in.user_id = member.user_id
+    AND opt_in.event_type = enabled.event_type
+WHERE member.user_id = @user_id::uuid
+GROUP BY enabled.event_type
+ORDER BY enabled.event_type;
+
+-- name: GetOrganizationMemberMCPEventTypes :many
+-- Returns the MCP event types that a member turned on, including types that
+-- the organization has off.
+SELECT event_type
+FROM organization_member_mcp_event_types
+WHERE organization_id = @organization_id::uuid AND user_id = @user_id::uuid
+ORDER BY event_type;
+
+-- name: InsertOrganizationMemberMCPEventType :exec
+INSERT INTO organization_member_mcp_event_types (organization_id, user_id, event_type)
+VALUES (@organization_id::uuid, @user_id::uuid, @event_type::text)
+ON CONFLICT DO NOTHING;
+
+-- name: DeleteOrganizationMemberMCPEventType :exec
+DELETE FROM organization_member_mcp_event_types
+WHERE organization_id = @organization_id::uuid
+    AND user_id = @user_id::uuid
+    AND event_type = @event_type::text;

@@ -20,6 +20,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	mcpserver "github.com/coder/coder/v2/coderd/mcp"
 	"github.com/coder/coder/v2/coderd/util/ptr"
@@ -55,6 +56,26 @@ func connectEvents(ctx context.Context, t *testing.T, url, token string) *mcpcli
 	return session
 }
 
+// enableEvents makes the organization record the event types, as admin,
+// and turns them on for each member, through the API.
+func enableEvents(ctx context.Context, t *testing.T, admin *codersdk.Client, organizationID uuid.UUID, members []*codersdk.Client, eventTypes ...string) {
+	t.Helper()
+	_, err := codersdk.NewExperimentalClient(admin).UpdateOrganizationMCPEventSettings(ctx, organizationID, codersdk.UpdateOrganizationMCPEventSettingsRequest{
+		EnabledEventTypes: eventTypes,
+	})
+	require.NoError(t, err)
+	on := make(map[string]bool, len(eventTypes))
+	for _, eventType := range eventTypes {
+		on[eventType] = true
+	}
+	for _, member := range members {
+		_, err := codersdk.NewExperimentalClient(member).UpdateOrganizationMCPEventPreferences(ctx, organizationID, codersdk.Me, codersdk.UpdateOrganizationMCPEventPreferencesRequest{
+			EventTypes: on,
+		})
+		require.NoError(t, err)
+	}
+}
+
 func TestMCPHTTP_ProducerEvents_List(t *testing.T) {
 	t.Parallel()
 
@@ -73,8 +94,9 @@ func TestMCPHTTP_ProducerEvents_List(t *testing.T) {
 		t.Parallel()
 		client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{DeploymentValues: producerEventsDeploymentValues(t)})
 		defer closer.Close()
-		_ = coderdtest.CreateFirstUser(t, client)
+		owner := coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
+		enableEvents(ctx, t, client, owner.OrganizationID, []*codersdk.Client{client}, mcpserver.EventWorkspaceBuildCompleted, mcpserver.EventChatStatusChanged)
 
 		session := connectEvents(ctx, t, api.AccessURL.String()+mcpserver.MCPEndpoint, client.SessionToken())
 		require.True(t, session.Supported())
@@ -99,6 +121,57 @@ func TestMCPHTTP_ProducerEvents_List(t *testing.T) {
 	})
 }
 
+// TestMCPHTTP_ProducerEvents_Access checks what a client sees of an event
+// type that no organization of the caller records, or that the caller has
+// not turned on. An automation polls once when it subscribes and shows a
+// refused poll to the agent, so the error says what to turn on.
+func TestMCPHTTP_ProducerEvents_Access(t *testing.T) {
+	t.Parallel()
+	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{DeploymentValues: producerEventsDeploymentValues(t)})
+	t.Cleanup(func() { _ = closer.Close() })
+	owner := coderdtest.CreateFirstUser(t, client)
+	memberClient, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	session := connectEvents(ctx, t, api.AccessURL.String()+mcpserver.MCPEndpoint, memberClient.SessionToken())
+
+	listed := func() []string {
+		t.Helper()
+		types, err := session.List(ctx)
+		require.NoError(t, err)
+		names := []string{}
+		for _, et := range types {
+			names = append(names, et.Name)
+		}
+		return names
+	}
+	refusal := func() *mcpclient.EventsError {
+		t.Helper()
+		_, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventChatStatusChanged})
+		var eventsErr *mcpclient.EventsError
+		require.ErrorAs(t, err, &eventsErr)
+		return eventsErr
+	}
+
+	t.Log("Step: a type that no organization of the caller records is not offered")
+	require.Empty(t, listed())
+	eventsErr := refusal()
+	require.EqualValues(t, -32023, eventsErr.Code)
+	require.Contains(t, eventsErr.Message, "an organization admin must turn the event type on")
+
+	t.Log("Step: a type the caller has not turned on is offered, and its poll says how to turn it on")
+	enableEvents(ctx, t, client, owner.OrganizationID, nil, mcpserver.EventChatStatusChanged)
+	require.Equal(t, []string{mcpserver.EventChatStatusChanged}, listed())
+	eventsErr = refusal()
+	require.EqualValues(t, -32024, eventsErr.Code)
+	require.Contains(t, eventsErr.Message, "turn them on in your MCP event preferences")
+
+	t.Log("Step: once the caller turns it on, a poll starts from now")
+	enableEvents(ctx, t, client, owner.OrganizationID, []*codersdk.Client{memberClient}, mcpserver.EventChatStatusChanged)
+	res, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventChatStatusChanged})
+	require.NoError(t, err)
+	require.NotNil(t, res.Cursor)
+}
+
 func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	t.Parallel()
 	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
@@ -113,6 +186,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	// Events wait for every older transaction of the shared Postgres
 	// cluster, so each step gets its own timeout instead of sharing one.
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
+	enableEvents(ctx, t, client, owner.OrganizationID, []*codersdk.Client{client, memberClient}, mcpserver.EventWorkspaceBuildCompleted)
 
 	ownerWS := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{OrganizationID: owner.OrganizationID, OwnerID: owner.UserID}).Do()
 	memberWS := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{OrganizationID: owner.OrganizationID, OwnerID: member.ID}).Do()
@@ -368,11 +442,24 @@ func pollUntil(ctx context.Context, t *testing.T, s *mcpclient.EventsSession, cu
 	return events, cursor
 }
 
-// fakeEventSource serves a fixed head and page.
+// fakeEventSource serves a fixed head and page. Without access, every
+// event type is on.
 type fakeEventSource struct {
+	access  map[string]mcpserver.EventAccess
 	head    mcpserver.EventHead
 	page    mcpserver.EventPage
 	readErr error
+}
+
+func (f *fakeEventSource) Access(context.Context) (map[string]mcpserver.EventAccess, error) {
+	if f.access != nil {
+		return f.access, nil
+	}
+	access := map[string]mcpserver.EventAccess{}
+	for _, et := range mcpserver.EventCatalog {
+		access[et.Name] = mcpserver.EventAccessOn
+	}
+	return access, nil
 }
 
 func (f *fakeEventSource) Head(context.Context) (mcpserver.EventHead, error) {
@@ -476,6 +563,7 @@ func TestMCPHTTP_ProducerEvents_BuildCompleted(t *testing.T) {
 	// Events wait for every older transaction of the shared Postgres
 	// cluster, so each step gets its own timeout instead of sharing one.
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
+	enableEvents(ctx, t, client, owner.OrganizationID, []*codersdk.Client{client}, mcpserver.EventWorkspaceBuildCompleted)
 	session := connectEvents(ctx, t, client.URL.String()+mcpserver.MCPEndpoint, client.SessionToken())
 	start, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted})
 	require.NoError(t, err)
@@ -542,6 +630,7 @@ func TestMCPHTTP_ProducerEvents_ChatStatus(t *testing.T) {
 	memberClient, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	_ = coderdtest.CreateOpenAICompatChatModel(t, codersdk.NewExperimentalClient(client), "")
+	enableEvents(ctx, t, client, owner.OrganizationID, []*codersdk.Client{client, memberClient}, mcpserver.EventChatStatusChanged)
 
 	session := connectEvents(ctx, t, api.AccessURL.String()+mcpserver.MCPEndpoint, memberClient.SessionToken())
 	start, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventChatStatusChanged})
@@ -611,6 +700,9 @@ func TestMCPHTTP_ProducerEvents_ExperimentOff(t *testing.T) {
 	t.Cleanup(func() { _ = closeDaemon.Close() })
 	owner := coderdtest.CreateFirstUser(t, client)
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
+	// The settings API is off with the experiment, so the types are turned
+	// on in the database: only the experiment keeps producers from writing.
+	dbgen.MCPEventOptIn(t, db, owner.OrganizationID, owner.UserID, mcpserver.EventWorkspaceBuildCompleted, mcpserver.EventChatStatusChanged)
 
 	t.Log("Step: a chat is created, which sets its status")
 	_ = coderdtest.CreateOpenAICompatChatModel(t, codersdk.NewExperimentalClient(client), "")

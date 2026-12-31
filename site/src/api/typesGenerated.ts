@@ -9261,6 +9261,58 @@ export interface OrganizationGroupsAISpend extends AISpendPeriodWindow {
 	readonly groups: readonly OrganizationGroupAISpend[];
 }
 
+// From codersdk/mcpevents.go
+/**
+ * OrganizationMCPEventPreference is one MCP event type and whether an
+ * organization member turned it on for their own resources.
+ */
+export interface OrganizationMCPEventPreference {
+	readonly name: string;
+	readonly group: string;
+	readonly description: string;
+	/**
+	 * EnabledByOrganization reports whether the organization records the
+	 * type. The member's choice applies only while it is true.
+	 */
+	readonly enabled_by_organization: boolean;
+	/**
+	 * Enabled reports whether the member turned the type on.
+	 */
+	readonly enabled: boolean;
+}
+
+// From codersdk/mcpevents.go
+/**
+ * OrganizationMCPEventPreferences lists an organization member's choices
+ * about the MCP events recorded for their own resources.
+ */
+export interface OrganizationMCPEventPreferences {
+	readonly event_types: readonly OrganizationMCPEventPreference[];
+}
+
+// From codersdk/mcpevents.go
+/**
+ * OrganizationMCPEventSettings lists the MCP event types of the Coder MCP
+ * server and whether an organization records each. An event is recorded only
+ * when its organization records the type and its owner turned the type on.
+ * Types start off, including types added later.
+ */
+export interface OrganizationMCPEventSettings {
+	readonly event_types: readonly OrganizationMCPEventType[];
+}
+
+// From codersdk/mcpevents.go
+/**
+ * OrganizationMCPEventType is one MCP event type of the Coder MCP server and
+ * whether an organization records it.
+ */
+export interface OrganizationMCPEventType {
+	readonly name: string;
+	readonly group: string;
+	readonly description: string;
+	readonly enabled: boolean;
+}
+
 // From codersdk/organizations.go
 export interface OrganizationMember {
 	readonly user_id: string;
@@ -12515,6 +12567,25 @@ export interface UpdateNotificationTemplateMethod {
  */
 export interface UpdateOrganizationChatSystemPromptRequest {
 	readonly system_prompt: string;
+}
+
+// From codersdk/mcpevents.go
+/**
+ * UpdateOrganizationMCPEventPreferencesRequest is a sparse update of an
+ * organization member's MCP event choices. It maps an event type to whether
+ * the member turns it on, and changes only the listed types.
+ */
+export interface UpdateOrganizationMCPEventPreferencesRequest {
+	readonly event_types: Record<string, boolean>;
+}
+
+// From codersdk/mcpevents.go
+/**
+ * UpdateOrganizationMCPEventSettingsRequest replaces the MCP event types
+ * that an organization records.
+ */
+export interface UpdateOrganizationMCPEventSettingsRequest {
+	readonly enabled_event_types: readonly string[];
 }
 
 // From codersdk/organizations.go

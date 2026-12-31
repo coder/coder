@@ -2143,6 +2143,168 @@
 				}
 			}
 		},
+		"/api/experimental/organizations/{organization}/mcp-event-settings": {
+			"get": {
+				"produces": ["application/json"],
+				"tags": ["Organizations"],
+				"summary": "Get organization MCP event settings",
+				"operationId": "get-organization-mcp-event-settings",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.OrganizationMCPEventSettings"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			},
+			"put": {
+				"consumes": ["application/json"],
+				"produces": ["application/json"],
+				"tags": ["Organizations"],
+				"summary": "Update organization MCP event settings",
+				"operationId": "update-organization-mcp-event-settings",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"description": "Update organization MCP event settings request",
+						"name": "request",
+						"in": "body",
+						"required": true,
+						"schema": {
+							"$ref": "#/definitions/codersdk.UpdateOrganizationMCPEventSettingsRequest"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.OrganizationMCPEventSettings"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
+		"/api/experimental/organizations/{organization}/members/{user}/mcp-event-preferences": {
+			"get": {
+				"produces": ["application/json"],
+				"tags": ["Organizations"],
+				"summary": "Get organization MCP event preferences for a member",
+				"operationId": "get-organization-mcp-event-preferences-for-a-member",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "User ID, name, or me",
+						"name": "user",
+						"in": "path",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.OrganizationMCPEventPreferences"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			},
+			"patch": {
+				"consumes": ["application/json"],
+				"produces": ["application/json"],
+				"tags": ["Organizations"],
+				"summary": "Update organization MCP event preferences for a member",
+				"operationId": "update-organization-mcp-event-preferences-for-a-member",
+				"parameters": [
+					{
+						"type": "string",
+						"description": "Organization ID or name",
+						"name": "organization",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "User ID, name, or me",
+						"name": "user",
+						"in": "path",
+						"required": true
+					},
+					{
+						"description": "Update organization MCP event preferences request",
+						"name": "request",
+						"in": "body",
+						"required": true,
+						"schema": {
+							"$ref": "#/definitions/codersdk.UpdateOrganizationMCPEventPreferencesRequest"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.OrganizationMCPEventPreferences"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				],
+				"x-apidocgen": {
+					"skip": true
+				}
+			}
+		},
 		"/api/experimental/organizations/{organization}/members/{user}/skill-preferences": {
 			"get": {
 				"produces": ["application/json"],
@@ -29421,6 +29583,67 @@
 				}
 			}
 		},
+		"codersdk.OrganizationMCPEventPreference": {
+			"type": "object",
+			"properties": {
+				"description": {
+					"type": "string"
+				},
+				"enabled": {
+					"description": "Enabled reports whether the member turned the type on.",
+					"type": "boolean"
+				},
+				"enabled_by_organization": {
+					"description": "EnabledByOrganization reports whether the organization records the\ntype. The member's choice applies only while it is true.",
+					"type": "boolean"
+				},
+				"group": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				}
+			}
+		},
+		"codersdk.OrganizationMCPEventPreferences": {
+			"type": "object",
+			"properties": {
+				"event_types": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.OrganizationMCPEventPreference"
+					}
+				}
+			}
+		},
+		"codersdk.OrganizationMCPEventSettings": {
+			"type": "object",
+			"properties": {
+				"event_types": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.OrganizationMCPEventType"
+					}
+				}
+			}
+		},
+		"codersdk.OrganizationMCPEventType": {
+			"type": "object",
+			"properties": {
+				"description": {
+					"type": "string"
+				},
+				"enabled": {
+					"type": "boolean"
+				},
+				"group": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				}
+			}
+		},
 		"codersdk.OrganizationMember": {
 			"type": "object",
 			"properties": {
@@ -33515,6 +33738,28 @@
 			"properties": {
 				"system_prompt": {
 					"type": "string"
+				}
+			}
+		},
+		"codersdk.UpdateOrganizationMCPEventPreferencesRequest": {
+			"type": "object",
+			"properties": {
+				"event_types": {
+					"type": "object",
+					"additionalProperties": {
+						"type": "boolean"
+					}
+				}
+			}
+		},
+		"codersdk.UpdateOrganizationMCPEventSettingsRequest": {
+			"type": "object",
+			"properties": {
+				"enabled_event_types": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
 				}
 			}
 		},

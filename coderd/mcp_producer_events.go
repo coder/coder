@@ -21,9 +21,30 @@ import (
 type mcpProducerEventSource struct {
 	db  database.Store
 	now func() time.Time
+	// userID is the caller, whose organizations and choices decide which
+	// event types it may poll.
+	userID uuid.UUID
 }
 
 var _ mcp.EventSource = (*mcpProducerEventSource)(nil)
+
+func (s *mcpProducerEventSource) Access(ctx context.Context) (map[string]mcp.EventAccess, error) {
+	//nolint:gocritic // The caller reads only its own organizations' settings and
+	// its own choices. A token with narrowed scopes can still poll the types
+	// whose resources it may read.
+	rows, err := s.db.GetMCPEventTypesForUser(dbauthz.AsSystemRestricted(ctx), s.userID)
+	if err != nil {
+		return nil, xerrors.Errorf("get MCP event types of user: %w", err)
+	}
+	access := make(map[string]mcp.EventAccess, len(rows))
+	for _, row := range rows {
+		access[row.EventType] = mcp.EventAccessNotOptedIn
+		if row.OptedIn {
+			access[row.EventType] = mcp.EventAccessOn
+		}
+	}
+	return access, nil
+}
 
 func (s *mcpProducerEventSource) Head(ctx context.Context) (mcp.EventHead, error) {
 	//nolint:gocritic // The head is a snapshot of the cluster; it reveals no event.
