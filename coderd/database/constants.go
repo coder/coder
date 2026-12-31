@@ -36,5 +36,7 @@ const (
 // MCPServerProducerEventsRetention is how long rows of
 // mcp_server_producer_events are kept. Events are delivered for at most one
 // day. Older rows are kept so that events/poll can tell a reader with an old
-// cursor that it missed events, then dbpurge removes them.
+// cursor that it missed events, then dbpurge removes them. It must stay longer
+// than one day: numbering skips the rows that dbpurge is deleting, which is
+// safe only because no reader reads them.
 const MCPServerProducerEventsRetention = 7 * 24 * time.Hour

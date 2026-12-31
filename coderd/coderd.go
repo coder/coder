@@ -1110,12 +1110,7 @@ func New(options *Options) *API {
 	options.PrometheusRegistry.MustRegister(api.chatWorkspaceUploadsTotal)
 	if api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
 		api.mcpEventMetrics = mcp.NewEventMetrics(options.PrometheusRegistry)
-		api.mcpEventStallMonitorDone = mcp.NewEventStallMonitor(
-			&mcpProducerEventSource{db: options.Database, now: dbtime.Now},
-			mcp.NewEventStallMetrics(options.PrometheusRegistry),
-			api.Logger.Named("mcp_producer_events"),
-			options.Clock,
-		).Run(api.ctx)
+		api.mcpEventNumberer = producerevents.NewNumberer(options.Logger.Named("mcp_event_numberer"), options.Database, options.Clock)
 	}
 	api.wsWatcher = httpapi.NewWSWatcher(options.Clock, wsMetrics.RecordProbe)
 
@@ -2446,9 +2441,10 @@ type API struct {
 	// mcpEventMetrics measures MCP events/poll. It is nil when the
 	// mcp-server-producer-events experiment is off.
 	mcpEventMetrics *mcp.EventMetrics
-	// mcpEventStallMonitorDone closes when the MCP producer events stall
-	// monitor stops. It is nil when the experiment is off.
-	mcpEventStallMonitorDone <-chan struct{}
+	// mcpEventNumberer numbers MCP producer events for events/poll, and on
+	// its own while no reader polls. It is nil when the
+	// mcp-server-producer-events experiment is off.
+	mcpEventNumberer *producerevents.Numberer
 
 	Acquirer *provisionerdserver.Acquirer
 	// dbRolluper rolls up template usage stats from raw agent and app
@@ -2537,9 +2533,6 @@ func (api *API) Close() error {
 	if api.dbRolluper != nil {
 		api.dbRolluper.Close()
 	}
-	if api.mcpEventStallMonitorDone != nil {
-		<-api.mcpEventStallMonitorDone
-	}
 	// chatDiffWorker is unconditionally initialized in New().
 	select {
 	case <-api.gitSyncWorker.Done():
@@ -2570,6 +2563,9 @@ func (api *API) Close() error {
 	_ = api.statsReporter.Close()
 	if api.metadataBatcher != nil {
 		api.metadataBatcher.Close()
+	}
+	if api.mcpEventNumberer != nil {
+		api.mcpEventNumberer.Close()
 	}
 	_ = api.NetworkTelemetryBatcher.Close()
 	_ = api.OIDCConvertKeyCache.Close()

@@ -114,7 +114,7 @@ func (api *API) mcpHTTPHandler() http.Handler {
 			}
 			mcpServer.RegisterPrompts()
 			if producerEvents {
-				src := &mcpProducerEventSource{db: api.Database, now: dbtime.Now}
+				src := &mcpProducerEventSource{db: api.Database, numberer: api.mcpEventNumberer, now: dbtime.Now}
 				if err := mcpServer.RegisterEvents(r.Context(), src, api.mcpEventMetrics); err != nil {
 					api.Logger.Warn(r.Context(), "failed to register MCP events methods", slog.Error(err))
 				}
