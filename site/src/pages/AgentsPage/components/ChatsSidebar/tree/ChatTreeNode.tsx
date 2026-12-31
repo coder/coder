@@ -14,6 +14,7 @@ import {
 	archiveChat,
 	chatArchiveMutationKey,
 	chatReadStateMutationKey,
+	isTurnInProgress,
 	markChatRead,
 	markChatUnread,
 	pinChat,
@@ -207,6 +208,10 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	});
 	const isUpdatingReadState =
 		useIsMutating({ mutationKey: readStateMutationKey }) > 0;
+	// The read toggle would be undone right away for the chat the user is
+	// viewing, which opening marks read, and for a mid-turn chat, which is
+	// never unread.
+	const hidesReadToggle = isActiveChat || isTurnInProgress(chat.status);
 	const archiveOptions = archiveChat(queryClient);
 	const archiveMutation = useMutation({
 		...archiveOptions,
@@ -250,14 +255,12 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 		onUnpinAgent: () => unpinMutation.mutate(chat.id),
 		onMovePinUp,
 		onMovePinDown,
-		// Opening a chat marks it read, so the read toggle would be undone
-		// immediately for the chat the user is already viewing.
-		onMarkRead: isActiveChat
+		onMarkRead: hidesReadToggle
 			? undefined
 			: () => {
 					if (!isUpdatingReadState) markReadMutation.mutate(chat.id);
 				},
-		onMarkUnread: isActiveChat
+		onMarkUnread: hidesReadToggle
 			? undefined
 			: () => {
 					if (!isUpdatingReadState) markUnreadMutation.mutate(chat.id);

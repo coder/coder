@@ -4214,6 +4214,28 @@ describe("mergeWatchedChatSummary", () => {
 		).toBe(true);
 	});
 
+	it.each(["running", "interrupting"] as const)(
+		"clears has_unread when a chat becomes %s",
+		(status) => {
+			const cachedChat = makeChat("chat-1", {
+				has_unread: true,
+				status: "waiting",
+				updated_at: "2025-01-01T00:00:00.000Z",
+			});
+			const watchedChat = makeChat("chat-1", {
+				status,
+				updated_at: "2025-01-01T00:05:00.000Z",
+			});
+
+			expect(
+				mergeWatchedChatSummary(cachedChat, watchedChat, {
+					eventKind: "status_change",
+					activeChatId: "chat-2",
+				}).has_unread,
+			).toBe(false);
+		},
+	);
+
 	it("preserves has_unread for summary changes on inactive chats", () => {
 		const cachedChat = makeChat("chat-1", {
 			has_unread: false,
