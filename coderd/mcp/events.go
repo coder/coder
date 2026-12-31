@@ -417,12 +417,12 @@ func pollEvents(ctx context.Context, src EventSource, p *eventsPollParams) (*eve
 	case EventAccessOff:
 		return nil, &jsonrpc.Error{
 			Code:    codeEventNotFound,
-			Message: fmt.Sprintf("no organization of yours records %s events: an organization admin must turn the event type on in the organization's MCP event settings", p.Name),
+			Message: fmt.Sprintf("no organization of yours records %s events: an organization admin must turn the event type on in AI settings, MCP events (/ai/settings/mcp-events)", p.Name),
 		}
 	case EventAccessNotOptedIn:
 		return nil, &jsonrpc.Error{
 			Code:    codeEventForbidden,
-			Message: fmt.Sprintf("you have not turned on %s events: turn them on in your MCP event preferences of an organization that records them", p.Name),
+			Message: fmt.Sprintf("you have not turned on %s events: turn them on in Coder Agents settings, MCP events (/agents/settings/mcp-events), for an organization that records them", p.Name),
 		}
 	}
 	maxEvents := defaultMaxEvents
