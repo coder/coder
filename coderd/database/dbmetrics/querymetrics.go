@@ -992,6 +992,14 @@ func (m queryMetricsStore) DeleteOrganizationMemberDisabledSkill(ctx context.Con
 	return r0
 }
 
+func (m queryMetricsStore) DeleteOrganizationMemberMCPEventType(ctx context.Context, arg database.DeleteOrganizationMemberMCPEventTypeParams) error {
+	start := time.Now()
+	r0 := m.s.DeleteOrganizationMemberMCPEventType(ctx, arg)
+	m.queryLatencies.WithLabelValues("DeleteOrganizationMemberMCPEventType").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DeleteOrganizationMemberMCPEventType").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) DeleteOrganizationSkillByOrganizationIDAndName(ctx context.Context, arg database.DeleteOrganizationSkillByOrganizationIDAndNameParams) (database.Skill, error) {
 	start := time.Now()
 	r0, r1 := m.s.DeleteOrganizationSkillByOrganizationIDAndName(ctx, arg)
@@ -2808,6 +2816,14 @@ func (m queryMetricsStore) GetLogoURL(ctx context.Context) (string, error) {
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetMCPEventTypesForUser(ctx context.Context, userID uuid.UUID) ([]database.GetMCPEventTypesForUserRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPEventTypesForUser(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetMCPEventTypesForUser").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPEventTypesForUser").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetMCPServerConfigByID(ctx context.Context, id uuid.UUID) (database.MCPServerConfig, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetMCPServerConfigByID(ctx, id)
@@ -3117,6 +3133,14 @@ func (m queryMetricsStore) GetOrganizationIDsByMemberIDs(ctx context.Context, id
 	r0, r1 := m.s.GetOrganizationIDsByMemberIDs(ctx, ids)
 	m.queryLatencies.WithLabelValues("GetOrganizationIDsByMemberIDs").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetOrganizationIDsByMemberIDs").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetOrganizationMemberMCPEventTypes(ctx context.Context, arg database.GetOrganizationMemberMCPEventTypesParams) ([]string, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetOrganizationMemberMCPEventTypes(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetOrganizationMemberMCPEventTypes").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetOrganizationMemberMCPEventTypes").Inc()
 	return r0, r1
 }
 
@@ -5120,6 +5144,14 @@ func (m queryMetricsStore) InsertOrganizationMemberDisabledSkill(ctx context.Con
 	return r0
 }
 
+func (m queryMetricsStore) InsertOrganizationMemberMCPEventType(ctx context.Context, arg database.InsertOrganizationMemberMCPEventTypeParams) error {
+	start := time.Now()
+	r0 := m.s.InsertOrganizationMemberMCPEventType(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertOrganizationMemberMCPEventType").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertOrganizationMemberMCPEventType").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) InsertOrganizationSkill(ctx context.Context, arg database.InsertOrganizationSkillParams) (database.Skill, error) {
 	start := time.Now()
 	r0, r1 := m.s.InsertOrganizationSkill(ctx, arg)
@@ -6559,6 +6591,14 @@ func (m queryMetricsStore) UpdateOrganizationDeletedByID(ctx context.Context, ar
 	m.queryLatencies.WithLabelValues("UpdateOrganizationDeletedByID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateOrganizationDeletedByID").Inc()
 	return r0
+}
+
+func (m queryMetricsStore) UpdateOrganizationMCPEventTypes(ctx context.Context, arg database.UpdateOrganizationMCPEventTypesParams) (database.Organization, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateOrganizationMCPEventTypes(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateOrganizationMCPEventTypes").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateOrganizationMCPEventTypes").Inc()
+	return r0, r1
 }
 
 func (m queryMetricsStore) UpdateOrganizationMembersCanDisableSkills(ctx context.Context, arg database.UpdateOrganizationMembersCanDisableSkillsParams) (database.Organization, error) {

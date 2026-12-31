@@ -331,6 +331,9 @@ sql:
           mcp_server_config_id: MCPServerConfigID
           mcp_server_ids: MCPServerIDs
           chat_automation_mcp_subscription: ChatAutomationMCPSubscription
+          mcp_event_types: MCPEventTypes
+          organization_member_mcp_event_type: OrganizationMemberMCPEventType
+          organization_member_mcp_event_types: OrganizationMemberMCPEventTypes
           disabled_skill_ids: DisabledSkillIDs
           favorite_model_ids: FavoriteModelIDs
           max_file_links: MaxFileLinks

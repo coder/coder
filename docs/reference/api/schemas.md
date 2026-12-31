@@ -14571,6 +14571,91 @@ Deprecated: Use `mapping` instead.|
 | `period_end`   | string                                                                          | false    |              | The exclusive upper bound of the applied period. |
 | `period_start` | string                                                                          | false    |              | The inclusive lower bound of the applied period. |
 
+## codersdk.OrganizationMCPEventPreference
+
+```json
+{
+  "description": "string",
+  "enabled": true,
+  "enabled_by_organization": true,
+  "group": "string",
+  "name": "string"
+}
+```
+
+### Properties
+
+| Name                      | Type    | Required | Restrictions | Description                                                                                                                   |
+|---------------------------|---------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------|
+| `description`             | string  | false    |              |                                                                                                                               |
+| `enabled`                 | boolean | false    |              | Enabled reports whether the member turned the type on.                                                                        |
+| `enabled_by_organization` | boolean | false    |              | Enabled by organization reports whether the organization records the type. The member's choice applies only while it is true. |
+| `group`                   | string  | false    |              |                                                                                                                               |
+| `name`                    | string  | false    |              |                                                                                                                               |
+
+## codersdk.OrganizationMCPEventPreferences
+
+```json
+{
+  "event_types": [
+    {
+      "description": "string",
+      "enabled": true,
+      "enabled_by_organization": true,
+      "group": "string",
+      "name": "string"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name          | Type                                                                                        | Required | Restrictions | Description |
+|---------------|---------------------------------------------------------------------------------------------|----------|--------------|-------------|
+| `event_types` | array of [codersdk.OrganizationMCPEventPreference](#codersdkorganizationmcpeventpreference) | false    |              |             |
+
+## codersdk.OrganizationMCPEventSettings
+
+```json
+{
+  "event_types": [
+    {
+      "description": "string",
+      "enabled": true,
+      "group": "string",
+      "name": "string"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name          | Type                                                                            | Required | Restrictions | Description |
+|---------------|---------------------------------------------------------------------------------|----------|--------------|-------------|
+| `event_types` | array of [codersdk.OrganizationMCPEventType](#codersdkorganizationmcpeventtype) | false    |              |             |
+
+## codersdk.OrganizationMCPEventType
+
+```json
+{
+  "description": "string",
+  "enabled": true,
+  "group": "string",
+  "name": "string"
+}
+```
+
+### Properties
+
+| Name          | Type    | Required | Restrictions | Description |
+|---------------|---------|----------|--------------|-------------|
+| `description` | string  | false    |              |             |
+| `enabled`     | boolean | false    |              |             |
+| `group`       | string  | false    |              |             |
+| `name`        | string  | false    |              |             |
+
 ## codersdk.OrganizationMember
 
 ```json
@@ -19233,6 +19318,40 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | Name            | Type   | Required | Restrictions | Description |
 |-----------------|--------|----------|--------------|-------------|
 | `system_prompt` | string | false    |              |             |
+
+## codersdk.UpdateOrganizationMCPEventPreferencesRequest
+
+```json
+{
+  "event_types": {
+    "property1": true,
+    "property2": true
+  }
+}
+```
+
+### Properties
+
+| Name               | Type    | Required | Restrictions | Description |
+|--------------------|---------|----------|--------------|-------------|
+| `event_types`      | object  | false    |              |             |
+| » `[any property]` | boolean | false    |              |             |
+
+## codersdk.UpdateOrganizationMCPEventSettingsRequest
+
+```json
+{
+  "enabled_event_types": [
+    "string"
+  ]
+}
+```
+
+### Properties
+
+| Name                  | Type            | Required | Restrictions | Description |
+|-----------------------|-----------------|----------|--------------|-------------|
+| `enabled_event_types` | array of string | false    |              |             |
 
 ## codersdk.UpdateOrganizationRequest
 

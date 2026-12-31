@@ -6872,6 +6872,8 @@ type Organization struct {
 	DefaultOrgMemberRoles []string `db:"default_org_member_roles" json:"default_org_member_roles"`
 	// Whether organization members can turn off organization skills for their own chats. While false, member choices are kept but ignored.
 	MembersCanDisableSkills bool `db:"members_can_disable_skills" json:"members_can_disable_skills"`
+	// MCP event types that the organization records. A member's event is recorded only when the member also turned the type on in organization_member_mcp_event_types.
+	MCPEventTypes []string `db:"mcp_event_types" json:"mcp_event_types"`
 }
 
 type OrganizationMember struct {
@@ -6887,6 +6889,13 @@ type OrganizationMemberDisabledSkill struct {
 	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
 	UserID         uuid.UUID `db:"user_id" json:"user_id"`
 	SkillID        uuid.UUID `db:"skill_id" json:"skill_id"`
+}
+
+// MCP event types that an organization member turned on for their own resources. Applied only while the type is in organizations.mcp_event_types; a choice is kept while the organization has the type off.
+type OrganizationMemberMCPEventType struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	UserID         uuid.UUID `db:"user_id" json:"user_id"`
+	EventType      string    `db:"event_type" json:"event_type"`
 }
 
 // Per-member organization skill settings. Applied only while organizations.members_can_disable_skills is true.

@@ -5784,6 +5784,8 @@ func TestFailJobMCPProducerEvent(t *testing.T) {
 
 			org := dbgen.Organization(t, db, database.Organization{})
 			u := dbgen.User(t, db, database.User{})
+			dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: org.ID, UserID: u.ID})
+			dbgen.MCPEventOptIn(t, db, org.ID, u.ID, mcp.EventWorkspaceBuildCompleted)
 			tv := dbgen.TemplateVersion(t, db, database.TemplateVersion{CreatedBy: u.ID, OrganizationID: org.ID})
 			tpl := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: u.ID, ActiveVersionID: tv.ID})
 			ws := dbgen.Workspace(t, db, database.WorkspaceTable{OrganizationID: org.ID, TemplateID: tpl.ID, OwnerID: u.ID})

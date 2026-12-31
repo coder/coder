@@ -1471,6 +1471,19 @@ func New(options *Options) *API {
 				r.Get("/", api.getOrganizationSkillPreferences)
 				r.Patch("/", api.patchOrganizationSkillPreferences)
 			})
+			r.Route("/mcp-event-settings", func(r chi.Router) {
+				r.Use(httpmw.RequireExperiment(api.Experiments, codersdk.ExperimentMCPServerProducerEvents))
+				r.Get("/", api.getOrganizationMCPEventSettings)
+				r.Put("/", api.putOrganizationMCPEventSettings)
+			})
+			r.Route("/members/{user}/mcp-event-preferences", func(r chi.Router) {
+				r.Use(
+					httpmw.RequireExperiment(api.Experiments, codersdk.ExperimentMCPServerProducerEvents),
+					httpmw.ExtractOrganizationMemberParam(options.Database),
+				)
+				r.Get("/", api.getOrganizationMCPEventPreferences)
+				r.Patch("/", api.patchOrganizationMCPEventPreferences)
+			})
 		})
 
 		r.Route("/mcp", func(r chi.Router) {

@@ -17,21 +17,23 @@ import (
 func testMigration000661WorkspaceBuildDeadlineReason(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 	db := database.New(sqlDB)
-	org, err := db.GetDefaultOrganization(ctx)
+	// Avoid GetDefaultOrganization: it reads columns added by later migrations.
+	var orgID uuid.UUID
+	err := sqlDB.QueryRowContext(ctx, `SELECT id FROM organizations WHERE is_default`).Scan(&orgID)
 	require.NoError(t, err)
 	user := dbgen.User(t, db, database.User{})
-	template := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: user.ID})
+	template := dbgen.Template(t, db, database.Template{OrganizationID: orgID, CreatedBy: user.ID})
 	version := dbgen.TemplateVersion(t, db, database.TemplateVersion{
-		OrganizationID: org.ID,
+		OrganizationID: orgID,
 		TemplateID:     uuid.NullUUID{UUID: template.ID, Valid: true},
 		CreatedBy:      user.ID,
 	})
 	workspace := dbgen.Workspace(t, db, database.WorkspaceTable{
-		OrganizationID: org.ID,
+		OrganizationID: orgID,
 		OwnerID:        user.ID,
 		TemplateID:     template.ID,
 	})
-	job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{OrganizationID: org.ID})
+	job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{OrganizationID: orgID})
 
 	// GIVEN: A build whose deadline was set before the migration. (Avoid
 	// dbgen.WorkspaceBuild: its view query expects the new columns.)

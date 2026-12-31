@@ -145,6 +145,16 @@ WHERE
     id = @id
 RETURNING *;
 
+-- name: UpdateOrganizationMCPEventTypes :one
+UPDATE
+    organizations
+SET
+    mcp_event_types = @mcp_event_types::text[],
+    updated_at = @updated_at
+WHERE
+    id = @id
+RETURNING *;
+
 -- name: UpdateOrganizationDeletedByID :exec
 UPDATE organizations
 SET

@@ -24240,6 +24240,73 @@ func (q *sqlQuerier) DeleteOldMCPServerProducerEvents(ctx context.Context, arg D
 	return result.RowsAffected()
 }
 
+const deleteOrganizationMemberMCPEventType = `-- name: DeleteOrganizationMemberMCPEventType :exec
+DELETE FROM organization_member_mcp_event_types
+WHERE organization_id = $1::uuid
+    AND user_id = $2::uuid
+    AND event_type = $3::text
+`
+
+type DeleteOrganizationMemberMCPEventTypeParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	UserID         uuid.UUID `db:"user_id" json:"user_id"`
+	EventType      string    `db:"event_type" json:"event_type"`
+}
+
+func (q *sqlQuerier) DeleteOrganizationMemberMCPEventType(ctx context.Context, arg DeleteOrganizationMemberMCPEventTypeParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOrganizationMemberMCPEventType, arg.OrganizationID, arg.UserID, arg.EventType)
+	return err
+}
+
+const getMCPEventTypesForUser = `-- name: GetMCPEventTypesForUser :many
+SELECT
+    enabled.event_type::text AS event_type,
+    bool_or(opt_in.user_id IS NOT NULL)::boolean AS opted_in
+FROM organization_members AS member
+JOIN organizations AS org
+    ON org.id = member.organization_id
+    AND NOT org.deleted
+CROSS JOIN LATERAL unnest(org.mcp_event_types) AS enabled(event_type)
+LEFT JOIN organization_member_mcp_event_types AS opt_in
+    ON opt_in.organization_id = member.organization_id
+    AND opt_in.user_id = member.user_id
+    AND opt_in.event_type = enabled.event_type
+WHERE member.user_id = $1::uuid
+GROUP BY enabled.event_type
+ORDER BY enabled.event_type
+`
+
+type GetMCPEventTypesForUserRow struct {
+	EventType string `db:"event_type" json:"event_type"`
+	OptedIn   bool   `db:"opted_in" json:"opted_in"`
+}
+
+// Returns each MCP event type that an organization of the user records, and
+// whether the user turned it on in at least one organization that records
+// it.
+func (q *sqlQuerier) GetMCPEventTypesForUser(ctx context.Context, userID uuid.UUID) ([]GetMCPEventTypesForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, getMCPEventTypesForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMCPEventTypesForUserRow
+	for rows.Next() {
+		var i GetMCPEventTypesForUserRow
+		if err := rows.Scan(&i.EventType, &i.OptedIn); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getMCPServerProducerChatEventsAfter = `-- name: GetMCPServerProducerChatEventsAfter :many
 SELECT
     e.id,
@@ -24535,6 +24602,43 @@ func (q *sqlQuerier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Contex
 	return items, nil
 }
 
+const getOrganizationMemberMCPEventTypes = `-- name: GetOrganizationMemberMCPEventTypes :many
+SELECT event_type
+FROM organization_member_mcp_event_types
+WHERE organization_id = $1::uuid AND user_id = $2::uuid
+ORDER BY event_type
+`
+
+type GetOrganizationMemberMCPEventTypesParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	UserID         uuid.UUID `db:"user_id" json:"user_id"`
+}
+
+// Returns the MCP event types that a member turned on, including types that
+// the organization has off.
+func (q *sqlQuerier) GetOrganizationMemberMCPEventTypes(ctx context.Context, arg GetOrganizationMemberMCPEventTypesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, getOrganizationMemberMCPEventTypes, arg.OrganizationID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var event_type string
+		if err := rows.Scan(&event_type); err != nil {
+			return nil, err
+		}
+		items = append(items, event_type)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertMCPServerProducerEvent = `-- name: InsertMCPServerProducerEvent :exec
 INSERT INTO mcp_server_producer_events (
     event_type,
@@ -24549,7 +24653,17 @@ SELECT
     $3,
     $4,
     $5
-WHERE NOT (
+WHERE EXISTS (
+    SELECT 1
+    FROM organizations AS org
+    JOIN organization_member_mcp_event_types AS opt_in
+        ON opt_in.organization_id = org.id
+        AND opt_in.user_id = $3
+        AND opt_in.event_type = $1
+    WHERE org.id = $2
+        AND $1 = ANY(org.mcp_event_types)
+)
+AND NOT (
     $6::boolean
     AND EXISTS (
         SELECT 1 FROM (
@@ -24579,6 +24693,10 @@ type InsertMCPServerProducerEventParams struct {
 // that is set again does not produce a second event. Latest is in the order
 // that readers deliver, (xid, id), so the check compares with the event that
 // a reader saw last.
+//
+// The row is written only when the organization records the type and the
+// owner turned it on in that organization. The check is part of the
+// statement, so a change to either setting applies to the next write.
 func (q *sqlQuerier) InsertMCPServerProducerEvent(ctx context.Context, arg InsertMCPServerProducerEventParams) error {
 	_, err := q.db.ExecContext(ctx, insertMCPServerProducerEvent,
 		arg.EventType,
@@ -24588,6 +24706,23 @@ func (q *sqlQuerier) InsertMCPServerProducerEvent(ctx context.Context, arg Inser
 		arg.Data,
 		arg.SkipRepeat,
 	)
+	return err
+}
+
+const insertOrganizationMemberMCPEventType = `-- name: InsertOrganizationMemberMCPEventType :exec
+INSERT INTO organization_member_mcp_event_types (organization_id, user_id, event_type)
+VALUES ($1::uuid, $2::uuid, $3::text)
+ON CONFLICT DO NOTHING
+`
+
+type InsertOrganizationMemberMCPEventTypeParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	UserID         uuid.UUID `db:"user_id" json:"user_id"`
+	EventType      string    `db:"event_type" json:"event_type"`
+}
+
+func (q *sqlQuerier) InsertOrganizationMemberMCPEventType(ctx context.Context, arg InsertOrganizationMemberMCPEventTypeParams) error {
+	_, err := q.db.ExecContext(ctx, insertOrganizationMemberMCPEventType, arg.OrganizationID, arg.UserID, arg.EventType)
 	return err
 }
 
@@ -27090,7 +27225,7 @@ func (q *sqlQuerier) UpdateMemberRoles(ctx context.Context, arg UpdateMemberRole
 
 const getDefaultOrganization = `-- name: GetDefaultOrganization :one
 SELECT
-    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills
+    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
 FROM
     organizations
 WHERE
@@ -27115,13 +27250,14 @@ func (q *sqlQuerier) GetDefaultOrganization(ctx context.Context) (Organization, 
 		&i.ShareableWorkspaceOwners,
 		pq.Array(&i.DefaultOrgMemberRoles),
 		&i.MembersCanDisableSkills,
+		pq.Array(&i.MCPEventTypes),
 	)
 	return i, err
 }
 
 const getOrganizationByID = `-- name: GetOrganizationByID :one
 SELECT
-    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills
+    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
 FROM
     organizations
 WHERE
@@ -27144,13 +27280,14 @@ func (q *sqlQuerier) GetOrganizationByID(ctx context.Context, id uuid.UUID) (Org
 		&i.ShareableWorkspaceOwners,
 		pq.Array(&i.DefaultOrgMemberRoles),
 		&i.MembersCanDisableSkills,
+		pq.Array(&i.MCPEventTypes),
 	)
 	return i, err
 }
 
 const getOrganizationByName = `-- name: GetOrganizationByName :one
 SELECT
-    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills
+    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
 FROM
     organizations
 WHERE
@@ -27182,6 +27319,7 @@ func (q *sqlQuerier) GetOrganizationByName(ctx context.Context, arg GetOrganizat
 		&i.ShareableWorkspaceOwners,
 		pq.Array(&i.DefaultOrgMemberRoles),
 		&i.MembersCanDisableSkills,
+		pq.Array(&i.MCPEventTypes),
 	)
 	return i, err
 }
@@ -27252,7 +27390,7 @@ func (q *sqlQuerier) GetOrganizationResourceCountByID(ctx context.Context, organ
 
 const getOrganizations = `-- name: GetOrganizations :many
 SELECT
-    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills
+    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
 FROM
     organizations
 WHERE
@@ -27299,6 +27437,7 @@ func (q *sqlQuerier) GetOrganizations(ctx context.Context, arg GetOrganizationsP
 			&i.ShareableWorkspaceOwners,
 			pq.Array(&i.DefaultOrgMemberRoles),
 			&i.MembersCanDisableSkills,
+			pq.Array(&i.MCPEventTypes),
 		); err != nil {
 			return nil, err
 		}
@@ -27315,7 +27454,7 @@ func (q *sqlQuerier) GetOrganizations(ctx context.Context, arg GetOrganizationsP
 
 const getOrganizationsByUserID = `-- name: GetOrganizationsByUserID :many
 SELECT
-    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills
+    id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
 FROM
     organizations
 WHERE
@@ -27363,6 +27502,7 @@ func (q *sqlQuerier) GetOrganizationsByUserID(ctx context.Context, arg GetOrgani
 			&i.ShareableWorkspaceOwners,
 			pq.Array(&i.DefaultOrgMemberRoles),
 			&i.MembersCanDisableSkills,
+			pq.Array(&i.MCPEventTypes),
 		); err != nil {
 			return nil, err
 		}
@@ -27382,7 +27522,7 @@ INSERT INTO
     organizations (id, "name", display_name, description, icon, created_at, updated_at, is_default, default_org_member_roles)
 VALUES
     -- If no organizations exist, and this is the first, make it the default.
-    ($1, $2, $3, $4, $5, $6, $7, (SELECT TRUE FROM organizations LIMIT 1) IS NULL, $8) RETURNING id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills
+    ($1, $2, $3, $4, $5, $6, $7, (SELECT TRUE FROM organizations LIMIT 1) IS NULL, $8) RETURNING id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
 `
 
 type InsertOrganizationParams struct {
@@ -27421,6 +27561,7 @@ func (q *sqlQuerier) InsertOrganization(ctx context.Context, arg InsertOrganizat
 		&i.ShareableWorkspaceOwners,
 		pq.Array(&i.DefaultOrgMemberRoles),
 		&i.MembersCanDisableSkills,
+		pq.Array(&i.MCPEventTypes),
 	)
 	return i, err
 }
@@ -27437,7 +27578,7 @@ SET
     default_org_member_roles = $6
 WHERE
     id = $7
-RETURNING id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills
+RETURNING id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
 `
 
 type UpdateOrganizationParams struct {
@@ -27474,6 +27615,7 @@ func (q *sqlQuerier) UpdateOrganization(ctx context.Context, arg UpdateOrganizat
 		&i.ShareableWorkspaceOwners,
 		pq.Array(&i.DefaultOrgMemberRoles),
 		&i.MembersCanDisableSkills,
+		pq.Array(&i.MCPEventTypes),
 	)
 	return i, err
 }
@@ -27498,6 +27640,44 @@ func (q *sqlQuerier) UpdateOrganizationDeletedByID(ctx context.Context, arg Upda
 	return err
 }
 
+const updateOrganizationMCPEventTypes = `-- name: UpdateOrganizationMCPEventTypes :one
+UPDATE
+    organizations
+SET
+    mcp_event_types = $1::text[],
+    updated_at = $2
+WHERE
+    id = $3
+RETURNING id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
+`
+
+type UpdateOrganizationMCPEventTypesParams struct {
+	MCPEventTypes []string  `db:"mcp_event_types" json:"mcp_event_types"`
+	UpdatedAt     time.Time `db:"updated_at" json:"updated_at"`
+	ID            uuid.UUID `db:"id" json:"id"`
+}
+
+func (q *sqlQuerier) UpdateOrganizationMCPEventTypes(ctx context.Context, arg UpdateOrganizationMCPEventTypesParams) (Organization, error) {
+	row := q.db.QueryRowContext(ctx, updateOrganizationMCPEventTypes, pq.Array(arg.MCPEventTypes), arg.UpdatedAt, arg.ID)
+	var i Organization
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Description,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.IsDefault,
+		&i.DisplayName,
+		&i.Icon,
+		&i.Deleted,
+		&i.ShareableWorkspaceOwners,
+		pq.Array(&i.DefaultOrgMemberRoles),
+		&i.MembersCanDisableSkills,
+		pq.Array(&i.MCPEventTypes),
+	)
+	return i, err
+}
+
 const updateOrganizationMembersCanDisableSkills = `-- name: UpdateOrganizationMembersCanDisableSkills :one
 UPDATE
     organizations
@@ -27506,7 +27686,7 @@ SET
     updated_at = $2
 WHERE
     id = $3
-RETURNING id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills
+RETURNING id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
 `
 
 type UpdateOrganizationMembersCanDisableSkillsParams struct {
@@ -27531,6 +27711,7 @@ func (q *sqlQuerier) UpdateOrganizationMembersCanDisableSkills(ctx context.Conte
 		&i.ShareableWorkspaceOwners,
 		pq.Array(&i.DefaultOrgMemberRoles),
 		&i.MembersCanDisableSkills,
+		pq.Array(&i.MCPEventTypes),
 	)
 	return i, err
 }
@@ -27543,7 +27724,7 @@ SET
     updated_at = $2
 WHERE
     id = $3
-RETURNING id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills
+RETURNING id, name, description, created_at, updated_at, is_default, display_name, icon, deleted, shareable_workspace_owners, default_org_member_roles, members_can_disable_skills, mcp_event_types
 `
 
 type UpdateOrganizationWorkspaceSharingSettingsParams struct {
@@ -27568,6 +27749,7 @@ func (q *sqlQuerier) UpdateOrganizationWorkspaceSharingSettings(ctx context.Cont
 		&i.ShareableWorkspaceOwners,
 		pq.Array(&i.DefaultOrgMemberRoles),
 		&i.MembersCanDisableSkills,
+		pq.Array(&i.MCPEventTypes),
 	)
 	return i, err
 }

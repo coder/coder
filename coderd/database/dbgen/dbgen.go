@@ -16,6 +16,7 @@ import (
 	"maps"
 	"math/big"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1332,6 +1333,35 @@ func OrganizationMember(t testing.TB, db database.Store, orig database.Organizat
 	})
 	require.NoError(t, err, "insert organization")
 	return mem
+}
+
+// MCPEventOptIn makes the organization record the MCP event types and
+// turns them on for the member, so that the member's events of those types
+// are recorded. The membership must exist.
+func MCPEventOptIn(t testing.TB, db database.Store, organizationID, userID uuid.UUID, eventTypes ...string) {
+	t.Helper()
+	org, err := db.GetOrganizationByID(genCtx, organizationID)
+	require.NoError(t, err, "get organization")
+	enabled := slices.Clone(org.MCPEventTypes)
+	for _, eventType := range eventTypes {
+		if !slices.Contains(enabled, eventType) {
+			enabled = append(enabled, eventType)
+		}
+	}
+	_, err = db.UpdateOrganizationMCPEventTypes(genCtx, database.UpdateOrganizationMCPEventTypesParams{
+		ID:            organizationID,
+		MCPEventTypes: enabled,
+		UpdatedAt:     dbtime.Now(),
+	})
+	require.NoError(t, err, "update organization MCP event types")
+	for _, eventType := range eventTypes {
+		err := db.InsertOrganizationMemberMCPEventType(genCtx, database.InsertOrganizationMemberMCPEventTypeParams{
+			OrganizationID: organizationID,
+			UserID:         userID,
+			EventType:      eventType,
+		})
+		require.NoError(t, err, "insert organization member MCP event type")
+	}
 }
 
 func NotificationInbox(t testing.TB, db database.Store, orig database.InsertInboxNotificationParams) database.InboxNotification {

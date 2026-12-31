@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
+	protobuf "google.golang.org/protobuf/proto"
 	"storj.io/drpc"
 
 	"github.com/coder/coder/v2/coderd/database"
@@ -129,10 +130,10 @@ func TestUploadFileErrorScenarios(t *testing.T) {
 	t.Run("unsupported_upload_type", func(t *testing.T) {
 		t.Parallel()
 
-		//nolint:govet // Ignore lock copy
-		cpy := *upload
+		cpy, ok := protobuf.Clone(upload).(*sdkproto.DataUpload)
+		require.True(t, ok)
 		cpy.UploadType = sdkproto.DataUploadType_UPLOAD_TYPE_UNKNOWN // Set to an unsupported type
-		stream := newMockUploadStream(&cpy, chunks...)
+		stream := newMockUploadStream(cpy, chunks...)
 
 		err := server.UploadFile(stream)
 		require.ErrorContains(t, err, "unsupported file upload type")
