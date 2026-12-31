@@ -5660,7 +5660,10 @@ func (c *Client) DeploymentStats(ctx context.Context) (DeploymentStats, error) {
 type AppearanceConfig struct {
 	ApplicationName string `json:"application_name"`
 	LogoURL         string `json:"logo_url"`
-	DocsURL         string `json:"docs_url"`
+	// Logo for compact layouts such as the Coder Agents sidebar.
+	// When empty, these layouts use logo_url.
+	SquareLogoURL string `json:"square_logo_url"`
+	DocsURL       string `json:"docs_url"`
 	// Deprecated: ServiceBanner has been replaced by AnnouncementBanners.
 	ServiceBanner       BannerConfig   `json:"service_banner"`
 	AnnouncementBanners []BannerConfig `json:"announcement_banners"`
@@ -5671,6 +5674,9 @@ type AppearanceConfig struct {
 type UpdateAppearanceConfig struct {
 	ApplicationName string `json:"application_name"`
 	LogoURL         string `json:"logo_url"`
+	// Logo for compact layouts such as the Coder Agents sidebar.
+	// When empty, these layouts use logo_url.
+	SquareLogoURL string `json:"square_logo_url"`
 	// Deprecated: ServiceBanner has been replaced by AnnouncementBanners.
 	ServiceBanner       BannerConfig   `json:"service_banner"`
 	AnnouncementBanners []BannerConfig `json:"announcement_banners"`

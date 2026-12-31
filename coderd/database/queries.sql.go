@@ -32423,6 +32423,17 @@ func (q *sqlQuerier) GetRuntimeConfig(ctx context.Context, key string) (string, 
 	return value, err
 }
 
+const getSquareLogoURL = `-- name: GetSquareLogoURL :one
+SELECT value FROM site_configs WHERE key = 'square_logo_url'
+`
+
+func (q *sqlQuerier) GetSquareLogoURL(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, getSquareLogoURL)
+	var value string
+	err := row.Scan(&value)
+	return value, err
+}
+
 const getWebpushVAPIDKeys = `-- name: GetWebpushVAPIDKeys :one
 SELECT
     COALESCE((SELECT value FROM site_configs WHERE key = 'webpush_vapid_public_key'), '') :: text AS vapid_public_key,
@@ -32820,6 +32831,16 @@ type UpsertRuntimeConfigParams struct {
 
 func (q *sqlQuerier) UpsertRuntimeConfig(ctx context.Context, arg UpsertRuntimeConfigParams) error {
 	_, err := q.db.ExecContext(ctx, upsertRuntimeConfig, arg.Key, arg.Value)
+	return err
+}
+
+const upsertSquareLogoURL = `-- name: UpsertSquareLogoURL :exec
+INSERT INTO site_configs (key, value) VALUES ('square_logo_url', $1)
+ON CONFLICT (key) DO UPDATE SET value = $1 WHERE site_configs.key = 'square_logo_url'
+`
+
+func (q *sqlQuerier) UpsertSquareLogoURL(ctx context.Context, value string) error {
+	_, err := q.db.ExecContext(ctx, upsertSquareLogoURL, value)
 	return err
 }
 

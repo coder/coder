@@ -23391,6 +23391,10 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "square_logo_url": {
+                    "description": "Logo for compact layouts such as the Coder Agents sidebar.\nWhen empty, these layouts use logo_url.",
+                    "type": "string"
+                },
                 "support_links": {
                     "type": "array",
                     "items": {
@@ -35801,6 +35805,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.BannerConfig"
                         }
                     ]
+                },
+                "square_logo_url": {
+                    "description": "Logo for compact layouts such as the Coder Agents sidebar.\nWhen empty, these layouts use logo_url.",
+                    "type": "string"
                 }
             }
         },

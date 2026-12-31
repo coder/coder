@@ -3496,6 +3496,14 @@ func (m queryMetricsStore) GetScriptOrderTelemetrySummary(ctx context.Context) (
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetSquareLogoURL(ctx context.Context) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetSquareLogoURL(ctx)
+	m.queryLatencies.WithLabelValues("GetSquareLogoURL").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetSquareLogoURL").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetStaleChats(ctx context.Context, staleThreshold time.Time) ([]database.Chat, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetStaleChats(ctx, staleThreshold)
@@ -7638,6 +7646,14 @@ func (m queryMetricsStore) UpsertRuntimeConfig(ctx context.Context, arg database
 	r0 := m.s.UpsertRuntimeConfig(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpsertRuntimeConfig").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertRuntimeConfig").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) UpsertSquareLogoURL(ctx context.Context, value string) error {
+	start := time.Now()
+	r0 := m.s.UpsertSquareLogoURL(ctx, value)
+	m.queryLatencies.WithLabelValues("UpsertSquareLogoURL").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertSquareLogoURL").Inc()
 	return r0
 }
 

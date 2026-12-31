@@ -10,6 +10,7 @@ const meta: Meta<typeof AppearanceSettingsPageView> = {
 		appearance: {
 			application_name: "Foobar",
 			logo_url: "https://github.com/coder.png",
+			square_logo_url: "",
 			service_banner: {
 				enabled: false,
 				message: "",

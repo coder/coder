@@ -2243,6 +2243,7 @@ None
     "enabled": true,
     "message": "string"
   },
+  "square_logo_url": "string",
   "support_links": [
     {
       "icon": "bug",
@@ -2256,15 +2257,16 @@ None
 
 ### Properties
 
-| Name                   | Type                                                    | Required | Restrictions | Description                                                         |
-|------------------------|---------------------------------------------------------|----------|--------------|---------------------------------------------------------------------|
-| `announcement_banners` | array of [codersdk.BannerConfig](#codersdkbannerconfig) | false    |              |                                                                     |
-| `application_name`     | string                                                  | false    |              |                                                                     |
-| `codernauts_enabled`   | boolean                                                 | false    |              |                                                                     |
-| `docs_url`             | string                                                  | false    |              |                                                                     |
-| `logo_url`             | string                                                  | false    |              |                                                                     |
-| `service_banner`       | [codersdk.BannerConfig](#codersdkbannerconfig)          | false    |              | Deprecated: ServiceBanner has been replaced by AnnouncementBanners. |
-| `support_links`        | array of [codersdk.LinkConfig](#codersdklinkconfig)     | false    |              |                                                                     |
+| Name                   | Type                                                    | Required | Restrictions | Description                                                                                        |
+|------------------------|---------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------|
+| `announcement_banners` | array of [codersdk.BannerConfig](#codersdkbannerconfig) | false    |              |                                                                                                    |
+| `application_name`     | string                                                  | false    |              |                                                                                                    |
+| `codernauts_enabled`   | boolean                                                 | false    |              |                                                                                                    |
+| `docs_url`             | string                                                  | false    |              |                                                                                                    |
+| `logo_url`             | string                                                  | false    |              |                                                                                                    |
+| `service_banner`       | [codersdk.BannerConfig](#codersdkbannerconfig)          | false    |              | Deprecated: ServiceBanner has been replaced by AnnouncementBanners.                                |
+| `square_logo_url`      | string                                                  | false    |              | Logo for compact layouts such as the Coder Agents sidebar. When empty, these layouts use logo_url. |
+| `support_links`        | array of [codersdk.LinkConfig](#codersdklinkconfig)     | false    |              |                                                                                                    |
 
 ## codersdk.ArchiveTemplateVersionsRequest
 
@@ -18581,19 +18583,21 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
     "background_color": "string",
     "enabled": true,
     "message": "string"
-  }
+  },
+  "square_logo_url": "string"
 }
 ```
 
 ### Properties
 
-| Name                   | Type                                                    | Required | Restrictions | Description                                                         |
-|------------------------|---------------------------------------------------------|----------|--------------|---------------------------------------------------------------------|
-| `announcement_banners` | array of [codersdk.BannerConfig](#codersdkbannerconfig) | false    |              |                                                                     |
-| `application_name`     | string                                                  | false    |              |                                                                     |
-| `codernauts_enabled`   | boolean                                                 | false    |              |                                                                     |
-| `logo_url`             | string                                                  | false    |              |                                                                     |
-| `service_banner`       | [codersdk.BannerConfig](#codersdkbannerconfig)          | false    |              | Deprecated: ServiceBanner has been replaced by AnnouncementBanners. |
+| Name                   | Type                                                    | Required | Restrictions | Description                                                                                        |
+|------------------------|---------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------|
+| `announcement_banners` | array of [codersdk.BannerConfig](#codersdkbannerconfig) | false    |              |                                                                                                    |
+| `application_name`     | string                                                  | false    |              |                                                                                                    |
+| `codernauts_enabled`   | boolean                                                 | false    |              |                                                                                                    |
+| `logo_url`             | string                                                  | false    |              |                                                                                                    |
+| `service_banner`       | [codersdk.BannerConfig](#codersdkbannerconfig)          | false    |              | Deprecated: ServiceBanner has been replaced by AnnouncementBanners.                                |
+| `square_logo_url`      | string                                                  | false    |              | Logo for compact layouts such as the Coder Agents sidebar. When empty, these layouts use logo_url. |
 
 ## codersdk.UpdateChatACL
 
