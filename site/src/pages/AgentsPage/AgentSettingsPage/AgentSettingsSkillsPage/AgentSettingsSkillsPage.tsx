@@ -1,9 +1,7 @@
 import { useState } from "react";
-import { type UseQueryResult, useQuery } from "react-query";
+import { useQuery } from "react-query";
 import { organizationSkillPreferences } from "#/api/queries/organizationSkills";
-import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
-import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import {
 	getMemberOrganizations,
@@ -11,6 +9,7 @@ import {
 } from "#/modules/dashboard/useDashboard";
 import { OrganizationSkillPreferenceSwitch } from "../../components/OrganizationSkillPreferenceSwitch";
 import { OrganizationSkillsMasterSwitch } from "../../components/OrganizationSkillsMasterSwitch";
+import { QueryErrorAlert } from "../../components/QueryErrorAlert";
 import { SectionHeader } from "../../components/SectionHeader";
 import { SkillsTable } from "../../components/SkillsTable";
 import {
@@ -19,31 +18,6 @@ import {
 	readOnlySkillAccess,
 	userSkillsScope,
 } from "../../utils/skills";
-
-type QueryErrorAlertProps = {
-	query: Pick<UseQueryResult<unknown>, "error" | "isFetching" | "refetch">;
-	retryLabel: string;
-};
-
-const QueryErrorAlert: React.FC<QueryErrorAlertProps> = ({
-	query,
-	retryLabel,
-}) => (
-	<ErrorAlert
-		error={query.error}
-		actions={
-			<RetryButton
-				size="sm"
-				variant="outline"
-				aria-label={retryLabel}
-				isRetrying={query.isFetching}
-				onRetry={() => {
-					void query.refetch();
-				}}
-			/>
-		}
-	/>
-);
 
 const AgentSettingsSkillsPage: React.FC = () => {
 	const { user } = useAuthenticated();

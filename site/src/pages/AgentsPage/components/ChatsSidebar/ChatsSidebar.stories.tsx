@@ -2352,6 +2352,20 @@ export const SettingsAPIKeysAdmin: Story = {
 	},
 };
 
+export const SettingsMCPEvents: Story = {
+	args: {
+		chats: [],
+		isAdmin: false,
+	},
+	parameters: {
+		experiments: ["mcp-server-producer-events"],
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents/settings/mcp-events" },
+			routing: settingsRouting,
+		}),
+	},
+};
+
 export const SettingsUserAgentsNonAdmin: Story = {
 	args: {
 		chats: [],

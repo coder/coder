@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { API, withDefaultFeatures } from "#/api/api";
+import type { Experiment } from "#/api/typesGenerated";
 import type { Permissions } from "#/modules/permissions";
 import {
 	MockEntitlements,
@@ -24,6 +25,9 @@ const mockAIGatewayEntitlements = {
 const mockPermissions = vi.hoisted((): { current: Partial<Permissions> } => ({
 	current: {},
 }));
+const mockExperiments = vi.hoisted((): { current: Experiment[] } => ({
+	current: [],
+}));
 
 vi.mock("#/hooks/useAuthenticated", () => ({
 	useAuthenticated: () => ({
@@ -34,12 +38,14 @@ vi.mock("#/hooks/useAuthenticated", () => ({
 vi.mock("#/modules/dashboard/useDashboard", () => ({
 	useDashboard: () => ({
 		entitlements: mockAIGatewayEntitlements,
+		experiments: mockExperiments.current,
 		organizations: [MockOrganization, MockOrganization2],
 	}),
 }));
 
 beforeEach(() => {
 	mockPermissions.current = {};
+	mockExperiments.current = [];
 });
 
 it("opens Templates for an organization admin and marks it as the current page", async () => {
@@ -190,3 +196,28 @@ it.each([
 		expect(router.state.location.search).toBe(expectedSearch);
 	},
 );
+
+it("links an organization admin to MCP events for the organizations they manage", async () => {
+	const user = userEvent.setup();
+	mockExperiments.current = ["mcp-server-producer-events"];
+	vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+		[`${MockOrganization2.id}.editSettings`]: true,
+	});
+	vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+		models: [],
+		providers: [],
+		unsupported_providers: [],
+	});
+	const router = createMemoryRouter(
+		[
+			{ path: "/ai/settings", element: <AISettingsSidebar /> },
+			{ path: "/ai/settings/mcp-events", element: <div /> },
+		],
+		{ initialEntries: [`/ai/settings?org=${MockOrganization2.name}`] },
+	);
+	renderWithRouter(router);
+
+	await user.click(await screen.findByRole("link", { name: "MCP events" }));
+	expect(router.state.location.pathname).toBe("/ai/settings/mcp-events");
+	expect(router.state.location.search).toBe(`?org=${MockOrganization2.name}`);
+});

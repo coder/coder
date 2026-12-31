@@ -5,6 +5,7 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import AISettingsSidebarView from "#/modules/management/AISettingsSidebarView";
 import { canViewAISpend } from "#/pages/AISettingsPage/AISpendPage/spendAccess";
 import { readableInstructionsOrganizations } from "#/pages/AISettingsPage/InstructionsPage/readableInstructionsOrganizations";
+import { manageableMCPEventsOrganizations } from "#/pages/AISettingsPage/MCPEventsPage/manageableMCPEventsOrganizations";
 import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPServersPage/organizationSharing";
 import {
 	useAccessibleModelOrganizations,
@@ -17,7 +18,7 @@ import { readableSkillsOrganizations } from "#/pages/AISettingsPage/SkillsPage/r
  */
 export const AISettingsSidebar: React.FC = () => {
 	const { permissions } = useAuthenticated();
-	const { entitlements, organizations } = useDashboard();
+	const { entitlements, experiments, organizations } = useDashboard();
 	const accessibleOrgsQuery = useModelsPageOrganizations();
 	// The Coder Agents page lists only organizations with Coder Agents access.
 	const coderAgentsOrgsQuery = useAccessibleModelOrganizations(organizations);
@@ -61,6 +62,14 @@ export const AISettingsSidebar: React.FC = () => {
 				organizations,
 				accessibleOrgsQuery.permissionsByOrganization,
 			)}
+			mcpEventOrganizations={
+				experiments.includes("mcp-server-producer-events")
+					? manageableMCPEventsOrganizations(
+							organizations,
+							accessibleOrgsQuery.permissionsByOrganization,
+						)
+					: []
+			}
 		/>
 	);
 };

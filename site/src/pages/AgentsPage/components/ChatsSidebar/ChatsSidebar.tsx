@@ -104,7 +104,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 		canManageAgentSettings = false,
 		currentUserId,
 	} = props;
-	const { organizations } = useDashboard();
+	const { experiments, organizations } = useDashboard();
 	const initialOrganizationId =
 		getDefaultOrganizationId(organizations) ?? organizations[0]?.id;
 	// The sidebar lists the user's projects across organizations.
@@ -291,6 +291,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 				isSettingsPanel={isSettingsPanel}
 				settingsSection={settingsSection}
 				showApiKeysItem={showApiKeysItem}
+				showMCPEventsItem={experiments.includes("mcp-server-producer-events")}
 				isPersonalModelOverridesEnabled={isPersonalModelOverridesEnabled}
 				canManageAgentSettings={canManageAgentSettings}
 				location={location}

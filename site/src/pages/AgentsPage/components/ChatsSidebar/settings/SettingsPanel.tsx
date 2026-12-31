@@ -5,6 +5,7 @@ import {
 	BotIcon,
 	KeyIcon,
 	PlugIcon,
+	RadioTowerIcon,
 	ReceiptTextIcon,
 	Settings2Icon,
 	ShrinkIcon,
@@ -19,6 +20,7 @@ type SettingsPanelProps = {
 	readonly isSettingsPanel: boolean;
 	readonly settingsSection: string | undefined;
 	readonly showApiKeysItem: boolean;
+	readonly showMCPEventsItem: boolean;
 	readonly isPersonalModelOverridesEnabled: boolean;
 	readonly canManageAgentSettings: boolean;
 	readonly location: Location;
@@ -29,6 +31,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 	isSettingsPanel,
 	settingsSection,
 	showApiKeysItem,
+	showMCPEventsItem,
 	isPersonalModelOverridesEnabled,
 	canManageAgentSettings,
 	location,
@@ -100,6 +103,15 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 					to="/agents/settings/mcp-connections"
 					state={location.state}
 				/>
+				{showMCPEventsItem && (
+					<SettingsNavItem
+						icon={RadioTowerIcon}
+						label="MCP events"
+						active={settingsSection === "mcp-events"}
+						to="/agents/settings/mcp-events"
+						state={location.state}
+					/>
+				)}
 				<SettingsNavItem
 					icon={ShrinkIcon}
 					label="Compaction"

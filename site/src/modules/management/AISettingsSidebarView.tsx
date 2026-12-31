@@ -30,6 +30,8 @@ type AISettingsSidebarViewProps = {
 	canViewOrganizationInstructions: boolean;
 	/** Organizations whose skills the user can read. */
 	skillOrganizations?: readonly Organization[];
+	/** Organizations whose MCP event settings the user can change. */
+	mcpEventOrganizations?: readonly Organization[];
 };
 
 const SubNavItem: React.FC<{ href: To; children?: React.ReactNode }> = ({
@@ -146,6 +148,7 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 	canShareOrganizationMCPServers = false,
 	canViewOrganizationInstructions,
 	skillOrganizations = [],
+	mcpEventOrganizations = [],
 }) => {
 	const [searchParams] = useSearchParams();
 	const organizationName = searchParams.get(modelOrganizationSearchParam);
@@ -166,14 +169,27 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 		organizationName,
 	);
 	// The Skills page denies an organization the user cannot read rather than
-	// replacing it, so only carry over an organization it will show.
-	const skillsPath = organizationScopedPath(
+	// replacing it, and the MCP events page warns about one the user cannot
+	// manage, so only carry over an organization the page will show.
+	const listedOrganizationPath = (
+		pathname: string,
+		organizations: readonly Organization[],
+	) =>
+		organizationScopedPath(
+			pathname,
+			organizations.some(
+				(organization) => organization.name === organizationName,
+			)
+				? organizationName
+				: null,
+		);
+	const skillsPath = listedOrganizationPath(
 		"/ai/settings/skills",
-		skillOrganizations.some(
-			(organization) => organization.name === organizationName,
-		)
-			? organizationName
-			: null,
+		skillOrganizations,
+	);
+	const mcpEventsPath = listedOrganizationPath(
+		"/ai/settings/mcp-events",
+		mcpEventOrganizations,
 	);
 
 	if (isLoading) {
@@ -259,6 +275,9 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 							<SubNavItem href={skillsPath}>Skills</SubNavItem>
 						</SubNavGroup>
 					)}
+				{mcpEventOrganizations.length > 0 && (
+					<SidebarNavItem href={mcpEventsPath}>MCP events</SidebarNavItem>
+				)}
 			</div>
 		</BaseSidebar>
 	);
