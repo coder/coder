@@ -1281,6 +1281,97 @@ describe("ChatsSidebar sections", () => {
 	});
 });
 
+describe("ChatsSidebar subagents", () => {
+	const renderAtChat = (chatId: string) => {
+		server.use(
+			http.get("/api/experimental/chats/projects", () => HttpResponse.json([])),
+		);
+		const mockSubagent = buildChat({
+			id: "subagent",
+			title: "Review subagent",
+			parent_chat_id: "parent",
+		});
+		render(
+			<Wrapper initialEntry={`/agents/${chatId}`}>
+				<Routes>
+					<Route
+						path="/agents/:agentId"
+						element={
+							<ChatsSidebar
+								{...defaultProps}
+								chats={[
+									buildChat({
+										id: "parent",
+										title: "Parent chat",
+										children: [mockSubagent],
+									}),
+									buildChat({ id: "other", title: "Other chat" }),
+								]}
+							/>
+						}
+					/>
+				</Routes>
+			</Wrapper>,
+		);
+	};
+	const openChat = async (
+		user: ReturnType<typeof userEvent.setup>,
+		title: RegExp,
+	) => {
+		await user.click(screen.getByRole("link", { name: title }));
+		await waitFor(() =>
+			expect(screen.getByRole("link", { name: title })).toHaveAttribute(
+				"aria-current",
+				"page",
+			),
+		);
+	};
+
+	it("collapses the parent it opened for a subagent once another chat opens", async () => {
+		const user = userEvent.setup();
+		renderAtChat("subagent");
+		const toggle = await screen.findByRole("button", { name: "Collapse" });
+
+		await openChat(user, /Parent chat/);
+		expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+		await openChat(user, /Other chat/);
+		expect(toggle).toHaveAttribute("aria-expanded", "false");
+	});
+
+	it.each([
+		{
+			case: "expanded from another chat",
+			startAt: "other",
+			expand: async (user: ReturnType<typeof userEvent.setup>) => {
+				await user.click(screen.getByRole("button", { name: "Expand" }));
+				await openChat(user, /Review subagent/);
+			},
+		},
+		{
+			case: "collapsed and expanded again while viewing the subagent",
+			startAt: "subagent",
+			expand: async (user: ReturnType<typeof userEvent.setup>) => {
+				await user.click(screen.getByRole("button", { name: "Collapse" }));
+				await user.click(screen.getByRole("button", { name: "Expand" }));
+			},
+		},
+	])(
+		"keeps a parent the user $case open once another chat opens",
+		async ({ startAt, expand }) => {
+			const user = userEvent.setup();
+			renderAtChat(startAt);
+			const toggle = await screen.findByRole("button", {
+				name: /^(Expand|Collapse)$/,
+			});
+			await expand(user);
+
+			await openChat(user, /Other chat/);
+			expect(toggle).toHaveAttribute("aria-expanded", "true");
+		},
+	);
+});
+
 describe("ChatsSidebar pin actions", () => {
 	afterEach(() => vi.restoreAllMocks());
 
