@@ -3,6 +3,7 @@ package dbcrypt
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"strings"
 
 	"github.com/google/uuid"
@@ -279,6 +280,13 @@ func Rotate(ctx context.Context, log slog.Logger, sqlDB *sql.DB, ciphers []Ciphe
 		return err
 	}
 
+	// Tables without a dbcrypt-wrapped Store method still hold encrypted
+	// values with a foreign key to dbcrypt_keys. Re-encrypt them under the
+	// new key so the old key can be revoked below.
+	if err := rewriteExtraEncryptedFields(ctx, sqlDB, log, ciphers, ciphers[0]); err != nil {
+		return err
+	}
+
 	// Revoke old keys
 	for _, c := range ciphers[1:] {
 		if err := db.RevokeDBCryptKey(ctx, c.HexDigest()); err != nil {
@@ -542,6 +550,12 @@ func Decrypt(ctx context.Context, log slog.Logger, sqlDB *sql.DB, ciphers []Ciph
 		return err
 	}
 
+	// Write plaintext back for the tables that have no dbcrypt-wrapped Store
+	// method, clearing their key IDs before the keys are revoked below.
+	if err := rewriteExtraEncryptedFields(ctx, sqlDB, log, ciphers, nil); err != nil {
+		return err
+	}
+
 	// Revoke _all_ keys
 	for _, c := range ciphers {
 		if err := db.RevokeDBCryptKey(ctx, c.HexDigest()); err != nil {
@@ -579,6 +593,284 @@ func forEachWorkspaceSecret(ctx context.Context, store database.Store, fn func(d
 		}
 		afterID = page[len(page)-1].ID
 	}
+}
+
+// dbcryptPlaintext decodes and decrypts a value read straight from the
+// database. A NULL digest marks a plaintext value, which is returned as-is.
+func dbcryptPlaintext(value, keyID sql.NullString, byDigest map[string]Cipher) (string, error) {
+	if !keyID.Valid || keyID.String == "" {
+		return value.String, nil
+	}
+	cipher, ok := byDigest[keyID.String]
+	if !ok {
+		return "", &DecryptFailedError{
+			Inner: xerrors.Errorf("no cipher with digest %q", keyID.String),
+		}
+	}
+	data, err := base64.StdEncoding.DecodeString(value.String)
+	if err != nil {
+		return "", &DecryptFailedError{
+			Inner: xerrors.Errorf("malformed encrypted field: %w", err),
+		}
+	}
+	decrypted, err := cipher.Decrypt(data)
+	if err != nil {
+		return "", &DecryptFailedError{Inner: err}
+	}
+	return string(decrypted), nil
+}
+
+// dbcryptCiphertext encrypts a value with target using the same encoding as
+// the dbcrypt-wrapped Store methods. Empty values are never encrypted, so
+// they keep a NULL key ID.
+func dbcryptCiphertext(plaintext string, target Cipher) (string, sql.NullString, error) {
+	if strings.TrimSpace(plaintext) == "" {
+		return plaintext, sql.NullString{}, nil
+	}
+	encrypted, err := target.Encrypt([]byte(plaintext))
+	if err != nil {
+		return "", sql.NullString{}, err
+	}
+	return base64.StdEncoding.EncodeToString(encrypted), sql.NullString{String: target.HexDigest(), Valid: true}, nil
+}
+
+// rewriteCryptoKeys rewrites crypto_keys.secret, which has a foreign key to
+// dbcrypt_keys but no Store method that can replace its ciphertext.
+func rewriteCryptoKeys(ctx context.Context, sqlDB *sql.DB, log slog.Logger, byDigest map[string]Cipher, target Cipher) error {
+	rows, err := sqlDB.QueryContext(ctx, `
+		SELECT feature, sequence, secret, secret_key_id
+		FROM crypto_keys
+		WHERE secret IS NOT NULL`)
+	if err != nil {
+		return xerrors.Errorf("get crypto keys: %w", err)
+	}
+	type cryptoKeyRow struct {
+		feature  string
+		sequence int32
+		secret   sql.NullString
+		keyID    sql.NullString
+	}
+	var keys []cryptoKeyRow
+	for rows.Next() {
+		var k cryptoKeyRow
+		if err := rows.Scan(&k.feature, &k.sequence, &k.secret, &k.keyID); err != nil {
+			_ = rows.Close()
+			return xerrors.Errorf("scan crypto key: %w", err)
+		}
+		keys = append(keys, k)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return xerrors.Errorf("iterate crypto keys: %w", err)
+	}
+	_ = rows.Close()
+
+	for _, k := range keys {
+		if target != nil && k.keyID.Valid && k.keyID.String == target.HexDigest() {
+			continue
+		}
+		plaintext, err := dbcryptPlaintext(k.secret, k.keyID, byDigest)
+		if err != nil {
+			return xerrors.Errorf("decrypt crypto key %s/%d: %w", k.feature, k.sequence, err)
+		}
+		if target == nil {
+			if _, err := sqlDB.ExecContext(ctx, `
+				UPDATE crypto_keys SET secret = $1, secret_key_id = NULL
+				WHERE feature = $2 AND sequence = $3`, plaintext, k.feature, k.sequence); err != nil {
+				return xerrors.Errorf("decrypt crypto key %s/%d: %w", k.feature, k.sequence, err)
+			}
+		} else {
+			encrypted, digest, err := dbcryptCiphertext(plaintext, target)
+			if err != nil {
+				return xerrors.Errorf("encrypt crypto key %s/%d: %w", k.feature, k.sequence, err)
+			}
+			if _, err := sqlDB.ExecContext(ctx, `
+				UPDATE crypto_keys SET secret = $1, secret_key_id = $2
+				WHERE feature = $3 AND sequence = $4`, encrypted, digest, k.feature, k.sequence); err != nil {
+				return xerrors.Errorf("rotate crypto key %s/%d: %w", k.feature, k.sequence, err)
+			}
+		}
+		log.Debug(ctx, "rewrote crypto key secret", slog.F("feature", k.feature), slog.F("sequence", k.sequence))
+	}
+	return nil
+}
+
+// rewriteMCPServerConfigs rewrites the four encrypted columns of
+// mcp_server_configs. The table has no "list all configs" Store method, so
+// the rows are read and written with SQL.
+func rewriteMCPServerConfigs(ctx context.Context, sqlDB *sql.DB, log slog.Logger, byDigest map[string]Cipher, target Cipher) error {
+	rows, err := sqlDB.QueryContext(ctx, `
+		SELECT id,
+			oauth2_client_secret, oauth2_client_secret_key_id,
+			api_key_value, api_key_value_key_id,
+			custom_headers, custom_headers_key_id,
+			signing_secret, signing_secret_key_id
+		FROM mcp_server_configs
+		WHERE oauth2_client_secret_key_id IS NOT NULL
+			OR api_key_value_key_id IS NOT NULL
+			OR custom_headers_key_id IS NOT NULL
+			OR signing_secret_key_id IS NOT NULL`)
+	if err != nil {
+		return xerrors.Errorf("get MCP server configs: %w", err)
+	}
+	type configRow struct {
+		id     uuid.UUID
+		values [4]sql.NullString
+		keyIDs [4]sql.NullString
+	}
+	var configs []configRow
+	for rows.Next() {
+		var c configRow
+		if err := rows.Scan(&c.id,
+			&c.values[0], &c.keyIDs[0],
+			&c.values[1], &c.keyIDs[1],
+			&c.values[2], &c.keyIDs[2],
+			&c.values[3], &c.keyIDs[3]); err != nil {
+			_ = rows.Close()
+			return xerrors.Errorf("scan MCP server config: %w", err)
+		}
+		configs = append(configs, c)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return xerrors.Errorf("iterate MCP server configs: %w", err)
+	}
+	_ = rows.Close()
+
+	for _, c := range configs {
+		changed := false
+		for i := range c.values {
+			if !c.keyIDs[i].Valid || (target != nil && c.keyIDs[i].String == target.HexDigest()) {
+				continue
+			}
+			plaintext, err := dbcryptPlaintext(c.values[i], c.keyIDs[i], byDigest)
+			if err != nil {
+				return xerrors.Errorf("decrypt MCP server config %s field %d: %w", c.id, i, err)
+			}
+			if target == nil {
+				c.values[i] = sql.NullString{String: plaintext, Valid: true}
+				c.keyIDs[i] = sql.NullString{}
+			} else {
+				encrypted, digest, err := dbcryptCiphertext(plaintext, target)
+				if err != nil {
+					return xerrors.Errorf("encrypt MCP server config %s field %d: %w", c.id, i, err)
+				}
+				c.values[i] = sql.NullString{String: encrypted, Valid: true}
+				c.keyIDs[i] = digest
+			}
+			changed = true
+		}
+		if !changed {
+			continue
+		}
+		if _, err := sqlDB.ExecContext(ctx, `
+			UPDATE mcp_server_configs SET
+				oauth2_client_secret = $1, oauth2_client_secret_key_id = $2,
+				api_key_value = $3, api_key_value_key_id = $4,
+				custom_headers = $5, custom_headers_key_id = $6,
+				signing_secret = $7, signing_secret_key_id = $8
+			WHERE id = $9`,
+			c.values[0], c.keyIDs[0], c.values[1], c.keyIDs[1],
+			c.values[2], c.keyIDs[2], c.values[3], c.keyIDs[3], c.id); err != nil {
+			return xerrors.Errorf("rewrite MCP server config %s: %w", c.id, err)
+		}
+		log.Debug(ctx, "rewrote MCP server config", slog.F("id", c.id))
+	}
+	return nil
+}
+
+// rewriteMCPServerUserTokens rewrites the two encrypted token columns of
+// mcp_server_user_tokens. Soft-deleted users are included here because the
+// tokens are read directly rather than by user ID.
+func rewriteMCPServerUserTokens(ctx context.Context, sqlDB *sql.DB, log slog.Logger, byDigest map[string]Cipher, target Cipher) error {
+	rows, err := sqlDB.QueryContext(ctx, `
+		SELECT id, access_token, access_token_key_id, refresh_token, refresh_token_key_id
+		FROM mcp_server_user_tokens
+		WHERE access_token_key_id IS NOT NULL OR refresh_token_key_id IS NOT NULL`)
+	if err != nil {
+		return xerrors.Errorf("get MCP server user tokens: %w", err)
+	}
+	type tokenRow struct {
+		id     uuid.UUID
+		values [2]string
+		keyIDs [2]sql.NullString
+	}
+	var tokens []tokenRow
+	for rows.Next() {
+		var t tokenRow
+		if err := rows.Scan(&t.id, &t.values[0], &t.keyIDs[0], &t.values[1], &t.keyIDs[1]); err != nil {
+			_ = rows.Close()
+			return xerrors.Errorf("scan MCP server user token: %w", err)
+		}
+		tokens = append(tokens, t)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return xerrors.Errorf("iterate MCP server user tokens: %w", err)
+	}
+	_ = rows.Close()
+
+	for _, t := range tokens {
+		changed := false
+		for i := range t.values {
+			if !t.keyIDs[i].Valid || (target != nil && t.keyIDs[i].String == target.HexDigest()) {
+				continue
+			}
+			plaintext, err := dbcryptPlaintext(sql.NullString{String: t.values[i], Valid: true}, t.keyIDs[i], byDigest)
+			if err != nil {
+				return xerrors.Errorf("decrypt MCP server user token %s field %d: %w", t.id, i, err)
+			}
+			if target == nil {
+				t.values[i] = plaintext
+				t.keyIDs[i] = sql.NullString{}
+			} else {
+				encrypted, digest, err := dbcryptCiphertext(plaintext, target)
+				if err != nil {
+					return xerrors.Errorf("encrypt MCP server user token %s field %d: %w", t.id, i, err)
+				}
+				t.values[i] = encrypted
+				t.keyIDs[i] = digest
+			}
+			changed = true
+		}
+		if !changed {
+			continue
+		}
+		if _, err := sqlDB.ExecContext(ctx, `
+			UPDATE mcp_server_user_tokens SET
+				access_token = $1, access_token_key_id = $2,
+				refresh_token = $3, refresh_token_key_id = $4
+			WHERE id = $5`,
+			t.values[0], t.keyIDs[0], t.values[1], t.keyIDs[1], t.id); err != nil {
+			return xerrors.Errorf("rewrite MCP server user token %s: %w", t.id, err)
+		}
+		log.Debug(ctx, "rewrote MCP server user token", slog.F("id", t.id))
+	}
+	return nil
+}
+
+// rewriteExtraEncryptedFields handles every table with an FK to
+// dbcrypt_keys(active_key_digest) that is not covered by the Store loops
+// above. A nil target writes plaintext and clears the key IDs (Decrypt); a
+// non-nil target re-encrypts under that cipher (Rotate).
+//
+// TestDBCryptFKCoverage discovers the foreign keys from the live schema and
+// fails if a new one is added without being handled here.
+func rewriteExtraEncryptedFields(ctx context.Context, sqlDB *sql.DB, log slog.Logger, ciphers []Cipher, target Cipher) error {
+	byDigest := make(map[string]Cipher, len(ciphers))
+	for _, c := range ciphers {
+		byDigest[c.HexDigest()] = c
+	}
+	for _, fn := range []func(context.Context, *sql.DB, slog.Logger, map[string]Cipher, Cipher) error{
+		rewriteCryptoKeys,
+		rewriteMCPServerConfigs,
+		rewriteMCPServerUserTokens,
+	} {
+		if err := fn(ctx, sqlDB, log, byDigest, target); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // nolint: gosec
@@ -629,6 +921,25 @@ UPDATE chat_automation_mcp_subscriptions
 	);
 DELETE FROM chat_automation_webhook_secrets
 	WHERE secret_key_id IS NOT NULL;
+-- Crypto keys have no product delete path, so clear the secret and let the
+-- feature generate a new key on demand.
+UPDATE crypto_keys
+	SET secret = NULL, secret_key_id = NULL
+	WHERE secret_key_id IS NOT NULL;
+-- Wipe the secrets stored on MCP server configs rather than deleting the
+-- configs themselves; organizations may still rely on their settings.
+UPDATE mcp_server_configs
+	SET oauth2_client_secret = '', oauth2_client_secret_key_id = NULL,
+		api_key_value = '', api_key_value_key_id = NULL,
+		custom_headers = '{}', custom_headers_key_id = NULL,
+		signing_secret = '', signing_secret_key_id = NULL
+	WHERE oauth2_client_secret_key_id IS NOT NULL
+		OR api_key_value_key_id IS NOT NULL
+		OR custom_headers_key_id IS NOT NULL
+		OR signing_secret_key_id IS NOT NULL;
+DELETE FROM mcp_server_user_tokens
+	WHERE access_token_key_id IS NOT NULL
+		OR refresh_token_key_id IS NOT NULL;
 COMMIT;
 `
 
