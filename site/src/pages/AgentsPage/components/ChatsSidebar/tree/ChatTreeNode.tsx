@@ -3,6 +3,7 @@ import {
 	ChevronDownIcon,
 	ChevronRightIcon,
 	EllipsisVerticalIcon,
+	type LucideIcon,
 	UsersIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -43,6 +44,7 @@ import {
 	usePinnedChatProjectNote,
 } from "./PinnedChatProjectIcon";
 import { getChatDisplayConfig } from "./statusConfig";
+import { useChatStatusIndicator } from "./useChatStatusIndicator";
 
 type ChatTreeNodeProps = {
 	readonly chat: Chat;
@@ -59,6 +61,41 @@ type ChatTreeNodeProps = {
 };
 
 const CHILD_INDENT_PX = 26;
+
+type ChatStatusSlotProps = {
+	readonly chatId: string;
+	readonly showUnreadDot: boolean;
+	readonly icon: LucideIcon;
+	readonly label: string;
+	readonly className: string;
+	readonly isDelegatedExecuting: boolean;
+};
+
+/** The left slot of a chat row: its status icon, or the unread dot. */
+const ChatStatusSlot: React.FC<ChatStatusSlotProps> = ({
+	chatId,
+	showUnreadDot,
+	icon: Icon,
+	label,
+	className,
+	isDelegatedExecuting,
+}) =>
+	showUnreadDot ? (
+		<span
+			className="size-2 rounded-full bg-content-link"
+			data-testid={`unread-indicator-${chatId}`}
+			aria-hidden="true"
+		/>
+	) : (
+		<Icon
+			data-testid={
+				isDelegatedExecuting ? `agents-tree-executing-${chatId}` : undefined
+			}
+			role="img"
+			aria-label={label}
+			className={cn("size-3.5 shrink-0", className)}
+		/>
+	);
 
 export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	chat,
@@ -156,12 +193,15 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	);
 	const subtitle =
 		errorReason || streamingSubtitle || displayedTurnSummary || modelName;
+	const { prStatuses } = getChatDisplayConfig(chat);
 	const {
 		icon: StatusIcon,
 		className: statusClassName,
 		label: statusLabel,
-		prStatuses,
-	} = getChatDisplayConfig(chat);
+		isUnread,
+		showUnreadDotAsStatus,
+		showTrailingUnreadDot,
+	} = useChatStatusIndicator(chat.status, chat.has_unread, isActiveChat);
 	const workspaceId = chat.workspace_id;
 	const queryClient = useQueryClient();
 	const mutationKey = chatArchiveMutationKey(chat.id);
@@ -303,15 +343,13 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									"[@media(hover:hover)]:group-hover/icon:invisible group-has-focus-visible/icon:invisible",
 							)}
 						>
-							<StatusIcon
-								data-testid={
-									isDelegatedExecuting
-										? `agents-tree-executing-${chat.id}`
-										: undefined
-								}
-								role="img"
-								aria-label={statusLabel}
-								className={cn("size-3.5 shrink-0", statusClassName)}
+							<ChatStatusSlot
+								chatId={chat.id}
+								showUnreadDot={showUnreadDotAsStatus}
+								icon={StatusIcon}
+								label={statusLabel}
+								className={statusClassName}
+								isDelegatedExecuting={isDelegatedExecuting}
 							/>
 						</div>
 						{hasChildren && (
@@ -352,9 +390,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									>
 										{chat.title}
 									</span>
-									{chat.has_unread && !isActiveChat && (
-										<span className="sr-only">(unread)</span>
-									)}
+									{isUnread && <span className="sr-only">(unread)</span>}
 								</div>
 								<div className="flex min-w-0 items-center gap-1.5">
 									<ChatDiffStats chat={chat} />
@@ -388,8 +424,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									loading
 								/>
 							) : (
-								chat.has_unread &&
-								!isActiveChat && (
+								showTrailingUnreadDot && (
 									<span
 										className={cn(
 											"flex w-3.5 shrink-0 justify-center",
