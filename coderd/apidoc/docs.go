@@ -18689,49 +18689,6 @@ const docTemplate = `{
                 ]
             }
         },
-        "/api/v2/workspacebuilds/{workspacebuild}/debug-events": {
-            "post": {
-                "consumes": [
-                    "application/json"
-                ],
-                "tags": [
-                    "Builds"
-                ],
-                "summary": "Report a workspace build debug click",
-                "operationId": "report-a-workspace-build-debug-click",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Workspace build ID",
-                        "name": "workspacebuild",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "Debug event",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/codersdk.WorkspaceBuildDebugEventRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "204": {
-                        "description": "No Content"
-                    }
-                },
-                "security": [
-                    {
-                        "CoderSessionToken": []
-                    }
-                ],
-                "x-apidocgen": {
-                    "skip": true
-                }
-            }
-        },
         "/api/v2/workspacebuilds/{workspacebuild}/logs": {
             "get": {
                 "description": "Returns the provisioner logs of a workspace build, oldest first.\nSet ` + "`" + `follow` + "`" + ` to upgrade the connection to a WebSocket that sends each log as a JSON ` + "`" + `ProvisionerJobLog` + "`" + ` message, first the existing logs and then new logs as they arrive, and closes when the build's job finishes.\nWithout ` + "`" + `follow` + "`" + `, the response is a JSON array of logs, or plain text when ` + "`" + `format` + "`" + ` is ` + "`" + `text` + "`" + `.",
@@ -29105,7 +29062,6 @@ const docTemplate = `{
                 "chat-virtual-desktop",
                 "agent-lifecycle-hooks",
                 "chat-inline-mcp-servers",
-                "enable-ai-workspace-debug",
                 "chat-stage-metrics",
                 "chat-acp-subagents",
                 "chat-automations",
@@ -29124,7 +29080,6 @@ const docTemplate = `{
                 "ExperimentChatProjectSharing": "Enables sharing agent chat projects with other users and groups.",
                 "ExperimentChatStageMetrics": "Exposes chat lifecycle stage durations as Prometheus metrics.",
                 "ExperimentChatVirtualDesktop": "Enables virtual desktop and computer use for agents.",
-                "ExperimentEnableAIWorkspaceDebug": "Enables debugging failed workspace builds with Coder Agents.",
                 "ExperimentExample": "This isn't used for anything.",
                 "ExperimentMCPServerHTTP": "Enables the MCP HTTP server functionality.",
                 "ExperimentMCPServerProducerEvents": "Enables MCP Events produced by the Coder MCP server.",
@@ -29149,7 +29104,6 @@ const docTemplate = `{
                 "Enables virtual desktop and computer use for agents.",
                 "Enables chat lifecycle hook webhooks for agent chats.",
                 "Enables inline MCP servers declared on POST /chats.",
-                "Enables debugging failed workspace builds with Coder Agents.",
                 "Exposes chat lifecycle stage durations as Prometheus metrics.",
                 "Enables workspace-local ACP subagent tools in root chats.",
                 "Enables webhook and scheduled automations that deliver prompts to agent chats.",
@@ -29171,7 +29125,6 @@ const docTemplate = `{
                 "ExperimentChatVirtualDesktop",
                 "ExperimentAgentLifecycleHooks",
                 "ExperimentChatInlineMCPServers",
-                "ExperimentEnableAIWorkspaceDebug",
                 "ExperimentChatStageMetrics",
                 "ExperimentChatACPSubagents",
                 "ExperimentChatAutomations",
@@ -38832,19 +38785,6 @@ const docTemplate = `{
                 "WorkspaceBuildDeadlineSourceTypeChatHeartbeat",
                 "WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload"
             ]
-        },
-        "codersdk.WorkspaceBuildDebugEventRequest": {
-            "type": "object",
-            "required": [
-                "id"
-            ],
-            "properties": {
-                "id": {
-                    "description": "Identifies this click so a later step of the funnel can be attributed to it.",
-                    "type": "string",
-                    "format": "uuid"
-                }
-            }
         },
         "codersdk.WorkspaceBuildParameter": {
             "type": "object",
