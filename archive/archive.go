@@ -187,9 +187,12 @@ func CreateZipFromTar(tarReader *tar.Reader, maxSize int64) ([]byte, error) {
 }
 
 // WriteZip writes the given tarReader to w.
+// maxSize limits the total zip output, including zip metadata.
 func WriteZip(w io.Writer, tarReader *tar.Reader, maxSize int64) error {
-	zipWriter := zip.NewWriter(w)
-	defer zipWriter.Close()
+	zipWriter := zip.NewWriter(&limitedWriter{
+		w:         w,
+		remaining: maxSize,
+	})
 
 	for {
 		tarHeader, err := tarReader.Next()
@@ -218,13 +221,11 @@ func WriteZip(w io.Writer, tarReader *tar.Reader, maxSize int64) error {
 			return err
 		}
 
-		_, err = io.CopyN(zipEntry, tarReader, maxSize)
-		if errors.Is(err, io.EOF) {
-			err = nil
-		}
+		_, err = io.Copy(zipEntry, tarReader)
 		if err != nil {
 			return err
 		}
 	}
-	return nil // don't need to flush as we call `writer.Close()`
+	// Close writes the central directory, which also counts against maxSize.
+	return zipWriter.Close()
 }
