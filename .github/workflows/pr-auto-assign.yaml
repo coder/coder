@@ -1,24 +1,91 @@
 # Filtering pull requests is much easier when we can reliably guarantee
 # that the "Assignee" field is populated.
+#
+# Every 15 minutes, and on demand, it assigns the author to each recently
+# opened PR that has no assignee. It runs on a schedule and not on pull
+# request events, so it can assign the authors of fork PRs without
+# pull_request_target. Nothing is checked out and no PR content runs.
 name: PR Auto Assign
 
 on:
-  # zizmor: ignore[dangerous-triggers] We explicitly want to run on pull_request_target.
-  pull_request_target:
-    types: [opened]
+  schedule:
+    - cron: "3,18,33,48 * * * *"
+  workflow_dispatch:
+    inputs:
+      lookback_hours:
+        description: "Look at open PRs created in the last N hours (1 to 720)"
+        type: number
+        default: 6
 
 permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 
 jobs:
   assign-author:
     permissions:
       pull-requests: write
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
-      - name: Assign author
-        uses: toshimaru/auto-author-assign@415448809ea5ba0e171b251632720b009df3d8d6 # v3.1.1
+      - name: Assign authors
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          # Much longer than the schedule interval, so PRs opened during a
+          # failed or delayed run are picked up by a later one.
+          LOOKBACK_HOURS: ${{ inputs.lookback_hours || 6 }}
+        with:
+          script: |
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+
+            const hours = Number(process.env.LOOKBACK_HOURS);
+            if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+              core.setFailed(`lookback_hours must be a whole number from 1 to 720, got "${process.env.LOOKBACK_HOURS}".`);
+              return;
+            }
+            const since = Date.now() - hours * 60 * 60 * 1000;
+
+            // Newest first, so paging can stop at the first PR outside the window.
+            const recent = await github.paginate(
+              github.rest.pulls.list,
+              { ...repo, state: "open", sort: "created", direction: "desc", per_page: 100 },
+              (response, done) => {
+                const inWindow = response.data.filter((pr) => Date.parse(pr.created_at) >= since);
+                if (inWindow.length < response.data.length) {
+                  done();
+                }
+                return inWindow;
+              },
+            );
+            console.log(`${recent.length} open PR(s) created in the last ${hours} hour(s).`);
+
+            for (const pr of recent) {
+              if (pr.assignees.length > 0 || pr.user.type === "Bot") {
+                continue;
+              }
+
+              // Someone removed the assignee on purpose. Don't add it back.
+              const events = await github.paginate(github.rest.issues.listEvents, {
+                ...repo,
+                issue_number: pr.number,
+                per_page: 100,
+              });
+              if (events.some((e) => e.event === "unassigned")) {
+                console.log(`PR #${pr.number}: an assignee was removed, skipping.`);
+                continue;
+              }
+
+              console.log(`PR #${pr.number}: assigning @${pr.user.login}.`);
+              await github.rest.issues.addAssignees({
+                ...repo,
+                issue_number: pr.number,
+                assignees: [pr.user.login],
+              });
+            }
