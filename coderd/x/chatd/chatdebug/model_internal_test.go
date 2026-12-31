@@ -36,6 +36,7 @@ func expectDebugLoggingEnabled(
 ) {
 	t.Helper()
 
+	db.EXPECT().GetChatDebugLoggingAdminOverrides(gomock.Any(), gomock.Any()).Return(database.GetChatDebugLoggingAdminOverridesRow{}, nil)
 	db.EXPECT().GetChatDebugLoggingAllowUsers(gomock.Any()).Return(true, nil)
 	db.EXPECT().GetUserChatDebugLoggingEnabled(gomock.Any(), ownerID).Return(true, nil)
 }
@@ -370,6 +371,7 @@ func TestDebugModel_GenerateRetryClearsError(t *testing.T) {
 	wantErr := &testError{message: "transient"}
 
 	// Allow enablement check twice, once per Generate call.
+	db.EXPECT().GetChatDebugLoggingAdminOverrides(gomock.Any(), gomock.Any()).Return(database.GetChatDebugLoggingAdminOverridesRow{}, nil).Times(2)
 	db.EXPECT().GetChatDebugLoggingAllowUsers(gomock.Any()).Return(true, nil).Times(2)
 	db.EXPECT().GetUserChatDebugLoggingEnabled(gomock.Any(), ownerID).Return(true, nil).Times(2)
 	stepID := expectCreateStep(t, db, runID, chatID, OperationGenerate)

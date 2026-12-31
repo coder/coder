@@ -152,7 +152,6 @@ export const buildAgentChatViewProps = (
 		isInterruptPending: false,
 		showSidebarPanel: false,
 		onSetShowSidebarPanel: mock(),
-		debugLoggingEnabled: false,
 		openPreviewEnabled: false,
 		gitWatcher: buildGitWatcher(mock),
 		turnActions: {

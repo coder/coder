@@ -205,6 +205,7 @@ type sqlcQuerier interface {
 	// window (for example, after an unarchive races with a pending
 	// archive-cleanup retry).
 	DeleteChatDebugDataByChatID(ctx context.Context, arg DeleteChatDebugDataByChatIDParams) (int64, error)
+	DeleteChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error
 	DeleteChatMCPServersByChatIDExcludingSlugs(ctx context.Context, arg DeleteChatMCPServersByChatIDExcludingSlugsParams) error
 	DeleteChatModelConfigByID(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	DeleteChatOrganizationModelOverride(ctx context.Context, arg DeleteChatOrganizationModelOverrideParams) (ChatOrganizationModelOverride, error)
@@ -542,10 +543,15 @@ type sqlcQuerier interface {
 	GetChatByID(ctx context.Context, id uuid.UUID) (Chat, error)
 	GetChatByIDForShare(ctx context.Context, id uuid.UUID) (Chat, error)
 	GetChatByIDForUpdate(ctx context.Context, id uuid.UUID) (Chat, error)
+	// GetChatDebugLoggingAdminOverrides reports whether an administrator
+	// turned full debug logging on for the chat or for its owner. Both
+	// overrides bypass the runtime admin gate.
+	GetChatDebugLoggingAdminOverrides(ctx context.Context, arg GetChatDebugLoggingAdminOverridesParams) (GetChatDebugLoggingAdminOverridesRow, error)
 	// GetChatDebugLoggingAllowUsers returns the runtime admin setting that
 	// allows users to opt into chat debug logging when the deployment does
 	// not already force debug logging on globally.
 	GetChatDebugLoggingAllowUsers(ctx context.Context) (bool, error)
+	GetChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) (bool, error)
 	// Chat debug run retention window in days. 0 disables.
 	GetChatDebugRetentionDays(ctx context.Context, defaultDebugRetentionDays int32) (int32, error)
 	GetChatDebugRunByID(ctx context.Context, id uuid.UUID) (ChatDebugRun, error)
@@ -1196,6 +1202,10 @@ type sqlcQuerier interface {
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	GetUserChatCompactionThreshold(ctx context.Context, arg GetUserChatCompactionThresholdParams) (string, error)
 	GetUserChatCustomPrompt(ctx context.Context, userID uuid.UUID) (string, error)
+	// GetUserChatDebugLoggingAdminEnabled returns whether an administrator
+	// turned full chat debug logging on for the user. It is separate from
+	// the user's own chat_debug_logging_enabled setting.
+	GetUserChatDebugLoggingAdminEnabled(ctx context.Context, userID uuid.UUID) (bool, error)
 	GetUserChatDebugLoggingEnabled(ctx context.Context, userID uuid.UUID) (bool, error)
 	GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error)
 	GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid.UUID) (string, error)
@@ -1439,6 +1449,7 @@ type sqlcQuerier interface {
 	InsertChatAutomationInboxNotice(ctx context.Context, arg InsertChatAutomationInboxNoticeParams) error
 	InsertChatAutomationMCPSubscription(ctx context.Context, arg InsertChatAutomationMCPSubscriptionParams) (ChatAutomationMCPSubscription, error)
 	InsertChatAutomationWebhookSecret(ctx context.Context, arg InsertChatAutomationWebhookSecretParams) error
+	InsertChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error
 	// updated_at is the retention clock used by DeleteOldChatDebugRuns.
 	// Set it on every write to keep retention semantics correct.
 	InsertChatDebugRun(ctx context.Context, arg InsertChatDebugRunParams) (ChatDebugRun, error)
@@ -2199,6 +2210,7 @@ type sqlcQuerier interface {
 	// user/provider pair already exists. On conflict, callers provide id and
 	// created_at for the insert path only.
 	UpsertUserAIProviderKey(ctx context.Context, arg UpsertUserAIProviderKeyParams) (UserAIProviderKey, error)
+	UpsertUserChatDebugLoggingAdminEnabled(ctx context.Context, arg UpsertUserChatDebugLoggingAdminEnabledParams) error
 	UpsertUserChatDebugLoggingEnabled(ctx context.Context, arg UpsertUserChatDebugLoggingEnabledParams) error
 	UpsertWebpushVAPIDKeys(ctx context.Context, arg UpsertWebpushVAPIDKeysParams) error
 	UpsertWorkspaceAgentContextResource(ctx context.Context, arg UpsertWorkspaceAgentContextResourceParams) (WorkspaceAgentContextResource, error)

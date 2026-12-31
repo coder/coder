@@ -3097,6 +3097,16 @@ export interface ChatDebugLoggingAdminSettings {
 
 // From codersdk/chats.go
 /**
+ * ChatDebugLoggingOverride describes an administrator override that
+ * turns full chat debug logging on for one user or one chat.
+ */
+export interface ChatDebugLoggingOverride {
+	readonly enabled: boolean;
+	readonly forced_by_deployment: boolean;
+}
+
+// From codersdk/chats.go
+/**
  * ChatDebugRetentionDaysResponse contains the current chat debug run
  * retention setting.
  */
@@ -12211,6 +12221,15 @@ export interface UpdateChatDebugLoggingAllowUsersRequest {
 
 // From codersdk/chats.go
 /**
+ * UpdateChatDebugLoggingOverrideRequest turns an administrator debug
+ * logging override for one user or one chat on or off.
+ */
+export interface UpdateChatDebugLoggingOverrideRequest {
+	readonly enabled: boolean;
+}
+
+// From codersdk/chats.go
+/**
  * UpdateChatDebugRetentionDaysRequest is a request to update the chat
  * debug run retention period.
  */
@@ -13248,8 +13267,9 @@ export interface UserChatCustomPrompt {
 
 // From codersdk/chats.go
 /**
- * UserChatDebugLoggingSettings describes whether debug logging is
- * active for the current user and whether the user may control it.
+ * UserChatDebugLoggingSettings describes the current user's own debug
+ * logging setting and whether the user may control it. It does not
+ * reflect administrator overrides.
  */
 export interface UserChatDebugLoggingSettings {
 	readonly debug_logging_enabled: boolean;

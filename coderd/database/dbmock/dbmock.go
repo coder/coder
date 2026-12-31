@@ -1070,6 +1070,20 @@ func (mr *MockStoreMockRecorder) DeleteChatDebugDataByChatID(ctx, arg any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteChatDebugDataByChatID", reflect.TypeOf((*MockStore)(nil).DeleteChatDebugDataByChatID), ctx, arg)
 }
 
+// DeleteChatDebugLoggingOverride mocks base method.
+func (m *MockStore) DeleteChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteChatDebugLoggingOverride", ctx, chatID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteChatDebugLoggingOverride indicates an expected call of DeleteChatDebugLoggingOverride.
+func (mr *MockStoreMockRecorder) DeleteChatDebugLoggingOverride(ctx, chatID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteChatDebugLoggingOverride", reflect.TypeOf((*MockStore)(nil).DeleteChatDebugLoggingOverride), ctx, chatID)
+}
+
 // DeleteChatMCPServersByChatIDExcludingSlugs mocks base method.
 func (m *MockStore) DeleteChatMCPServersByChatIDExcludingSlugs(ctx context.Context, arg database.DeleteChatMCPServersByChatIDExcludingSlugsParams) error {
 	m.ctrl.T.Helper()
@@ -3370,6 +3384,21 @@ func (mr *MockStoreMockRecorder) GetChatByIDForUpdate(ctx, id any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatByIDForUpdate", reflect.TypeOf((*MockStore)(nil).GetChatByIDForUpdate), ctx, id)
 }
 
+// GetChatDebugLoggingAdminOverrides mocks base method.
+func (m *MockStore) GetChatDebugLoggingAdminOverrides(ctx context.Context, arg database.GetChatDebugLoggingAdminOverridesParams) (database.GetChatDebugLoggingAdminOverridesRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatDebugLoggingAdminOverrides", ctx, arg)
+	ret0, _ := ret[0].(database.GetChatDebugLoggingAdminOverridesRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatDebugLoggingAdminOverrides indicates an expected call of GetChatDebugLoggingAdminOverrides.
+func (mr *MockStoreMockRecorder) GetChatDebugLoggingAdminOverrides(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatDebugLoggingAdminOverrides", reflect.TypeOf((*MockStore)(nil).GetChatDebugLoggingAdminOverrides), ctx, arg)
+}
+
 // GetChatDebugLoggingAllowUsers mocks base method.
 func (m *MockStore) GetChatDebugLoggingAllowUsers(ctx context.Context) (bool, error) {
 	m.ctrl.T.Helper()
@@ -3383,6 +3412,21 @@ func (m *MockStore) GetChatDebugLoggingAllowUsers(ctx context.Context) (bool, er
 func (mr *MockStoreMockRecorder) GetChatDebugLoggingAllowUsers(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatDebugLoggingAllowUsers", reflect.TypeOf((*MockStore)(nil).GetChatDebugLoggingAllowUsers), ctx)
+}
+
+// GetChatDebugLoggingOverride mocks base method.
+func (m *MockStore) GetChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatDebugLoggingOverride", ctx, chatID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatDebugLoggingOverride indicates an expected call of GetChatDebugLoggingOverride.
+func (mr *MockStoreMockRecorder) GetChatDebugLoggingOverride(ctx, chatID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatDebugLoggingOverride", reflect.TypeOf((*MockStore)(nil).GetChatDebugLoggingOverride), ctx, chatID)
 }
 
 // GetChatDebugRetentionDays mocks base method.
@@ -7450,6 +7494,21 @@ func (mr *MockStoreMockRecorder) GetUserChatCustomPrompt(ctx, userID any) *gomoc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserChatCustomPrompt", reflect.TypeOf((*MockStore)(nil).GetUserChatCustomPrompt), ctx, userID)
 }
 
+// GetUserChatDebugLoggingAdminEnabled mocks base method.
+func (m *MockStore) GetUserChatDebugLoggingAdminEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserChatDebugLoggingAdminEnabled", ctx, userID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserChatDebugLoggingAdminEnabled indicates an expected call of GetUserChatDebugLoggingAdminEnabled.
+func (mr *MockStoreMockRecorder) GetUserChatDebugLoggingAdminEnabled(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserChatDebugLoggingAdminEnabled", reflect.TypeOf((*MockStore)(nil).GetUserChatDebugLoggingAdminEnabled), ctx, userID)
+}
+
 // GetUserChatDebugLoggingEnabled mocks base method.
 func (m *MockStore) GetUserChatDebugLoggingEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
 	m.ctrl.T.Helper()
@@ -9244,6 +9303,20 @@ func (m *MockStore) InsertChatAutomationWebhookSecret(ctx context.Context, arg d
 func (mr *MockStoreMockRecorder) InsertChatAutomationWebhookSecret(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChatAutomationWebhookSecret", reflect.TypeOf((*MockStore)(nil).InsertChatAutomationWebhookSecret), ctx, arg)
+}
+
+// InsertChatDebugLoggingOverride mocks base method.
+func (m *MockStore) InsertChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertChatDebugLoggingOverride", ctx, chatID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertChatDebugLoggingOverride indicates an expected call of InsertChatDebugLoggingOverride.
+func (mr *MockStoreMockRecorder) InsertChatDebugLoggingOverride(ctx, chatID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChatDebugLoggingOverride", reflect.TypeOf((*MockStore)(nil).InsertChatDebugLoggingOverride), ctx, chatID)
 }
 
 // InsertChatDebugRun mocks base method.
@@ -14541,6 +14614,20 @@ func (m *MockStore) UpsertUserAIProviderKey(ctx context.Context, arg database.Up
 func (mr *MockStoreMockRecorder) UpsertUserAIProviderKey(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertUserAIProviderKey", reflect.TypeOf((*MockStore)(nil).UpsertUserAIProviderKey), ctx, arg)
+}
+
+// UpsertUserChatDebugLoggingAdminEnabled mocks base method.
+func (m *MockStore) UpsertUserChatDebugLoggingAdminEnabled(ctx context.Context, arg database.UpsertUserChatDebugLoggingAdminEnabledParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertUserChatDebugLoggingAdminEnabled", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertUserChatDebugLoggingAdminEnabled indicates an expected call of UpsertUserChatDebugLoggingAdminEnabled.
+func (mr *MockStoreMockRecorder) UpsertUserChatDebugLoggingAdminEnabled(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertUserChatDebugLoggingAdminEnabled", reflect.TypeOf((*MockStore)(nil).UpsertUserChatDebugLoggingAdminEnabled), ctx, arg)
 }
 
 // UpsertUserChatDebugLoggingEnabled mocks base method.

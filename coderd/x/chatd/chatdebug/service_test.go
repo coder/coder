@@ -74,6 +74,40 @@ func TestService_IsEnabled(t *testing.T) {
 	require.False(t, svc.IsEnabled(ctx, chat.ID, owner.ID))
 }
 
+func TestService_IsEnabled_AdminOverrides(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _, _ := dbtestutil.NewDBWithSQLDB(t)
+	_, owner, chat, model := seedChat(t, db)
+	otherChat := insertChat(t, db, chat.OrganizationID, owner.ID, model.ID)
+
+	svc := chatdebug.NewService(db, testutil.Logger(t), nil)
+
+	// The runtime admin gate stays off throughout: both overrides bypass it.
+	require.NoError(t, db.InsertChatDebugLoggingOverride(ctx, chat.ID))
+	require.True(t, svc.IsEnabled(ctx, chat.ID, owner.ID))
+	require.False(t, svc.IsEnabled(ctx, otherChat.ID, owner.ID), "chat override is scoped to one chat")
+
+	require.NoError(t, db.DeleteChatDebugLoggingOverride(ctx, chat.ID))
+	require.False(t, svc.IsEnabled(ctx, chat.ID, owner.ID))
+
+	setUserOverride := func(enabled bool) {
+		require.NoError(t, db.UpsertUserChatDebugLoggingAdminEnabled(ctx,
+			database.UpsertUserChatDebugLoggingAdminEnabledParams{
+				UserID:              owner.ID,
+				DebugLoggingEnabled: enabled,
+			},
+		))
+	}
+	setUserOverride(true)
+	require.True(t, svc.IsEnabled(ctx, chat.ID, owner.ID))
+	require.True(t, svc.IsEnabled(ctx, otherChat.ID, owner.ID), "user override covers all of the owner's chats")
+
+	setUserOverride(false)
+	require.False(t, svc.IsEnabled(ctx, chat.ID, owner.ID))
+}
+
 func TestService_IsEnabled_AlwaysEnable(t *testing.T) {
 	t.Parallel()
 

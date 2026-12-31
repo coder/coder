@@ -1359,7 +1359,8 @@ curl -X GET http://coder-server:8080/api/v2/chats/config/user-debug-logging \
 
 `GET /api/v2/chats/config/user-debug-logging`
 
-Returns whether chat debug logging is on for you, whether you can change it, and whether the deployment forces it on.
+Returns your own chat debug logging setting, whether you can change it, and whether the deployment forces debug logging on.
+It doesn't report an administrator override for you or your chats.
 Use it to decide whether to show a debug logging toggle.
 
 ### Example responses
@@ -1395,7 +1396,8 @@ curl -X PUT http://coder-server:8080/api/v2/chats/config/user-debug-logging \
 
 `PUT /api/v2/chats/config/user-debug-logging`
 
-Turns chat debug logging on or off for your own chats.
+Turns your own chat debug logging setting on or off.
+An administrator override for you or one of your chats still records full debug logs while your setting is off.
 It returns `403` unless an administrator allowed user opt-in with `PUT /api/v2/chats/config/debug-logging`, and `409` while the deployment forces debug logging on.
 
 > Body parameter
@@ -2707,6 +2709,87 @@ have all been purged reports zero cost.
 | Status | Meaning                                                 | Description | Schema                                           |
 |--------|---------------------------------------------------------|-------------|--------------------------------------------------|
 | 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatCost](schemas.md#codersdkchatcost) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get chat debug logging override
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/debug-logging \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/debug-logging`
+
+Returns whether an administrator turned full debug logging on for the chat.
+Requires permission to read deployment configuration.
+
+### Parameters
+
+| Name   | In   | Type         | Required | Description |
+|--------|------|--------------|----------|-------------|
+| `chat` | path | string(uuid) | true     | Chat ID     |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "enabled": true,
+  "forced_by_deployment": true
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                           |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatDebugLoggingOverride](schemas.md#codersdkchatdebugloggingoverride) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Update chat debug logging override
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/debug-logging \
+  -H 'Content-Type: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PUT /api/v2/chats/{chat}/debug-logging`
+
+Turns an administrator override on or off for one chat. While the override is on, full debug logging runs for the chat regardless of the chat owner's setting and whether users may opt in.
+Turning the override off doesn't turn off debug logging that the owner's setting or a user override turns on.
+Requires permission to update deployment configuration. It returns `409` while `--chat-debug-logging-enabled` forces debug logging on.
+
+> Body parameter
+
+```json
+{
+  "enabled": true
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                                       | Required | Description                                                      |
+|--------|------|------------------------------------------------------------------------------------------------------------|----------|------------------------------------------------------------------|
+| `chat` | path | string(uuid)                                                                                               | true     | Chat ID                                                          |
+| `body` | body | [codersdk.UpdateChatDebugLoggingOverrideRequest](schemas.md#codersdkupdatechatdebugloggingoverriderequest) | true     | Override. `enabled` is `true` to record debug logs for the chat. |
+
+### Responses
+
+| Status | Meaning                                                         | Description | Schema |
+|--------|-----------------------------------------------------------------|-------------|--------|
+| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |        |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -5911,6 +5994,87 @@ Deleting another user's key requires permission to update personal user data.
 |--------------|------|--------------|----------|--------------------------------------------------------|
 | `user`       | path | string       | true     | User ID, username, or `me` for the authenticated user. |
 | `aiProvider` | path | string(uuid) | true     | AI provider ID                                         |
+
+### Responses
+
+| Status | Meaning                                                         | Description | Schema |
+|--------|-----------------------------------------------------------------|-------------|--------|
+| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |        |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get user chat debug logging override
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/users/{user}/chat-debug-logging \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/users/{user}/chat-debug-logging`
+
+Returns whether an administrator turned full chat debug logging on for the user's chats.
+Requires permission to read deployment configuration.
+
+### Parameters
+
+| Name   | In   | Type   | Required | Description              |
+|--------|------|--------|----------|--------------------------|
+| `user` | path | string | true     | User ID, username, or me |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "enabled": true,
+  "forced_by_deployment": true
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                           |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatDebugLoggingOverride](schemas.md#codersdkchatdebugloggingoverride) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Update user chat debug logging override
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PUT http://coder-server:8080/api/v2/users/{user}/chat-debug-logging \
+  -H 'Content-Type: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PUT /api/v2/users/{user}/chat-debug-logging`
+
+Turns an administrator override on or off for all of the user's chats. While the override is on, full chat debug logging runs for the user's chats regardless of the user's own setting and whether users may opt in.
+Turning the override off doesn't turn off debug logging that the user's own setting turns on.
+Requires permission to update deployment configuration. It returns `409` while `--chat-debug-logging-enabled` forces debug logging on.
+
+> Body parameter
+
+```json
+{
+  "enabled": true
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                                       | Required | Description                                                              |
+|--------|------|------------------------------------------------------------------------------------------------------------|----------|--------------------------------------------------------------------------|
+| `user` | path | string                                                                                                     | true     | User ID, username, or me                                                 |
+| `body` | body | [codersdk.UpdateChatDebugLoggingOverrideRequest](schemas.md#codersdkupdatechatdebugloggingoverriderequest) | true     | Override. `enabled` is `true` to record debug logs for the user's chats. |
 
 ### Responses
 

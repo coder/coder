@@ -142,6 +142,24 @@ func (s *Service) IsEnabled(
 
 	authCtx := chatdContext(ctx)
 
+	// Administrator overrides for the chat or its owner bypass the
+	// runtime admin gate and the owner's own setting.
+	if chatID != uuid.Nil {
+		overrides, err := s.db.GetChatDebugLoggingAdminOverrides(authCtx, database.GetChatDebugLoggingAdminOverridesParams{
+			ChatID:  chatID,
+			OwnerID: ownerID,
+		})
+		if err != nil {
+			s.log.Warn(ctx, "failed to load chat debug logging admin overrides",
+				slog.Error(err),
+				slog.F("chat_id", chatID),
+				slog.F("owner_id", ownerID),
+			)
+		} else if overrides.ChatOverride || overrides.UserOverride {
+			return true
+		}
+	}
+
 	allowUsers, err := s.db.GetChatDebugLoggingAllowUsers(authCtx)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
