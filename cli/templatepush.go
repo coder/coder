@@ -57,20 +57,19 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				return err
 			}
 			failureTTLSet := userSetOption(inv, "failure-ttl")
-			// Metadata updates validate the stored TTL even when omitted, so
-			// enforce their minimum on creation too.
+			// A shorter TTL would block later metadata updates.
 			if failureTTL != 0 && failureTTL < time.Minute {
 				return xerrors.Errorf("--failure-ttl must be zero or at least one minute")
 			}
 			if failureTTLSet {
 				entitlements, err := client.Entitlements(inv.Context())
 				if cerr, ok := codersdk.AsError(err); ok && cerr.StatusCode() == http.StatusNotFound {
-					return xerrors.Errorf("your deployment appears to be an AGPL deployment, so you cannot set flags that require a license")
+					return xerrors.Errorf("--failure-ttl requires a license and isn't available on AGPL deployments")
 				} else if err != nil {
 					return xerrors.Errorf("get entitlements: %w", err)
 				}
 				if !entitlements.Features[codersdk.FeatureAdvancedTemplateScheduling].Enabled {
-					return xerrors.Errorf("your license is not entitled to use advanced template scheduling")
+					return xerrors.Errorf("--failure-ttl requires Advanced Template Scheduling")
 				}
 			}
 			uploadFlags.setWorkdir(workdir)
@@ -247,10 +246,15 @@ func (r *RootCmd) templatePush() *serpent.Command {
 			} else {
 				meta := codersdk.UpdateTemplateMeta{}
 				shouldUpdateMeta := false
-				// Scheduling and access apply even when the new version stays inactive.
+				// These template settings apply even with --activate=false.
 				if failureTTLSet {
 					meta.FailureTTLMillis = new(failureTTL.Milliseconds())
 					shouldUpdateMeta = true
+					if failureTTL == 0 {
+						cliui.Info(inv.Stderr, "turning off template failure cleanup")
+					} else {
+						cliui.Infof(inv.Stderr, "setting template failure cleanup delay to %s", failureTTL)
+					}
 				}
 				if disableEveryone {
 					meta.DisableEveryoneGroupAccess = &disableEveryone
@@ -351,9 +355,9 @@ func (r *RootCmd) templatePush() *serpent.Command {
 		},
 		{
 			Flag: "failure-ttl",
-			Description: "Set how long Coder waits after a failed start before stopping the workspace, even with --activate=false. " +
-				"Use at least 1m, or 0s to disable cleanup. Omit the flag to keep the current setting. " +
-				"Cleanup is off by default for new templates. Requires Advanced Template Scheduling.",
+			Description: "Set the failure cleanup delay after a failed start or stop. Use at least 1m, or 0s to turn it off. " +
+				"Applies even with --activate=false. Default: off for new templates, unchanged for existing ones. " +
+				"Requires Advanced Template Scheduling.",
 			Value: serpent.DurationOf(&failureTTL),
 		},
 		{

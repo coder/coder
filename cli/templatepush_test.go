@@ -85,10 +85,11 @@ func TestTemplatePush(t *testing.T) {
 	t.Run("FailureTTLOnAGPL", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
-		coderdtest.CreateFirstUser(t, client)
+		owner := coderdtest.CreateFirstUser(t, client)
+		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
 		inv, root := clitest.New(t, "templates", "push", "example", "--failure-ttl=0s", "--directory=-")
-		clitest.SetupConfig(t, client, root)
-		require.ErrorContains(t, inv.Run(), "appears to be an AGPL deployment")
+		clitest.SetupConfig(t, templateAdmin, root)
+		require.ErrorContains(t, inv.Run(), "--failure-ttl requires a license")
 	})
 
 	t.Run("Private", func(t *testing.T) {

@@ -79,7 +79,7 @@ Whether the new template will be marked active.
 |----------|-----------------------|
 | Type     | <code>duration</code> |
 
-Set how long Coder waits after a failed start before stopping the workspace, even with --activate=false. Use at least 1m, or 0s to disable cleanup. Omit the flag to keep the current setting. Cleanup is off by default for new templates. Requires Advanced Template Scheduling.
+Set the failure cleanup delay after a failed start or stop. Use at least 1m, or 0s to turn it off. Applies even with --activate=false. Default: off for new templates, unchanged for existing ones. Requires Advanced Template Scheduling.
 
 ### --private
 
