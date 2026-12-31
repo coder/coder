@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -529,6 +530,55 @@ func TestValidWorkspaceAppHostnameProxyWildcard(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.Equal(t, allowWildcard, scheme == "https", "allow wildcard %t gave scheme %q", allowWildcard, scheme)
+	}
+}
+
+func TestWorkspaceApplicationAuthOAuth2Expiry(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, pubsub := dbtestutil.NewDB(t)
+	accessURL, err := url.Parse("https://test.coder.com")
+	require.NoError(t, err)
+	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		Database: db, Pubsub: pubsub, AccessURL: accessURL, AppHostname: "*.test.coder.com",
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	app := dbgen.OAuth2ProviderApp(t, db, database.OAuth2ProviderApp{})
+	parent, token := dbgen.APIKey(t, db, database.APIKey{
+		UserID:          user.UserID,
+		LoginType:       database.LoginTypeOAuth2ProviderApp,
+		ExpiresAt:       time.Now().Add(30 * time.Minute),
+		LifetimeSeconds: 86400,
+	})
+	dbgen.OAuth2ProviderAppToken(t, db, database.OAuth2ProviderAppToken{
+		AppID: app.ID, APIKeyID: parent.ID, UserID: user.UserID,
+	})
+	caller := codersdk.New(client.URL, codersdk.WithSessionToken(token))
+	caller.HTTPClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	// Repeated sign-ins must not collide on the per-user token name.
+	for range 2 {
+		resp, err := caller.Request(ctx, http.MethodGet, "/api/v2/applications/auth-redirect", nil,
+			codersdk.WithQueryParam("redirect_uri", "https://app.test.coder.com"))
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+		loc, err := resp.Location()
+		require.NoError(t, err)
+		var payload workspaceapps.AppSignInPayload
+		err = jwtutils.Decrypt(ctx, api.AppEncryptionKeyCache, loc.Query().Get(appurl.SubdomainProxyAPIKeyParam), &payload)
+		require.NoError(t, err)
+
+		// Use the key before checking its expiry. A sliding session would
+		// renew for 24 hours instead of expiring with the parent.
+		derived := codersdk.New(client.URL, codersdk.WithSessionToken(payload.APIKey))
+		_, err = derived.AppHost(ctx)
+		require.NoError(t, err)
+		id, _, _ := strings.Cut(payload.APIKey, "-")
+		key, err := db.GetAPIKeyByID(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, database.APIKeyScopes{database.ApiKeyScopeCoderApplicationConnect}, key.Scopes)
+		require.Equal(t, parent.ExpiresAt, key.ExpiresAt)
 	}
 }
 

@@ -51,12 +51,30 @@ func writeExceedsCaller(ctx context.Context, rw http.ResponseWriter, err error) 
 	})
 }
 
+// callerCanMintAPIKeys writes 403 and returns false when the request is
+// authenticated with an OAuth2 provider app access token. Keys minted from
+// such a token are not tied to the app, so revoking the app would not revoke
+// them.
+func (api *API) callerCanMintAPIKeys(ctx context.Context, rw http.ResponseWriter, r *http.Request) bool {
+	caller := httpmw.APIKey(r)
+	if caller.LoginType != database.LoginTypeOAuth2ProviderApp {
+		return true
+	}
+	api.Logger.Warn(ctx, "disallowed creating api key with oauth2 provider app token",
+		slog.F("user_id", caller.UserID), slog.F("api_key_id", caller.ID))
+	httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+		Message: "OAuth2 provider access tokens cannot create API keys.",
+	})
+	return false
+}
+
 // Creates a new token API key with the given scope and lifetime.
 //
 // @Summary Create token API key
 // @Description Creates an API token for the user and returns it in `key`, with the scopes, allow list, and lifetime you request.
 // @Description Without `lifetime`, the token lasts for the deployment's default token lifetime, and `lifetime` can't exceed the deployment's maximum token lifetime, which is set separately for users with the Owner role.
 // @Description The token can't grant more than the key you call with, and creating a token for another user requires permission to create API keys for that user.
+// @Description OAuth2 provider access tokens cannot create API tokens.
 // @ID create-token-api-key
 // @Security CoderSessionToken
 // @Accept json
@@ -91,6 +109,9 @@ func (api *API) postToken(rw http.ResponseWriter, r *http.Request) {
 	if user.IsSystem {
 		api.Logger.Warn(ctx, "disallowed creating api key for system user", slog.F("user_id", user.ID))
 		httpapi.Forbidden(rw)
+		return
+	}
+	if !api.callerCanMintAPIKeys(ctx, rw, r) {
 		return
 	}
 
@@ -217,6 +238,7 @@ func (api *API) postToken(rw http.ResponseWriter, r *http.Request) {
 // @Summary Create new session key
 // @Description Creates a session API key for the user, like the one the CLI uses to log in, and returns it in `key`.
 // @Description The new key can't grant more than the key you call with, and creating a key for another user requires permission to create API keys for that user.
+// @Description OAuth2 provider access tokens cannot create session keys.
 // @ID create-new-session-key
 // @Security CoderSessionToken
 // @Produce json
@@ -244,6 +266,9 @@ func (api *API) postAPIKey(rw http.ResponseWriter, r *http.Request) {
 	if user.IsSystem {
 		api.Logger.Warn(ctx, "disallowed creating api key for system user", slog.F("user_id", user.ID))
 		httpapi.Forbidden(rw)
+		return
+	}
+	if !api.callerCanMintAPIKeys(ctx, rw, r) {
 		return
 	}
 

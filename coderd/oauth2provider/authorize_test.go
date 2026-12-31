@@ -982,10 +982,26 @@ func TestOAuth2AuthorizeSessionCeiling(t *testing.T) {
 		Database: db,
 		Pubsub:   pubsub,
 	})
-	_ = coderdtest.CreateFirstUser(t, client)
+	user := coderdtest.CreateFirstUser(t, client)
 	app := dbgen.OAuth2ProviderApp(t, db, database.OAuth2ProviderApp{
 		Name:        testutil.GetRandomName(t),
 		CallbackURL: appCallbackURL,
+	})
+
+	t.Run("ProviderTokenCannotGrantConsent", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		caller := dbgen.OAuth2ProviderApp(t, db, database.OAuth2ProviderApp{})
+		key, token := dbgen.APIKey(t, db, database.APIKey{
+			UserID: user.UserID, LoginType: database.LoginTypeOAuth2ProviderApp,
+		})
+		dbgen.OAuth2ProviderAppToken(t, db, database.OAuth2ProviderAppToken{
+			AppID: caller.ID, APIKeyID: key.ID, UserID: user.UserID,
+		})
+		session := codersdk.New(client.URL, codersdk.WithSessionToken(token))
+		resp := authorizeRequest(ctx, t, session, http.MethodPost, app.ID.String(), "")
+		defer resp.Body.Close()
+		requireAuthorizeErrorRedirect(t, resp, codersdk.OAuth2ErrorCodeAccessDenied, "OAuth2 provider")
 	})
 
 	sessions := map[string]struct {

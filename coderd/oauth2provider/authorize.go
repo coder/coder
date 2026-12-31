@@ -787,6 +787,13 @@ func ProcessAuthorize(db database.Store, logger slog.Logger) http.HandlerFunc {
 			return
 		}
 
+		// A new grant would survive revocation of the calling app.
+		if apiKey.LoginType == database.LoginTypeOAuth2ProviderApp {
+			redirectAuthorizeError(rw, r, logger, params.response, codersdk.OAuth2ErrorCodeAccessDenied,
+				"OAuth2 provider access tokens cannot grant consent")
+			return
+		}
+
 		grantedScope, err := negotiateScope(ctx, logger, app, params.scope)
 		if err == nil {
 			err = withinSession(ctx, logger, app.ID, apiKey, grantedScope)

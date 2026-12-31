@@ -472,7 +472,11 @@ func ValidateAPIKey(ctx context.Context, cfg ValidateAPIKeyConfig, r *http.Reque
 	// sessions. Programmatic API tokens (LoginTypeToken, created via
 	// `coder tokens create`) honor a fixed, finite lifetime and must not be
 	// silently extended to now+lifetime on each authenticated request.
-	if !cfg.DisableSessionExpiryRefresh && key.LoginType != database.LoginTypeToken {
+	// OAuth2 provider app access tokens keep the expires_in issued to the
+	// client, which must use its refresh token to continue.
+	if !cfg.DisableSessionExpiryRefresh &&
+		key.LoginType != database.LoginTypeToken &&
+		key.LoginType != database.LoginTypeOAuth2ProviderApp {
 		apiKeyLifetime := time.Duration(key.LifetimeSeconds) * time.Second
 		if key.ExpiresAt.Sub(now) <= apiKeyLifetime-time.Hour {
 			key.ExpiresAt = now.Add(apiKeyLifetime)

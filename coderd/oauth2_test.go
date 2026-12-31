@@ -741,9 +741,10 @@ func TestOAuth2ProviderTokenRefresh(t *testing.T) {
 		// refreshSecret, if set, is presented instead of apps.Default's.
 		refreshSecret string
 		// If null, assume the token should be valid.
-		defaultToken *string
-		error        string
-		expires      time.Time
+		defaultToken      *string
+		error             string
+		expires           time.Time
+		expireAccessToken bool
 	}{
 		{
 			name:         "NoTokenScheme",
@@ -813,6 +814,11 @@ func TestOAuth2ProviderTokenRefresh(t *testing.T) {
 			name: "OK",
 			app:  apps.Default,
 		},
+		{
+			name:              "OKExpiredAccessToken",
+			app:               apps.Default,
+			expireAccessToken: true,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -860,6 +866,12 @@ func TestOAuth2ProviderTokenRefresh(t *testing.T) {
 			gotUser, err := newClient.User(ctx, codersdk.Me)
 			require.NoError(t, err)
 			require.Equal(t, user.ID, gotUser.ID)
+
+			if test.expireAccessToken {
+				require.NoError(t, userClient.ExpireAPIKey(ctx, codersdk.Me, newKey.ID))
+				_, err = newClient.User(ctx, codersdk.Me)
+				requireStatus(t, err, http.StatusUnauthorized)
+			}
 
 			refreshAsApp := test.app
 			if test.refreshAsApp != nil {
@@ -1079,6 +1091,72 @@ func TestOAuth2ProviderRevoke(t *testing.T) {
 			require.ErrorContains(t, err, "401")
 		})
 	}
+}
+
+// OAuth2 provider app tokens must not mint API keys, because those keys are
+// not tied to the app and would survive revoking it.
+func TestOAuth2ProviderTokenCannotCreateAPIKeys(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, pubsub := dbtestutil.NewDB(t)
+	client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
+	owner := coderdtest.CreateFirstUser(t, client)
+	userClient, user := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+
+	//nolint:gocritic // OAuth2 app management requires owner permission.
+	app, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		Name:        "no-key-minting",
+		CallbackURL: "http://localhost",
+	})
+	require.NoError(t, err)
+	//nolint:gocritic // OAuth2 app management requires owner permission.
+	secret, err := client.PostOAuth2ProviderAppSecret(ctx, app.ID)
+	require.NoError(t, err)
+
+	cfg := &oauth2.Config{
+		ClientID:     app.ID.String(),
+		ClientSecret: secret.ClientSecretFull,
+		Endpoint: oauth2.Endpoint{
+			AuthURL:   app.Endpoints.Authorization,
+			TokenURL:  app.Endpoints.Token,
+			AuthStyle: oauth2.AuthStyleInParams,
+		},
+		RedirectURL: app.CallbackURL,
+	}
+	code, verifier, err := authorizationFlow(ctx, userClient, cfg)
+	require.NoError(t, err)
+	token, err := cfg.Exchange(ctx, code, oauth2.SetAuthURLParam("code_verifier", verifier))
+	require.NoError(t, err)
+
+	appClient := codersdk.New(client.URL)
+	appClient.SetSessionToken(token.AccessToken)
+
+	// userKeyIDs lists the user's password and token keys, the login types
+	// the two endpoints mint.
+	userKeyIDs := func() []string {
+		var ids []string
+		for _, lt := range []database.LoginType{database.LoginTypePassword, database.LoginTypeToken} {
+			keys, err := db.GetAPIKeysByUserID(ctx, database.GetAPIKeysByUserIDParams{
+				LoginType: lt, UserID: user.ID, IncludeExpired: true,
+			})
+			require.NoError(t, err)
+			for _, k := range keys {
+				ids = append(ids, k.ID)
+			}
+		}
+		return ids
+	}
+	before := userKeyIDs()
+
+	const wantMessage = "OAuth2 provider access tokens cannot create API keys."
+	_, err = appClient.CreateAPIKey(ctx, codersdk.Me)
+	require.Equal(t, wantMessage, requireStatus(t, err, http.StatusForbidden).Message)
+
+	_, err = appClient.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{})
+	require.Equal(t, wantMessage, requireStatus(t, err, http.StatusForbidden).Message)
+
+	require.ElementsMatch(t, before, userKeyIDs(), "no API key may be written")
 }
 
 func TestOAuth2ProviderRevokeInvalidToken(t *testing.T) {
