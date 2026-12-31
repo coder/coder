@@ -492,7 +492,7 @@ export const ExpandCollapse: Story = {
 	},
 };
 
-export const RunningChatPreservesSpinner: Story = {
+export const RunningParentWithSubagent: Story = {
 	args: {
 		chats: [
 			buildChat({
