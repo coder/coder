@@ -66,11 +66,7 @@ import {
 	type ChatTreeContextValue,
 } from "../tree/ChatTreeContext";
 import { ChatTreeNode } from "../tree/ChatTreeNode";
-import {
-	buildChatTree,
-	type ChatTree,
-	collectVisibleChatIDs,
-} from "../tree/chatTree";
+import { buildChatTree, collectVisibleChatIDs } from "../tree/chatTree";
 import {
 	ChatDragPreview,
 	DraggableChatTreeNode,
@@ -321,39 +317,43 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		movePinnedChat(String(source.id), source.index);
 	};
 
-	// Auto-expand ancestors of the active chat so it's always visible.
-	// Only runs when activeChatId changes, not on every parentById
-	// recalculation, so user-initiated collapse is preserved.
-	const parentByIdRef = useRef<ChatTree["parentById"]>(chatTree.parentById);
-	useEffect(() => {
-		parentByIdRef.current = chatTree.parentById;
-	});
-	useEffect(() => {
-		if (!activeChatId) {
-			return;
+	// Opening a subagent expands its ancestors so it is visible. Ancestors
+	// expanded this way collapse again when the user opens a chat outside
+	// them, unless the user toggled them in between. Runs only when
+	// activeChatId changes, so a collapse made while viewing a chat is kept.
+	const [seenActiveChatId, setSeenActiveChatId] = useState<string>();
+	const [autoExpandedIds, setAutoExpandedIds] = useState<ReadonlySet<string>>(
+		new Set(),
+	);
+	if (activeChatId !== seenActiveChatId) {
+		setSeenActiveChatId(activeChatId);
+		const ancestorIds = new Set<string>();
+		let cursor = activeChatId
+			? chatTree.parentById.get(activeChatId)
+			: undefined;
+		while (cursor && !ancestorIds.has(cursor)) {
+			ancestorIds.add(cursor);
+			cursor = chatTree.parentById.get(cursor);
 		}
-		const parentById = parentByIdRef.current;
-		const toExpand: string[] = [];
-		let cursor = parentById.get(activeChatId);
-		const seen = new Set<string>();
-		while (cursor && !seen.has(cursor)) {
-			seen.add(cursor);
-			toExpand.push(cursor);
-			cursor = parentById.get(cursor);
+		const collapsingIds = [...autoExpandedIds].filter(
+			(id) => id !== activeChatId && !ancestorIds.has(id),
+		);
+		const expandingIds = [...ancestorIds].filter((id) => !expandedById[id]);
+		if (collapsingIds.length > 0 || expandingIds.length > 0) {
+			const nextExpandedById = { ...expandedById };
+			const nextAutoExpandedIds = new Set(autoExpandedIds);
+			for (const id of collapsingIds) {
+				nextExpandedById[id] = false;
+				nextAutoExpandedIds.delete(id);
+			}
+			for (const id of expandingIds) {
+				nextExpandedById[id] = true;
+				nextAutoExpandedIds.add(id);
+			}
+			setExpandedById(nextExpandedById);
+			setAutoExpandedIds(nextAutoExpandedIds);
 		}
-		if (toExpand.length > 0) {
-			setExpandedById((prev) => {
-				if (toExpand.every((id) => prev[id])) {
-					return prev;
-				}
-				const next = { ...prev };
-				for (const id of toExpand) {
-					next[id] = true;
-				}
-				return next;
-			});
-		}
-	}, [activeChatId]);
+	}
 
 	// The sidebar's list leaves out the user's own project chats, and the chat
 	// page loads the active chat, so its cached entity names the project.
@@ -401,6 +401,14 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 
 	const toggleExpanded = (chatID: string) => {
 		setExpandedById((prev) => ({ ...prev, [chatID]: !prev[chatID] }));
+		setAutoExpandedIds((prev) => {
+			if (!prev.has(chatID)) {
+				return prev;
+			}
+			const next = new Set(prev);
+			next.delete(chatID);
+			return next;
+		});
 	};
 	const toggleSection = (sectionKey: string) => {
 		setCollapsedSections((prev) => ({
