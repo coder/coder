@@ -170,6 +170,9 @@ For example, the Azure OpenAI and Google providers reject PDFs, and the Google p
 The agent can also attach files to its messages (for example, with the `attach_file` tool).
 Select **Attachments** at the end of a completed turn to list the files the agent attached, newest first.
 In that list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
+An image that you open in the chat appears at a size that fits the window.
+To zoom in, scroll or pinch over the image or select the zoom-in button below it, then drag the image to move around it.
+With the keyboard, press <kbd>+</kbd> and <kbd>-</kbd> to zoom, the arrow keys to move a zoomed image, and <kbd>0</kbd> to return to the size that fits.
 The chat's [overview card](#chat-overview) lists the files attached across the chat.
 
 ### Chat overview

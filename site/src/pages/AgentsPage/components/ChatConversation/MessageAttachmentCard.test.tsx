@@ -193,6 +193,30 @@ describe("MessageAttachmentCard", () => {
 		expect(link).toHaveFocus();
 	});
 
+	it("pans a zoomed-in image with the arrow keys and switches previews again once it fits", async () => {
+		const user = userEvent.setup();
+		recordFileRequests(() => HttpResponse.text("# Plan"));
+		renderTurnAttachments();
+		await user.click(screen.getByRole("button", { name: "Attachments (3)" }));
+		await user.click(
+			screen.getByRole("button", { name: "dashboard.png View file" }),
+		);
+		const lightbox = await screen.findByRole("dialog", {
+			name: "Image preview",
+		});
+
+		await user.click(within(lightbox).getByRole("button", { name: "Zoom in" }));
+		await user.keyboard("{ArrowRight}");
+
+		expect(screen.getByRole("dialog", { name: "Image preview" })).toBe(
+			lightbox,
+		);
+
+		await user.keyboard("0{ArrowRight}");
+
+		await screen.findByRole("dialog", { name: "PLAN.md" });
+	});
+
 	it("returns focus to an image card once its preview closes", async () => {
 		const user = userEvent.setup();
 		renderAttachments();
