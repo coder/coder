@@ -401,7 +401,7 @@ func (o CreateWorkspaceOptions) checkExistingWorkspace(
 		database.ProvisionerJobStatusRunning:
 		// Build is in progress. Publish the build ID so the
 		// frontend can start streaming logs, then wait.
-		if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, o.OnChatUpdated); err != nil {
+		if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, uuid.NullUUID{}, o.OnChatUpdated); err != nil {
 			return existingWorkspaceResult{Err: err}
 		}
 		if err := waitForBuild(ctx, db, build.ID); err != nil {

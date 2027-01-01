@@ -641,12 +641,12 @@ func (p *Server) buildTurnEnvironment(
 			return err
 		})
 	}
-	// Resolve the per-chat plan path block in the parallel phase. It dials
-	// the workspace agent to read the home directory, so running it here lets
-	// the cold dial overlap with the rest of turn preparation instead of
-	// blocking system prompt assembly on a sequential dial. Best-effort:
-	// resolvePlanPathBlock logs and returns an empty block on failure.
-	if chat.WorkspaceID.Valid && !chat.ParentChatID.Valid {
+	// Only the plan-mode prompt includes the absolute plan path, so other
+	// turns skip this agent dial. They get the filename from the chat's
+	// initial system message instead, which stays the same when the workspace
+	// starts or stops. Best-effort: resolvePlanPathBlock logs and returns an
+	// empty block on failure.
+	if isPlanModeTurn && chat.WorkspaceID.Valid && !chat.ParentChatID.Valid {
 		g2.Go(func() error {
 			planPathBlock = resolvePlanPathBlock(ctx)
 			return nil
@@ -1432,7 +1432,7 @@ func (c *turnWorkspaceContext) persistBuildAgentBinding(
 			return nil
 		}
 		//nolint:gocritic // Chatd re-pins chats it does not own as the daemon subject.
-		if err := repinChatContext(dbauthz.AsChatd(ctx), tx, chatSnapshot.ID, uuid.NullUUID{UUID: agentID, Valid: true}); err != nil {
+		if err := repinChatContext(dbauthz.AsChatd(ctx), tx, chatSnapshot.ID, uuid.NullUUID{UUID: agentID, Valid: true}, keepPinnedUntilFirstSnapshot); err != nil {
 			return xerrors.Errorf("re-pin chat context after agent rebind: %w", err)
 		}
 		return nil

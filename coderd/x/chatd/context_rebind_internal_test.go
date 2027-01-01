@@ -18,6 +18,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -35,28 +36,7 @@ func TestPersistBuildAgentBindingRepinsContext(t *testing.T) {
 	t.Run("RebindsToNewAgent", func(t *testing.T) {
 		t.Parallel()
 		fix := newRebindFixture(t)
-
-		chat := dbgen.Chat(t, fix.db, database.Chat{
-			OwnerID:           fix.user.ID,
-			OrganizationID:    fix.org.ID,
-			LastModelConfigID: fix.model.ID,
-			WorkspaceID:       uuid.NullUUID{UUID: fix.ws.ID, Valid: true},
-			AgentID:           uuid.NullUUID{UUID: fix.agentA, Valid: true},
-			Status:            database.ChatStatusWaiting,
-		})
-
-		// Pin the chat to agent A through the production hydrate path so it
-		// starts with A's hash and A's resources, exactly as an agent push
-		// would leave it.
-		_, err := fix.db.HydrateAgentChatsContext(fix.ctx, database.HydrateAgentChatsContextParams{
-			AgentID:       fix.agentA,
-			AggregateHash: fix.hashA,
-		})
-		require.NoError(t, err)
-		preRes, err := fix.db.ListChatContextResourcesByChatID(fix.ctx, chat.ID)
-		require.NoError(t, err)
-		require.Len(t, preRes, 1)
-		require.Equal(t, fix.srcA, preRes[0].Source)
+		chat := fix.chatPinnedToAgentA(t)
 
 		wc := newRebindTurnContext(t, fix.db, chat)
 		updated, err := wc.persistBuildAgentBinding(fix.ctx, chat, fix.buildID, fix.agentB)
@@ -84,20 +64,7 @@ func TestPersistBuildAgentBindingRepinsContext(t *testing.T) {
 	t.Run("RepinsStaleContextWhenLifecycleToolClearedAgent", func(t *testing.T) {
 		t.Parallel()
 		fix := newRebindFixture(t)
-
-		chat := dbgen.Chat(t, fix.db, database.Chat{
-			OwnerID:           fix.user.ID,
-			OrganizationID:    fix.org.ID,
-			LastModelConfigID: fix.model.ID,
-			WorkspaceID:       uuid.NullUUID{UUID: fix.ws.ID, Valid: true},
-			AgentID:           uuid.NullUUID{UUID: fix.agentA, Valid: true},
-			Status:            database.ChatStatusWaiting,
-		})
-		_, err := fix.db.HydrateAgentChatsContext(fix.ctx, database.HydrateAgentChatsContextParams{
-			AgentID:       fix.agentA,
-			AggregateHash: fix.hashA,
-		})
-		require.NoError(t, err)
+		chat := fix.chatPinnedToAgentA(t)
 
 		unbound, err := fix.db.UpdateChatWorkspaceBinding(fix.ctx, database.UpdateChatWorkspaceBindingParams{
 			ID:          chat.ID,
@@ -117,10 +84,7 @@ func TestPersistBuildAgentBindingRepinsContext(t *testing.T) {
 		post, err := fix.db.GetChatByID(fix.ctx, chat.ID)
 		require.NoError(t, err)
 		require.Equal(t, fix.hashB, post.ContextAggregateHash, "rebind replaces the stale pin")
-		postRes, err := fix.db.ListChatContextResourcesByChatID(fix.ctx, chat.ID)
-		require.NoError(t, err)
-		require.Len(t, postRes, 1)
-		require.Equal(t, fix.srcB, postRes[0].Source)
+		require.Equal(t, []string{fix.srcB}, fix.pinnedSources(t, chat.ID))
 	})
 
 	// SkipsRepinWhenNoPriorAgent: binding a chat that had no agent or pinned
@@ -151,41 +115,67 @@ func TestPersistBuildAgentBindingRepinsContext(t *testing.T) {
 		require.Empty(t, postRes, "first-time binding copies no resources via the rebind path")
 	})
 
-	// ClearsContextWhenNewAgentHasNoSnapshot: rebinding to an agent that has
-	// not pushed a snapshot yet clears the chat's pinned hash and resources
-	// (repinChatContext's no-snapshot branch).
-	t.Run("ClearsContextWhenNewAgentHasNoSnapshot", func(t *testing.T) {
+	// KeepsContextUntilRestartedAgentPushes: a replacement agent without a
+	// snapshot keeps the pinned context. Its first push replaces the context,
+	// even when that push is empty.
+	for name, wantSources := range map[string][]string{
+		"KeepsContextUntilRestartedAgentPushes":     {"/restarted/AGENTS.md"},
+		"ClearsContextWhenRestartedAgentPushesNone": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fix := newRebindFixture(t)
+			chat := fix.chatPinnedToAgentA(t)
+
+			wc := newRebindTurnContext(t, fix.db, chat)
+			_, err := wc.persistBuildAgentBinding(fix.ctx, chat, fix.buildID, fix.agentNoSnap)
+			require.NoError(t, err)
+			require.Equal(t, []string{fix.srcA}, fix.pinnedSources(t, chat.ID), "the pinned context survives the restart")
+
+			newHash := []byte{0xc1, 0xc2}
+			for _, source := range wantSources {
+				seedAgentContext(fix.ctx, t, fix.db, fix.agentNoSnap, source, newHash,
+					database.WorkspaceAgentContextBodyKindSkill, fix.bodyB)
+			}
+			publish, err := wc.server.HydrateAndMarkChatsDirty(fix.ctx, fix.db, fix.agentNoSnap, newHash, "", dbtime.Now())
+			require.NoError(t, err)
+			publish()
+
+			post, err := fix.db.GetChatByID(fix.ctx, chat.ID)
+			require.NoError(t, err)
+			require.Equal(t, newHash, post.ContextAggregateHash)
+			require.False(t, post.ContextDirtySince.Valid, "the first push must not mark the chat as outdated")
+			require.Equal(t, wantSources, fix.pinnedSources(t, chat.ID))
+		})
+	}
+
+	// DropsContextOfPreviousWorkspace: another workspace must not inherit the
+	// pinned context, not even until its agent pushes a snapshot.
+	t.Run("DropsContextOfPreviousWorkspace", func(t *testing.T) {
 		t.Parallel()
 		fix := newRebindFixture(t)
-
-		chat := dbgen.Chat(t, fix.db, database.Chat{
-			OwnerID:           fix.user.ID,
-			OrganizationID:    fix.org.ID,
-			LastModelConfigID: fix.model.ID,
-			WorkspaceID:       uuid.NullUUID{UUID: fix.ws.ID, Valid: true},
-			AgentID:           uuid.NullUUID{UUID: fix.agentA, Valid: true},
-			Status:            database.ChatStatusWaiting,
+		chat := fix.chatPinnedToAgentA(t)
+		otherWS := dbgen.Workspace(t, fix.db, database.WorkspaceTable{
+			OwnerID:        fix.user.ID,
+			OrganizationID: fix.org.ID,
+			TemplateID:     fix.ws.TemplateID,
 		})
-		_, err := fix.db.HydrateAgentChatsContext(fix.ctx, database.HydrateAgentChatsContextParams{
-			AgentID:       fix.agentA,
-			AggregateHash: fix.hashA,
+
+		switched, err := fix.db.UpdateChatWorkspaceBinding(fix.ctx, database.UpdateChatWorkspaceBindingParams{
+			ID:          chat.ID,
+			WorkspaceID: uuid.NullUUID{UUID: otherWS.ID, Valid: true},
 		})
 		require.NoError(t, err)
-		preRes, err := fix.db.ListChatContextResourcesByChatID(fix.ctx, chat.ID)
-		require.NoError(t, err)
-		require.Len(t, preRes, 1, "chat starts pinned to agent A")
+		require.Empty(t, fix.pinnedSources(t, chat.ID))
 
-		wc := newRebindTurnContext(t, fix.db, chat)
-		updated, err := wc.persistBuildAgentBinding(fix.ctx, chat, fix.buildID, fix.agentNoSnap)
+		// The next bind clears the old hash, so the new agent's first push
+		// pins its context.
+		wc := newRebindTurnContext(t, fix.db, switched)
+		_, err = wc.persistBuildAgentBinding(fix.ctx, switched, fix.buildID, fix.agentNoSnap)
 		require.NoError(t, err)
-		require.Equal(t, fix.agentNoSnap, updated.AgentID.UUID)
-
 		post, err := fix.db.GetChatByID(fix.ctx, chat.ID)
 		require.NoError(t, err)
-		require.Empty(t, post.ContextAggregateHash, "rebinding to an agent with no snapshot clears the pinned hash")
-		postRes, err := fix.db.ListChatContextResourcesByChatID(fix.ctx, chat.ID)
-		require.NoError(t, err)
-		require.Empty(t, postRes, "rebinding to an agent with no snapshot clears the pinned resources")
+		require.Nil(t, post.ContextAggregateHash)
 	})
 
 	// RepinErrorRollsBackBinding: a re-pin failure fails the binding in the
@@ -328,6 +318,37 @@ func newRebindFixture(t *testing.T) rebindFixture {
 	return fix
 }
 
+// chatPinnedToAgentA pins a chat to agent A through the production hydrate
+// path, as an agent push would leave it.
+func (f rebindFixture) chatPinnedToAgentA(t *testing.T) database.Chat {
+	t.Helper()
+	chat := dbgen.Chat(t, f.db, database.Chat{
+		OwnerID:           f.user.ID,
+		OrganizationID:    f.org.ID,
+		LastModelConfigID: f.model.ID,
+		WorkspaceID:       uuid.NullUUID{UUID: f.ws.ID, Valid: true},
+		AgentID:           uuid.NullUUID{UUID: f.agentA, Valid: true},
+		Status:            database.ChatStatusWaiting,
+	})
+	_, err := f.db.HydrateAgentChatsContext(f.ctx, database.HydrateAgentChatsContextParams{
+		AgentID:       f.agentA,
+		AggregateHash: f.hashA,
+	})
+	require.NoError(t, err)
+	return chat
+}
+
+func (f rebindFixture) pinnedSources(t *testing.T, chatID uuid.UUID) []string {
+	t.Helper()
+	resources, err := f.db.ListChatContextResourcesByChatID(f.ctx, chatID)
+	require.NoError(t, err)
+	var sources []string
+	for _, resource := range resources {
+		sources = append(sources, resource.Source)
+	}
+	return sources
+}
+
 func seedAgentContext(ctx context.Context, t *testing.T, db database.Store, agentID uuid.UUID, source string, hash []byte, kind database.WorkspaceAgentContextBodyKind, body json.RawMessage) {
 	t.Helper()
 	now := dbtime.Now()
@@ -353,7 +374,11 @@ func seedAgentContext(ctx context.Context, t *testing.T, db database.Store, agen
 
 func newRebindTurnContext(t *testing.T, db database.Store, chat database.Chat) *turnWorkspaceContext {
 	t.Helper()
-	server := &Server{db: db, logger: slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})}
+	server := &Server{
+		db:     db,
+		pubsub: dbpubsub.NewInMemory(),
+		logger: slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
+	}
 	cur := chat
 	wc := &turnWorkspaceContext{
 		server:           server,

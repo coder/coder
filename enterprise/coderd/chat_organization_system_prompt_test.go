@@ -3,6 +3,7 @@ package coderd_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -219,7 +220,8 @@ func TestOrganizationChatSystemPrompt(t *testing.T) {
 				parts, err := chatprompt.ParseContent(message)
 				require.NoError(t, err)
 				require.Len(t, parts, 1)
-				texts = append(texts, parts[0].Text)
+				// The awareness row names the chat's own plan file.
+				texts = append(texts, strings.ReplaceAll(parts[0].Text, chat.ID.String(), "<chat-id>"))
 			}
 			return texts
 		}

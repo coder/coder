@@ -729,6 +729,7 @@ func (p *Server) CreateChat(ctx context.Context, opts CreateOptions) (database.C
 	if opts.WorkspaceID.Valid {
 		workspaceAwareness = workspaceAttachedAwareness
 	}
+	workspaceAwareness += " Plan files for this chat belong under <home>/.coder/plans/" + chattool.PlanFileNameForChat(chatID) + " (never <home>/PLAN.md)."
 	workspaceAwarenessContent, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{
 		codersdk.ChatMessageText(workspaceAwareness),
 	})

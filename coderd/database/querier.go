@@ -1369,13 +1369,12 @@ type sqlcQuerier interface {
 	// Terraform module source.
 	HasTemplateVersionsUsingCachedModuleFileInOrg(ctx context.Context, arg HasTemplateVersionsUsingCachedModuleFileInOrgParams) (bool, error)
 	// Stamps the pinned hash and error on every not-yet-hydrated chat for
-	// an agent (context_aggregate_hash IS NULL) and copies the agent's
-	// current context resources onto those chats in the same statement, so
-	// a chat's pinned hash and pinned bodies are always written together.
+	// an agent (context_aggregate_hash IS NULL) and replaces those chats'
+	// context resources with the agent's current snapshot in one statement,
+	// so a chat's pinned hash and pinned bodies are always written together.
 	// Runs as a side effect of an agent push and of chat-create hydration,
-	// so chats created before the agent was ready pick up the snapshot
-	// without a dirty marker. The ON CONFLICT upsert is defensive: a
-	// not-yet-hydrated chat has no pinned rows, so it normally inserts.
+	// so chats created before the agent was ready, or kept across a workspace
+	// restart, pick up the snapshot without a dirty marker.
 	// Does not bump chats.updated_at; the resource upsert's ON CONFLICT branch
 	// sets chat_context_resources.updated_at on the rows it rewrites.
 	// Returns the hydrated chat IDs so callers can notify watchers of every
@@ -1777,6 +1776,8 @@ type sqlcQuerier interface {
 	// and clears any dirty marker. Used by chat-create hydration and the
 	// refresh endpoint. Does not bump updated_at: context pinning is
 	// background state and must not reorder chat lists.
+	// lib/pq sends a nil hash as an empty bytea, but unpinned chats are found
+	// with IS NULL.
 	SetChatContextSnapshot(ctx context.Context, arg SetChatContextSnapshotParams) error
 	// Sets transaction-local lock and idle timeouts for a quota commit and
 	// returns the previous lock_timeout. lock_timeout_ms <= 0 leaves lock_timeout
@@ -1957,6 +1958,7 @@ type sqlcQuerier interface {
 	// Writes only when @title_source ranks at or above the current source.
 	// chat_title_source declares its values in rank order.
 	UpdateChatTitleByID(ctx context.Context, arg UpdateChatTitleByIDParams) (Chat, error)
+	// A restart keeps the pinned context, but another workspace must not inherit it.
 	UpdateChatWorkspaceBinding(ctx context.Context, arg UpdateChatWorkspaceBindingParams) (Chat, error)
 	UpdateCryptoKeyDeletesAt(ctx context.Context, arg UpdateCryptoKeyDeletesAtParams) (CryptoKey, error)
 	UpdateCustomRole(ctx context.Context, arg UpdateCustomRoleParams) (CustomRole, error)
