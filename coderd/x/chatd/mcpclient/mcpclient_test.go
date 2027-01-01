@@ -1573,6 +1573,47 @@ func TestModelIntent_Run_FallbackOnBadJSON(t *testing.T) {
 	assert.True(t, resp.IsError, "malformed input should produce an error response")
 }
 
+func TestDropDuplicateStructuredContent(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name       string
+		text       string
+		structured any
+		want       string
+	}{
+		{
+			name:       "SameJSONKeepsServerText",
+			text:       `{ "url": "https://example.com/?a=1&b=2", "id": 7 }`,
+			structured: map[string]any{"id": 7, "url": "https://example.com/?a=1&b=2"},
+			want:       `{ "url": "https://example.com/?a=1&b=2", "id": 7 }`,
+		},
+		{
+			name:       "DifferentValueKeepsBoth",
+			text:       `{"id":7}`,
+			structured: map[string]any{"id": 8},
+			want:       "{\"id\":7}\n{\"id\":8}",
+		},
+		{
+			name:       "JSONInsideProseKeepsBoth",
+			text:       `Found {"id":7}`,
+			structured: map[string]any{"id": 7},
+			want:       "Found {\"id\":7}\n{\"id\":7}",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			result := &mcp.CallToolResult{
+				Content:           []mcp.Content{&mcp.TextContent{Text: tc.text}},
+				StructuredContent: tc.structured,
+			}
+			mcpclient.DropDuplicateStructuredContent(result)
+			assert.Equal(t, tc.want, mcpclient.ConvertCallResult(result).Content)
+		})
+	}
+}
+
 func TestConvertCallResult_MixedContent(t *testing.T) {
 	t.Parallel()
 

@@ -1202,6 +1202,7 @@ The generation goroutine supports:
 
 - chat compaction (automatic and manual, see [Manual compaction](#manual-compaction))
 - MCP tools
+- MCP result deduplication (`chat-dedupe-mcp-results` experiment). A new result that holds the same JSON as text and as structured content is stored and sent once, as text.
 - user-scoped experiments. `turnExperiments` reads the owner's flags at most once per step, and `coderd_chatd_experiment_*` counts the steps that an experiment could change, with one label per experiment.
 - memory tools (`read_memory`, `save_memory`, `delete_memory`) for root chats in a project, see [Project memory](#project-memory)
   <!-- TODO(f0ssel): add `consolidate_memory` to this tool list. -->

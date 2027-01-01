@@ -5803,6 +5803,7 @@ const (
 	ExperimentAgentPlugins              Experiment = "agent-plugins"               // Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.
 	ExperimentOpenPreview               Experiment = "open-preview"                // Enables workspace previews in Coder Agents.
 	ExperimentMCPServerProducerEvents   Experiment = "mcp-server-producer-events"  // Enables MCP Events produced by the Coder MCP server.
+	ExperimentChatDedupeMCPResults      Experiment = "chat-dedupe-mcp-results"     // Sends MCP tool results to agent chats once when a server returns the same JSON twice.
 )
 
 func (e Experiment) DisplayName() string {
@@ -5845,6 +5846,8 @@ func (e Experiment) DisplayName() string {
 		return "Open Preview"
 	case ExperimentMCPServerProducerEvents:
 		return "MCP Server Producer Events"
+	case ExperimentChatDedupeMCPResults:
+		return "Chat Dedupe MCP Results"
 	default:
 		// Split on hyphen and convert to title case
 		// e.g. "mcp-server-http" -> "Mcp Server Http"
@@ -5891,6 +5894,7 @@ var ExperimentsSafe = Experiments{
 var ExperimentsUserScoped = Experiments{
 	ExperimentExample,
 	ExperimentChatAutomations,
+	ExperimentChatDedupeMCPResults,
 }
 
 // Experiments is a list of experiments.

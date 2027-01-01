@@ -6622,6 +6622,7 @@ export type Experiment =
 	| "agent-plugins"
 	| "chat-acp-subagents"
 	| "chat-automations"
+	| "chat-dedupe-mcp-results"
 	| "chat-inline-mcp-servers"
 	| "chat-project-sharing"
 	| "chat-stage-metrics"
@@ -6704,6 +6705,7 @@ export const Experiments: Experiment[] = [
 	"agent-plugins",
 	"chat-acp-subagents",
 	"chat-automations",
+	"chat-dedupe-mcp-results",
 	"chat-inline-mcp-servers",
 	"chat-project-sharing",
 	"chat-stage-metrics",
