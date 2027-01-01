@@ -451,16 +451,19 @@ const ParameterField: React.FC<ParameterFieldProps> = ({
 
 		case "checkbox":
 			return (
-				<div className="flex items-center space-x-2">
+				<div className="flex items-center gap-2">
 					<Checkbox
 						id={id}
+						className="m-0"
 						checked={value === "true"}
 						onCheckedChange={(checked) => {
 							onChange(checked ? "true" : "false");
 						}}
 						disabled={disabled}
 					/>
-					<Label htmlFor={id}>{parameter.styling?.label}</Label>
+					{parameter.styling?.label && (
+						<Label htmlFor={id}>{parameter.styling.label}</Label>
+					)}
 				</div>
 			);
 

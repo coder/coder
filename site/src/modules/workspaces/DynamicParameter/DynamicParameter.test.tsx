@@ -305,7 +305,9 @@ describe("DynamicParameter", () => {
 			);
 			expect(screen.getByText("Checkbox Parameter")).toBeInTheDocument();
 
-			const checkbox = screen.getByRole("checkbox");
+			const checkbox = screen.getByRole("checkbox", {
+				name: /Checkbox Parameter/,
+			});
 			expect(checkbox).not.toBeChecked();
 
 			await waitFor(async () => {
