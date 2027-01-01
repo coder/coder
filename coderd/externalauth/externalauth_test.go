@@ -2064,6 +2064,56 @@ func TestExchangeWithClientSecret(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestPublicClientExchangeAfterRefresh is a regression test for
+// https://github.com/coder/coder/issues/32671. A token refresh for a public
+// client (no client secret) must not change how later code exchanges send
+// the client ID.
+func TestPublicClientExchangeAfterRefresh(t *testing.T) {
+	t.Parallel()
+	instrument := promoauth.NewFactory(prometheus.NewRegistry())
+	configs, err := externalauth.ConvertConfig(context.Background(), testutil.Logger(t), instrument, []codersdk.ExternalAuthConfig{{
+		ID:                            "entra",
+		Type:                          "entra",
+		ClientID:                      "id",
+		AuthURL:                       "https://login.microsoftonline.com/tenant/oauth2/v2.0/authorize",
+		TokenURL:                      "https://login.microsoftonline.com/tenant/oauth2/v2.0/token",
+		CodeChallengeMethodsSupported: []string{string(promoauth.PKCEChallengeMethodSha256)},
+	}}, &url.URL{Scheme: "https", Host: "coder.example.com"}, nil)
+	require.NoError(t, err)
+	config := configs[0]
+
+	// Behaves like Microsoft Entra ID: a refresh succeeds with the client ID
+	// in a Basic auth header, but a code exchange requires client_id in the
+	// request body.
+	client := &http.Client{Transport: roundTripper(func(req *http.Request) (*http.Response, error) {
+		body, err := io.ReadAll(req.Body)
+		require.NoError(t, err)
+		values, err := url.ParseQuery(string(body))
+		require.NoError(t, err)
+		rec := httptest.NewRecorder()
+		rec.Header().Set("Content-Type", "application/json")
+		if values.Get("grant_type") == "authorization_code" && values.Get("client_id") == "" {
+			rec.WriteHeader(http.StatusBadRequest)
+			_, err = rec.WriteString(`{"error":"invalid_request","error_description":"AADSTS900144: The request body must contain the following parameter: 'client_id'."}`)
+			return rec.Result(), err
+		}
+		rec.WriteHeader(http.StatusOK)
+		_, err = rec.WriteString(`{"access_token":"access","refresh_token":"refresh","token_type":"Bearer","expires_in":3600}`)
+		return rec.Result(), err
+	})}
+	ctx := context.WithValue(testutil.Context(t, testutil.WaitLong), oauth2.HTTPClient, client)
+
+	_, err = config.TokenSource(ctx, &oauth2.Token{
+		AccessToken:  "expired",
+		RefreshToken: "refresh",
+		Expiry:       dbtime.Now().Add(-time.Hour),
+	}).Token()
+	require.NoError(t, err)
+
+	_, err = config.Exchange(ctx, "code")
+	require.NoError(t, err)
+}
+
 func TestTokenRevocationResponseOk(t *testing.T) {
 	t.Parallel()
 
