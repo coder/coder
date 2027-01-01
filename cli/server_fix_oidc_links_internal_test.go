@@ -48,13 +48,15 @@ func TestOIDCAuthLinks(t *testing.T) {
 
 	t.Run("RepairsMismatchedLinks", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
 		logger := testutil.Logger(t)
 
 		const expectedIssuer = "https://accounts.google.com"
 		oidcSrv := fakeOIDCIssuerDiscovery(t, expectedIssuer)
 
 		db, _ := dbtestutil.NewDB(t)
+		// Creating the database can take longer than the deadline on a
+		// busy runner, so each subtest starts its deadline after it.
+		ctx := testutil.Context(t, testutil.WaitShort)
 
 		// Correctly linked user.
 		correctUser := dbgen.User(t, db, database.User{LoginType: database.LoginTypeOIDC})
@@ -95,13 +97,13 @@ func TestOIDCAuthLinks(t *testing.T) {
 
 	t.Run("AutoRepairDisabledSkipsReset", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
 		logger := testutil.Logger(t)
 
 		const expectedIssuer = "https://accounts.google.com"
 		oidcSrv := fakeOIDCIssuerDiscovery(t, expectedIssuer)
 
 		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
 
 		mismatchedUser := dbgen.User(t, db, database.User{LoginType: database.LoginTypeOIDC})
 		dbgen.UserLink(t, db, database.UserLink{
@@ -125,7 +127,6 @@ func TestOIDCAuthLinks(t *testing.T) {
 
 	t.Run("DiscoveryFailureNonFatal", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
 		// oidcAuthLinks logs errors but does not return them.
 		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
 
@@ -136,6 +137,7 @@ func TestOIDCAuthLinks(t *testing.T) {
 		t.Cleanup(srv.Close)
 
 		db, _ := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
 
 		vals := newDeploymentValues(t, srv.URL, true)
 		err := oidcAuthLinks(ctx, logger, srv.Client(), vals, db)
@@ -144,7 +146,6 @@ func TestOIDCAuthLinks(t *testing.T) {
 
 	t.Run("AnalyzeFailureNonFatal", func(t *testing.T) {
 		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
 		// oidcAuthLinks logs errors but does not return them.
 		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
 
@@ -159,6 +160,7 @@ func TestOIDCAuthLinks(t *testing.T) {
 		db := database.New(sqlDB)
 		// Close the underlying connection so the query fails.
 		sqlDB.Close()
+		ctx := testutil.Context(t, testutil.WaitShort)
 
 		vals := newDeploymentValues(t, oidcSrv.URL, true)
 		err = oidcAuthLinks(ctx, logger, oidcSrv.Client(), vals, db)
