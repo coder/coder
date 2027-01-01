@@ -16,7 +16,7 @@ import {
 import prettyBytes from "pretty-bytes";
 import { Fragment, memo, useEffect, useId, useMemo, useState } from "react";
 import { Link as RouterLink } from "react-router";
-import { appFamilyDisplayNames } from "#/api/appFamiliesGenerated";
+import { appFamilyDisplayNames } from "#/api/appsGenerated";
 import {
 	type AppFamilyName,
 	AppFamilyNames,

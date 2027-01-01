@@ -71,7 +71,7 @@ endif
 	site/src/api/typesGenerated.ts \
 	site/e2e/provisionerGenerated.ts \
 	site/src/api/chatModelOptionsGenerated.json \
-	site/src/api/appFamiliesGenerated.ts \
+	site/src/api/appsGenerated.ts \
 	site/src/api/rbacresourcesGenerated.ts \
 	site/src/api/countriesGenerated.ts \
 	site/src/theme/icons.json \
@@ -159,6 +159,7 @@ TYPEGEN_INPUTS := \
 	$(wildcard scripts/typegen/*.tstmpl) \
 	$(TYPEGEN_RBAC_GO_FILES) \
 	$(wildcard coderd/util/strings/*.go) \
+	codersdk/appname.go \
 	codersdk/countries.go
 
 # Helper binary targets. Built with go build -o to avoid caching
@@ -638,7 +639,7 @@ scripts/apidocgen/node_modules/.installed: scripts/apidocgen/package.json script
 
 SITE_GEN_FILES := \
 	site/src/api/typesGenerated.ts \
-	site/src/api/appFamiliesGenerated.ts \
+	site/src/api/appsGenerated.ts \
 	site/src/api/rbacresourcesGenerated.ts \
 	site/src/api/countriesGenerated.ts \
 	site/src/api/chatModelOptionsGenerated.json \
@@ -1455,8 +1456,8 @@ codersdk/apikey_scopes_gen.go: scripts/apikeyscopesgen/main.go coderd/rbac/scope
 	$(call atomic_write,_gen/bin/apikeyscopesgen)
 	touch "$@"
 
-site/src/api/appFamiliesGenerated.ts: site/node_modules/.installed scripts/typegen/appfamilies.tstmpl scripts/typegen/main.go codersdk/appname.go | _gen _gen/bin/typegen
-	$(call atomic_write,_gen/bin/typegen appfamilies,./scripts/biome_format.sh)
+site/src/api/appsGenerated.ts: site/node_modules/.installed scripts/typegen/apps.tstmpl scripts/typegen/main.go codersdk/appname.go | _gen _gen/bin/typegen
+	$(call atomic_write,_gen/bin/typegen apps,./scripts/biome_format.sh)
 
 # NOTE: depends on object_gen.go and scopes_constants_gen.go because
 # the generator build compiles coderd/rbac which includes both.

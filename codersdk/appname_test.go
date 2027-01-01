@@ -189,6 +189,20 @@ func TestSessionCountAppFamilies(t *testing.T) {
 	require.Equal(t, codersdk.AppFamilyVSCode, codersdk.SessionCountAppFamilies()["cursor"])
 }
 
+// Every VS Code handler's scheme must be a registered app, so a mistyped one
+// fails here instead of trusting an unknown editor with the session token.
+func TestTokenHandlers(t *testing.T) {
+	t.Parallel()
+
+	handlers := codersdk.TokenHandlers()
+	require.NotEmpty(t, handlers)
+	for _, h := range handlers {
+		if scheme, ok := strings.CutSuffix(h.Base, "://coder.coder-remote"); ok {
+			require.Equal(t, codersdk.AppFamilyVSCode, codersdk.AppNameFamily(scheme), h.Base)
+		}
+	}
+}
+
 func TestSumByFamily(t *testing.T) {
 	t.Parallel()
 

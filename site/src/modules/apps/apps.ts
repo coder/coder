@@ -1,4 +1,6 @@
+import { tokenHandlers } from "#/api/appsGenerated";
 import type {
+	TokenHandler,
 	Workspace,
 	WorkspaceAgent,
 	WorkspaceApp,
@@ -11,38 +13,6 @@ import { parseURL } from "#/utils/uri";
 // This only exists for external URLs, and should only
 // be used internally, and is highly subject to break.
 export const SESSION_TOKEN_PLACEHOLDER = "$SESSION_TOKEN";
-
-type SessionTokenHandler = {
-	/** Scheme and authority, matched case-insensitively. */
-	base: string;
-	/** Path through the first required param, matched exactly. */
-	path: string;
-};
-
-// The only deep-link handlers that may receive the session token. Keep in
-// sync with sessionTokenHandlers in cli/open.go.
-const SESSION_TOKEN_HANDLERS: SessionTokenHandler[] = [
-	...[
-		"vscode",
-		"vscode-insiders",
-		"windsurf",
-		"devin",
-		"cursor",
-		"kiro",
-		"positron",
-		"antigravity",
-		"antigravity-ide",
-	].flatMap((scheme) =>
-		["/open?", "/openDevContainer?"].map((path) => ({
-			base: `${scheme}://coder.coder-remote`,
-			path,
-		})),
-	),
-	{ base: "jetbrains://gateway", path: "/coder?" },
-	{ base: "jetbrains://gateway", path: "/com.coder.toolbox?" },
-	// Gateway also handles non-Coder providers, such as `type=ssh`.
-	{ base: "jetbrains-gateway://connect", path: "#type=coder&" },
-];
 
 type GetVSCodeHrefParams = {
 	owner: string;
@@ -248,8 +218,8 @@ export const isSessionTokenDestinationTrusted = (
 };
 
 /** The known handler the link starts with, if any. Case folding is ASCII only. */
-const getHandler = (appUrl: string): SessionTokenHandler | undefined =>
-	SESSION_TOKEN_HANDLERS.find(
+const getHandler = (appUrl: string): TokenHandler | undefined =>
+	tokenHandlers.find(
 		({ base, path }) =>
 			appUrl.slice(0, base.length).replace(/[A-Z]/g, (c) => c.toLowerCase()) ===
 				base && appUrl.startsWith(path, base.length),
