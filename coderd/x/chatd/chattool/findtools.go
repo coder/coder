@@ -37,7 +37,12 @@ const (
 
 var findToolsTokenSeparator = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 
-const findToolsBudgetExhausted = "the schema activation budget for this conversation is exhausted; call a cataloged tool directly by name to activate it in place of the least recently used schema"
+const (
+	findToolsBudgetExhausted = "the schema activation budget for this conversation is exhausted; call a cataloged tool directly by name to activate it in place of the least recently used schema"
+	// nativeFindToolsBudgetExhausted omits the direct-call hint because
+	// natively deferred tools load only through a find_tools result.
+	nativeFindToolsBudgetExhausted = "the schema loading budget for this step is exhausted; narrow your query or search again on the next step"
+)
 
 // FindToolCatalogEntry is the searchable metadata for one deferred tool.
 type FindToolCatalogEntry struct {
@@ -81,7 +86,10 @@ type FindToolsOptions struct {
 	// context windows are not consumed by the catalog itself. <= 0 or
 	// values above the default keep the default.
 	CatalogTokenBudget float64
-	OnCall             func(context.Context, FindToolsCall)
+	// NativeReferences describes Anthropic deferred loading, where the
+	// caller turns the activated names into tool references.
+	NativeReferences bool
+	OnCall           func(context.Context, FindToolsCall)
 }
 
 type FindToolsArgs struct {
@@ -225,9 +233,13 @@ func FindTools(options FindToolsOptions) fantasy.AgentTool {
 			})
 		}
 	}
+	usage, budgetExhausted := findToolsUsage, findToolsBudgetExhausted
+	if options.NativeReferences {
+		usage, budgetExhausted = nativeFindToolsUsage, nativeFindToolsBudgetExhausted
+	}
 	return findToolsTool{reserveStepCalls: reserve, settleStepResults: settle, onDecodeRejected: onDecodeRejected, AgentTool: fantasy.NewAgentTool(
 		FindToolsName,
-		buildFindToolsDescription(entries, options.CatalogTokenBudget),
+		buildFindToolsDescription(usage, entries, options.CatalogTokenBudget),
 		func(ctx context.Context, args FindToolsArgs, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			if len(args.Queries) == 0 && len(args.Names) == 0 {
 				if options.OnCall != nil {
@@ -277,7 +289,7 @@ func FindTools(options FindToolsOptions) fantasy.AgentTool {
 							Rejection:     findToolsRejectionBudget,
 						})
 					}
-					return fantasy.NewTextErrorResponse(findToolsBudgetExhausted), nil
+					return fantasy.NewTextErrorResponse(budgetExhausted), nil
 				}
 				admitted := 0.0
 				for _, name := range result.Activated {
@@ -303,7 +315,7 @@ func FindTools(options FindToolsOptions) fantasy.AgentTool {
 							Rejection:     findToolsRejectionBudget,
 						})
 					}
-					return fantasy.NewTextErrorResponse(findToolsBudgetExhausted), nil
+					return fantasy.NewTextErrorResponse(budgetExhausted), nil
 				}
 				searchClaimed += admitted
 				remainingBudget -= admitted
@@ -635,8 +647,12 @@ func (t findToolsEntryTokens) score(token string) int {
 	return score
 }
 
-func buildFindToolsDescription(entries []FindToolCatalogEntry, catalogTokenBudget float64) string {
-	const usage = "The MCP tools cataloged below are deferred: not in your tool list until activated. Search by keyword, activate exact tool names, or scope with a \"server: terms\" prefix; matches activate and become callable on the next step. Direct calls to cataloged tools also work, but search first for unfamiliar tools. limit caps total results per call (default 10, max 20); exact names bypass it but still spend the shared schema budget. Narrow the query or raise limit for more.\n\n"
+const (
+	findToolsUsage       = "The MCP tools cataloged below are deferred: not in your tool list until activated. Search by keyword, activate exact tool names, or scope with a \"server: terms\" prefix; matches activate and become callable on the next step. Direct calls to cataloged tools also work, but search first for unfamiliar tools. limit caps total results per call (default 10, max 20); exact names bypass it but still spend the shared schema budget. Narrow the query or raise limit for more.\n\n"
+	nativeFindToolsUsage = "The MCP tools cataloged below are deferred: their definitions are not loaded. Search by keyword, look up exact tool names, or scope with a \"server: terms\" prefix; matches load and become callable on the next step. Load a cataloged tool before you call it. Loaded tools stay available, so do not search for them again. limit caps total results per call (default 10, max 20); exact names bypass it but still spend the shared schema budget. Narrow the query or raise limit for more.\n\n"
+)
+
+func buildFindToolsDescription(usage string, entries []FindToolCatalogEntry, catalogTokenBudget float64) string {
 	budget := float64(findToolsCatalogTokens)
 	if catalogTokenBudget > 0 && catalogTokenBudget < budget {
 		budget = catalogTokenBudget

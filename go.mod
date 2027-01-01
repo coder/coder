@@ -155,8 +155,11 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 //    continue the latest call on a nameless entry, and start a new call
 //    on a named entry, so parallel calls stay separate. Indexed streams
 //    are unchanged.
-// See: https://github.com/coder/fantasy/commits/c1365b03e92e
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261204142610-c1365b03e92e
+// 24) coder/fantasy#93, Anthropic client-side tool search: deferred
+//    function tools (ToolOptions) and tool results that load them through
+//    tool_reference blocks (ToolReferenceOptions).
+// See: https://github.com/coder/fantasy/commits/6bf8d29c790f
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261230194507-6bf8d29c790f
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.

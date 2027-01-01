@@ -6624,6 +6624,7 @@ export type Experiment =
 	| "chat-automations"
 	| "chat-inline-mcp-servers"
 	| "chat-project-sharing"
+	| "chat-stable-tool-prefix"
 	| "chat-stage-metrics"
 	| "chat-virtual-desktop"
 	| "enable-ai-workspace-debug"
@@ -6706,6 +6707,7 @@ export const Experiments: Experiment[] = [
 	"chat-automations",
 	"chat-inline-mcp-servers",
 	"chat-project-sharing",
+	"chat-stable-tool-prefix",
 	"chat-stage-metrics",
 	"chat-virtual-desktop",
 	"enable-ai-workspace-debug",

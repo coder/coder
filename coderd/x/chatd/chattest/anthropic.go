@@ -3,6 +3,7 @@ package chattest
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -34,6 +35,9 @@ type AnthropicRequest struct {
 	MaxTokens     int                       `json:"max_tokens,omitempty"`
 	OutputConfig  json.RawMessage           `json:"output_config,omitempty"`
 	Thinking      json.RawMessage           `json:"thinking,omitempty"`
+	// RawBody holds the original request body so callers can inspect
+	// fields the typed struct does not expose, such as tool schemas.
+	RawBody []byte `json:"-"`
 }
 
 // AnthropicRequestMessage represents a message in an Anthropic request.
@@ -145,12 +149,17 @@ func NewAnthropic(t testing.TB, handler AnthropicHandler) string {
 
 func (s *anthropicServer) handleMessages(w http.ResponseWriter, r *http.Request) {
 	var req AnthropicRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err == nil {
+		err = json.Unmarshal(body, &req)
+	}
+	if err != nil {
 		// Return a more detailed error for debugging
 		http.Error(w, fmt.Sprintf("decode request: %v", err), http.StatusBadRequest)
 		return
 	}
 	req.Request = r // Embed the original http.Request
+	req.RawBody = body
 
 	resp := s.handler(&req)
 	s.writeResponse(w, &req, resp)
