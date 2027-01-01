@@ -64,6 +64,25 @@ func TestExpandScope(t *testing.T) {
 	})
 }
 
+// A dormant workspace authorizes as workspace_dormant rather than workspace,
+// so a token scoped to operate workspaces must cover reading and updating one.
+// Otherwise its owner gets a 404 for the workspace and cannot wake it.
+func TestWorkspacesOperateScopeCoversDormantWorkspace(t *testing.T) {
+	t.Parallel()
+
+	operate := []rbac.ScopeName{"coder:workspaces.operate"}
+	for _, requested := range []rbac.ScopeName{"workspace_dormant:read", "workspace_dormant:update"} {
+		covered, err := rbac.ScopesCover(operate, requested)
+		require.NoError(t, err)
+		require.Truef(t, covered, "coder:workspaces.operate must cover %s", requested)
+	}
+
+	// Operating a workspace does not grant deleting it.
+	covered, err := rbac.ScopesCover(operate, "workspace_dormant:delete")
+	require.NoError(t, err)
+	require.False(t, covered, "coder:workspaces.operate must not cover workspace_dormant:delete")
+}
+
 func TestFirstScopeNotCovered(t *testing.T) {
 	t.Parallel()
 
