@@ -687,5 +687,10 @@
 		"description": "Xum logo",
 		"sources": ["/icon/xum.svg", "/icon/mux.svg"]
 	},
-	{ "name": "Zed", "description": "Zed logo", "sources": ["/icon/zed.svg"] }
+	{ "name": "Zed", "description": "Zed logo", "sources": ["/icon/zed.svg"] },
+	{
+		"name": "Zellij",
+		"description": "Zellij logo",
+		"sources": ["/icon/zellij.svg"]
+	}
 ]
