@@ -291,7 +291,7 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 		}
 
 		if processor.hasUsage {
-			lastUsage := processor.lastUsage
+			lastUsage := i.withThinkingTokens(processor.lastUsage)
 			i.recordTokenUsage(streamCtx, processor.getMsgID(), processor.getModel(), lastUsage, processor.serviceTier)
 			cumulativeUsage = sumUsage(cumulativeUsage, lastUsage)
 		}
@@ -493,7 +493,7 @@ func (i *StreamingInterception) marshalChunk(chunk *openai.ChatCompletionChunk, 
 	}
 
 	if chunk.JSON.Usage.Valid() {
-		sj, err = sjson.Set(sj, "usage", sumUsage(previousUsage, prc.lastUsage))
+		sj, err = sjson.Set(sj, "usage", sumUsage(previousUsage, i.withThinkingTokens(prc.lastUsage)))
 		if err != nil {
 			return nil, xerrors.Errorf("marshal chunk usage failed: %w", err)
 		}

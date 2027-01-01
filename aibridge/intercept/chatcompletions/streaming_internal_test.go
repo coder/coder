@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/openai/openai-go/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 	"go.opentelemetry.io/otel"
 
@@ -502,6 +505,88 @@ func TestStreamingInterceptionRecordsLatestUsageWithZeroCompletionTokens(t *test
 	}, usages[0])
 }
 
+// Google reports Gemini's thinking tokens only in total_tokens. They must count
+// as output in the record and in the usage that the client sees.
+func TestGoogleThinkingTokensCountAsOutput(t *testing.T) {
+	t.Parallel()
+
+	const google = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+	for _, tc := range []struct {
+		name          string
+		baseURL       string
+		stream        bool
+		completion    int64
+		reasoning     int64
+		wantOutput    int64
+		wantReasoning int64
+	}{
+		// The reply ran out of tokens while the model was still thinking.
+		{name: "Blocking", baseURL: google, wantOutput: 2767, wantReasoning: 2767},
+		{name: "Streaming", baseURL: google, stream: true, completion: 3, wantOutput: 2767, wantReasoning: 2764},
+		// Google already counts the thinking tokens, so nothing may be added.
+		{name: "AlreadyCounted", baseURL: google, stream: true, completion: 2767, reasoning: 2764, wantOutput: 2767, wantReasoning: 2764},
+		{name: "OtherUpstream", baseURL: "https://example.com/v1/", stream: true, completion: 3, wantOutput: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			usage := fmt.Sprintf(`"usage":{"prompt_tokens":56,"completion_tokens":%d,"completion_tokens_details":{"reasoning_tokens":%d},"total_tokens":2823}`, tc.completion, tc.reasoning)
+			client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				w := httptest.NewRecorder()
+				if tc.stream {
+					w.Header().Set("Content-Type", "text/event-stream")
+					// Google repeats the usage on every chunk.
+					for range 2 {
+						_, _ = w.WriteString(`data: {"id":"g","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"15"}}],` + usage + "}\n\n")
+					}
+					_, _ = w.WriteString("data: [DONE]\n\n")
+				} else {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.WriteString(`{"id":"g","object":"chat.completion","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"15"}}],` + usage + "}")
+				}
+				resp := w.Result()
+				resp.Request = req
+				return resp, nil
+			})}
+			req := &ChatCompletionNewParamsWrapper{
+				ChatCompletionNewParams: openai.ChatCompletionNewParams{
+					Model:    "gemini",
+					Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage("hello")},
+				},
+				Stream: tc.stream,
+			}
+			cfg := intercept.Config{BaseURL: tc.baseURL, HTTPClient: client}
+			cred := credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization}
+			httpReq := httptest.NewRequest(http.MethodPost, "/chat/completions", nil)
+			var interceptor intercept.Interceptor = NewBlockingInterceptor(uuid.New(), req, cfg, cred, httpReq.Header, otel.Tracer("test"))
+			if tc.stream {
+				interceptor = NewStreamingInterceptor(uuid.New(), req, cfg, cred, httpReq.Header, otel.Tracer("test"))
+			}
+			rec := &testutil.MockRecorder{}
+			interceptor.Setup(slogtest.Make(t, nil), rec, nil)
+
+			w := httptest.NewRecorder()
+			require.NoError(t, interceptor.ProcessRequest(w, httpReq))
+
+			recorded := rec.RecordedTokenUsages()
+			require.Len(t, recorded, 1)
+			require.Equal(t, int64(56), recorded[0].Input)
+			require.Equal(t, tc.wantOutput, recorded[0].Output)
+			require.Equal(t, tc.wantReasoning, recorded[0].ExtraTokenTypes["completion_reasoning"])
+
+			body := w.Body.String()
+			if tc.stream {
+				events := strings.Split(strings.TrimSpace(body), "\n\n")
+				body = strings.TrimPrefix(events[len(events)-2], "data: ")
+			}
+			require.Equal(t, tc.wantOutput, gjson.Get(body, "usage.completion_tokens").Int())
+			require.Equal(t, tc.wantReasoning, gjson.Get(body, "usage.completion_tokens_details.reasoning_tokens").Int())
+			require.Equal(t, int64(2823), gjson.Get(body, "usage.total_tokens").Int())
+		})
+	}
+}
+
 // Test that when the upstream provider returns an error before streaming starts,
 // the error status code and body are correctly relayed to the client.
 func TestStreamingInterception_RelaysUpstreamErrorToClient(t *testing.T) {
@@ -593,3 +678,7 @@ func TestStreamingInterception_RelaysUpstreamErrorToClient(t *testing.T) {
 		})
 	}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
