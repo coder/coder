@@ -97,11 +97,7 @@ If the firewall blocks the port that the agent uses, connections [relay through 
 
 ## Control plane
 
-Workspaces connect to the control plane via its external address, set by [`ACCESS_URL`](../../admin/setup/index.md#access-url).
-There must not be a NAT between workspaces and the control plane.
-
-Users connect to the control plane's dashboard and API through its `ACCESS_URL` as well.
-There must not be a NAT between users and the control plane.
+Workspaces and users connect to the control plane through its external address, set by [`ACCESS_URL`](../../admin/setup/index.md#access-url). They must be able to reach this address over HTTP/HTTPS. Being behind a NAT is supported.
 
 Template admins can overwrite the site-wide access URL at the template level by leveraging the `url` argument when [defining the Coder provider](https://registry.terraform.io/providers/coder/coder/latest/docs#url-1):
 
