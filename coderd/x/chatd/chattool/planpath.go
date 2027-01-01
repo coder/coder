@@ -46,6 +46,11 @@ func ResolveWorkspaceHome(
 	return home, nil
 }
 
+// PlanFileNameForChat returns the chat-specific plan filename.
+func PlanFileNameForChat(chatID uuid.UUID) string {
+	return planFileNamePrefix + chatID.String() + ".md"
+}
+
 // PlanPathForChat returns the per-chat plan file path rooted in the
 // workspace home directory.
 func PlanPathForChat(home string, chatID uuid.UUID) string {
@@ -53,7 +58,7 @@ func PlanPathForChat(home string, chatID uuid.UUID) string {
 		home,
 		".coder",
 		"plans",
-		planFileNamePrefix+chatID.String()+".md",
+		PlanFileNameForChat(chatID),
 	)
 }
 

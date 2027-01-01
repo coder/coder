@@ -112,6 +112,7 @@ func publishBuildBinding(
 	chatID uuid.UUID,
 	workspaceID uuid.UUID,
 	buildID uuid.UUID,
+	agentID uuid.NullUUID,
 	onChatUpdated func(database.Chat),
 ) error {
 	updatedChat, err := db.UpdateChatWorkspaceBinding(ctx, database.UpdateChatWorkspaceBindingParams{
@@ -121,7 +122,7 @@ func publishBuildBinding(
 			UUID:  buildID,
 			Valid: buildID != uuid.Nil,
 		},
-		AgentID: uuid.NullUUID{},
+		AgentID: agentID,
 	})
 	if err != nil {
 		return xerrors.Errorf("bind chat to build: %w", err)

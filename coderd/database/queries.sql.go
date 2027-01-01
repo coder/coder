@@ -15062,6 +15062,16 @@ WITH hydrated AS (
         AND context_aggregate_hash IS NULL
     RETURNING id
 ),
+pruned AS (
+    DELETE FROM chat_context_resources ccr
+    USING hydrated
+    WHERE ccr.chat_id = hydrated.id
+        AND NOT EXISTS (
+            SELECT 1 FROM workspace_agent_context_resources r
+            WHERE r.workspace_agent_id = $3::uuid
+                AND r.source = ccr.source
+        )
+),
 copied AS (
     INSERT INTO chat_context_resources (
         chat_id, source, body_kind, body, content_hash, size_bytes, status, error, source_path, plugin_name
@@ -15093,13 +15103,12 @@ type HydrateAgentChatsContextParams struct {
 }
 
 // Stamps the pinned hash and error on every not-yet-hydrated chat for
-// an agent (context_aggregate_hash IS NULL) and copies the agent's
-// current context resources onto those chats in the same statement, so
-// a chat's pinned hash and pinned bodies are always written together.
+// an agent (context_aggregate_hash IS NULL) and replaces those chats'
+// context resources with the agent's current snapshot in one statement,
+// so a chat's pinned hash and pinned bodies are always written together.
 // Runs as a side effect of an agent push and of chat-create hydration,
-// so chats created before the agent was ready pick up the snapshot
-// without a dirty marker. The ON CONFLICT upsert is defensive: a
-// not-yet-hydrated chat has no pinned rows, so it normally inserts.
+// so chats created before the agent was ready, or kept across a workspace
+// restart, pick up the snapshot without a dirty marker.
 // Does not bump chats.updated_at; the resource upsert's ON CONFLICT branch
 // sets chat_context_resources.updated_at on the rows it rewrites.
 // Returns the hydrated chat IDs so callers can notify watchers of every
@@ -16139,7 +16148,7 @@ func (q *sqlQuerier) RenewChatHeartbeats(ctx context.Context, arg RenewChatHeart
 const setChatContextSnapshot = `-- name: SetChatContextSnapshot :exec
 UPDATE chats
 SET
-    context_aggregate_hash = $1,
+    context_aggregate_hash = NULLIF($1::bytea, ''::bytea),
     context_error = $2,
     context_dirty_since = NULL
 WHERE id = $3::uuid
@@ -16155,6 +16164,8 @@ type SetChatContextSnapshotParams struct {
 // and clears any dirty marker. Used by chat-create hydration and the
 // refresh endpoint. Does not bump updated_at: context pinning is
 // background state and must not reorder chat lists.
+// lib/pq sends a nil hash as an empty bytea, but unpinned chats are found
+// with IS NULL.
 func (q *sqlQuerier) SetChatContextSnapshot(ctx context.Context, arg SetChatContextSnapshotParams) error {
 	_, err := q.db.ExecContext(ctx, setChatContextSnapshot, arg.AggregateHash, arg.ContextError, arg.ID)
 	return err
@@ -18162,6 +18173,12 @@ binding_changed AS (
             OR agent_id IS DISTINCT FROM $4::uuid AS changed
     FROM current_chat
 ),
+dropped_context AS (
+    DELETE FROM chat_context_resources
+    USING current_chat
+    WHERE chat_id = current_chat.id
+        AND current_chat.workspace_id IS DISTINCT FROM $2::uuid
+),
 changed_chat AS (
     UPDATE chats SET
         workspace_id = $2::uuid,
@@ -18249,6 +18266,7 @@ type UpdateChatWorkspaceBindingParams struct {
 	AgentID     uuid.NullUUID `db:"agent_id" json:"agent_id"`
 }
 
+// A restart keeps the pinned context, but another workspace must not inherit it.
 func (q *sqlQuerier) UpdateChatWorkspaceBinding(ctx context.Context, arg UpdateChatWorkspaceBindingParams) (Chat, error) {
 	row := q.db.QueryRowContext(ctx, updateChatWorkspaceBinding,
 		arg.ID,

@@ -90,7 +90,7 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 				database.ProvisionerJobStatusRunning:
 				// Publish the build ID to the frontend so it
 				// can start streaming logs immediately.
-				if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, options.OnChatUpdated); err != nil {
+				if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, uuid.NullUUID{}, options.OnChatUpdated); err != nil {
 					return fantasy.NewTextErrorResponse(err.Error()), nil
 				}
 				if err := waitForBuild(ctx, db, build.ID); err != nil {
@@ -134,7 +134,7 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 				// transition, the workspace should be running.
 				if build.Transition == database.WorkspaceTransitionStart {
 					if chat.BuildID.UUID != build.ID {
-						if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, options.OnChatUpdated); err != nil {
+						if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, uuid.NullUUID{}, options.OnChatUpdated); err != nil {
 							return fantasy.NewTextErrorResponse(err.Error()), nil
 						}
 					}
@@ -197,7 +197,7 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 
 			// Persist the build ID on the chat binding so the
 			// frontend can stream logs without polling.
-			if err := publishBuildBinding(ctx, db, chatID, ws.ID, startBuild.ID, options.OnChatUpdated); err != nil {
+			if err := publishBuildBinding(ctx, db, chatID, ws.ID, startBuild.ID, uuid.NullUUID{}, options.OnChatUpdated); err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
 			if err := waitForBuild(ctx, db, startBuild.ID); err != nil {

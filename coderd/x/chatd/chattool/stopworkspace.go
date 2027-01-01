@@ -87,7 +87,7 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 			case database.ProvisionerJobStatusPending,
 				database.ProvisionerJobStatusRunning,
 				database.ProvisionerJobStatusCanceling:
-				if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, options.OnChatUpdated); err != nil {
+				if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, chat.AgentID, options.OnChatUpdated); err != nil {
 					return fantasy.NewTextErrorResponse(err.Error()), nil
 				}
 
@@ -121,7 +121,7 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 			if job.JobStatus == database.ProvisionerJobStatusSucceeded &&
 				build.Transition == database.WorkspaceTransitionStop {
 				if chat.BuildID.UUID != build.ID {
-					if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, options.OnChatUpdated); err != nil {
+					if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, chat.AgentID, options.OnChatUpdated); err != nil {
 						return fantasy.NewTextErrorResponse(err.Error()), nil
 					}
 				}
@@ -151,7 +151,7 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 				), nil
 			}
 
-			if err := publishBuildBinding(ctx, db, chatID, ws.ID, stopBuild.ID, options.OnChatUpdated); err != nil {
+			if err := publishBuildBinding(ctx, db, chatID, ws.ID, stopBuild.ID, chat.AgentID, options.OnChatUpdated); err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
 			if err := waitForBuild(ctx, db, stopBuild.ID); err != nil {

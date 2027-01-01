@@ -203,12 +203,25 @@ func (p *Server) ensureChatContextPinnedOnFirstTurn(ctx context.Context, chat da
 	p.publishChatPubsubEvents(pinnedChats, codersdk.ChatWatchEventKindContextDirty)
 }
 
+type noSnapshotPolicy int
+
+const (
+	// clearPinnedOnMissingSnapshot removes pinned resources when the bound
+	// agent has no pushed snapshot (used by explicit refresh).
+	clearPinnedOnMissingSnapshot noSnapshotPolicy = iota
+	// keepPinnedUntilFirstSnapshot preserves existing pinned resources when a
+	// replacement agent has not pushed yet, keeping the prompt prefix stable
+	// across a workspace restart while the cleared hash lets the first push
+	// replace them.
+	keepPinnedUntilFirstSnapshot
+)
+
 // repinChatContext re-pins a single chat to its agent's latest context
 // snapshot: it sets the pinned hash and error and rewrites the chat's pinned
-// resources (clear-then-copy) so the two always agree. A chat with no bound
-// agent, or whose agent has no snapshot, has its pinned hash, dirty marker,
-// and resources cleared. Callers run this inside a transaction.
-func repinChatContext(ctx context.Context, db database.Store, chatID uuid.UUID, agentID uuid.NullUUID) error {
+// resources (clear-then-copy) so the two always agree. When the agent has no
+// snapshot yet, onMissing controls whether existing pinned resources are
+// cleared or kept until the first push. Callers run this inside a transaction.
+func repinChatContext(ctx context.Context, db database.Store, chatID uuid.UUID, agentID uuid.NullUUID, onMissing noSnapshotPolicy) error {
 	var (
 		aggregateHash []byte
 		snapshotError string
@@ -232,6 +245,10 @@ func repinChatContext(ctx context.Context, db database.Store, chatID uuid.UUID, 
 		ContextError:  snapshotError,
 	}); err != nil {
 		return xerrors.Errorf("set chat context snapshot: %w", err)
+	}
+
+	if !hasSnapshot && onMissing == keepPinnedUntilFirstSnapshot {
+		return nil
 	}
 
 	// Clear-then-copy so the pinned resources always match the pinned hash.
@@ -274,7 +291,7 @@ func (p *Server) RefreshChatContext(ctx context.Context, chat database.Chat) (da
 		if err != nil {
 			return xerrors.Errorf("get chat for refresh: %w", err)
 		}
-		if err := repinChatContext(ctx, tx, current.ID, current.AgentID); err != nil {
+		if err := repinChatContext(ctx, tx, current.ID, current.AgentID, clearPinnedOnMissingSnapshot); err != nil {
 			return err
 		}
 		got, err := tx.GetChatByID(ctx, chat.ID)

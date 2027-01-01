@@ -12,6 +12,7 @@ import (
 	"charm.land/fantasy"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
@@ -178,14 +179,19 @@ func TestStopWorkspace(t *testing.T) {
 			OwnerID:        user.ID,
 			OrganizationID: org.ID,
 		}).Seed(database.WorkspaceBuild{
-			Transition: database.WorkspaceTransitionStop,
-		}).Do()
+			Transition: database.WorkspaceTransitionStart,
+		}).WithAgent().Do()
 		ws := wsResp.Workspace
+		stopped := dbfake.WorkspaceBuild(t, db, ws).Seed(database.WorkspaceBuild{
+			Transition:  database.WorkspaceTransitionStop,
+			BuildNumber: 2,
+		}).Do()
 
 		chat := dbgen.Chat(t, db, database.Chat{
 			OrganizationID:    org.ID,
 			OwnerID:           user.ID,
 			WorkspaceID:       uuid.NullUUID{UUID: ws.ID, Valid: true},
+			AgentID:           uuid.NullUUID{UUID: wsResp.Agents[0].ID, Valid: true},
 			LastModelConfigID: modelCfg.ID,
 			Title:             "test-stop-already-stopped",
 		})
@@ -211,7 +217,8 @@ func TestStopWorkspace(t *testing.T) {
 
 		bound, err := db.GetChatByID(ctx, chat.ID)
 		require.NoError(t, err)
-		require.Equal(t, uuid.NullUUID{UUID: wsResp.Build.ID, Valid: true}, bound.BuildID, "a stale binding must be repaired to the latest build")
+		require.Equal(t, uuid.NullUUID{UUID: stopped.Build.ID, Valid: true}, bound.BuildID, "a stale binding must be repaired to the latest build")
+		require.Equal(t, chat.AgentID, bound.AgentID, "the prompt describes the workspace from this agent")
 	})
 
 	t.Run("RunningWorkspaceStops", func(t *testing.T) {
@@ -300,18 +307,23 @@ func TestStopWorkspace(t *testing.T) {
 			UserID:         user.ID,
 			OrganizationID: org.ID,
 		})
-		wsResp := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		first := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
 			OwnerID:        user.ID,
 			OrganizationID: org.ID,
 		}).Seed(database.WorkspaceBuild{
 			Transition: database.WorkspaceTransitionStart,
+		}).WithAgent().Do()
+		ws := first.Workspace
+		inProgress := dbfake.WorkspaceBuild(t, db, ws).Seed(database.WorkspaceBuild{
+			Transition:  database.WorkspaceTransitionStart,
+			BuildNumber: 2,
 		}).Starting().Do()
-		ws := wsResp.Workspace
 
 		chat := dbgen.Chat(t, db, database.Chat{
 			OrganizationID:    org.ID,
 			OwnerID:           user.ID,
 			WorkspaceID:       uuid.NullUUID{UUID: ws.ID, Valid: true},
+			AgentID:           uuid.NullUUID{UUID: first.Agents[0].ID, Valid: true},
 			LastModelConfigID: modelCfg.ID,
 			Title:             "test-stop-in-progress-build",
 		})
@@ -329,14 +341,17 @@ func TestStopWorkspace(t *testing.T) {
 				require.Equal(t, codersdk.WorkspaceTransitionStop, req.Transition)
 				buildResp := dbfake.WorkspaceBuild(t, db, ws).Seed(database.WorkspaceBuild{
 					Transition:  database.WorkspaceTransitionStop,
-					BuildNumber: 2,
+					BuildNumber: 3,
 				}).Do()
 				stopBuildID = buildResp.Build.ID
 				return codersdk.WorkspaceBuild{ID: buildResp.Build.ID}, nil
 			},
-			WorkspaceMu:   &sync.Mutex{},
-			Logger:        slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
-			OnChatUpdated: func(_ database.Chat) { onChatUpdatedCalled.Store(true) },
+			WorkspaceMu: &sync.Mutex{},
+			Logger:      slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
+			OnChatUpdated: func(updated database.Chat) {
+				onChatUpdatedCalled.Store(true)
+				assert.Equal(t, chat.AgentID, updated.AgentID, "the prompt describes the workspace from this agent")
+			},
 		})
 
 		type toolResult struct {
@@ -354,7 +369,7 @@ func TestStopWorkspace(t *testing.T) {
 
 		now := time.Now().UTC()
 		require.NoError(t, db.UpdateProvisionerJobWithCompleteByID(ctx, database.UpdateProvisionerJobWithCompleteByIDParams{
-			ID:          wsResp.Build.JobID,
+			ID:          inProgress.Build.JobID,
 			UpdatedAt:   now,
 			CompletedAt: sql.NullTime{Time: now, Valid: true},
 		}))

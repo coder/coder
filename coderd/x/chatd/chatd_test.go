@@ -719,6 +719,7 @@ func TestPlanTurnPromptContract(t *testing.T) {
 	require.Len(t, recorded, 1, "expected exactly 1 streamed model call")
 	require.True(t, requestHasSystemSubstring(recorded[0], "You are in Plan Mode."))
 	require.True(t, requestHasSystemSubstring(recorded[0], "The only intentional authored workspace artifact is the plan file"))
+	require.True(t, requestHasSystemSubstring(recorded[0], "<plan-file-path>\nYour plan file path for this chat is: "+chattool.PlanPathForChat("/home/coder", chat.ID)))
 	require.True(t, requestHasSystemSubstring(recorded[0], "You may use execute and process_output for exploration"))
 	require.True(t, requestHasSystemSubstring(recorded[0], "approved external MCP tools when available"))
 	require.True(t, requestHasSystemSubstring(recorded[0], "Workspace MCP tools are not available in root plan mode"))
@@ -13489,17 +13490,14 @@ func TestAgentContextFilesAndSkillsLoadedIntoChat(t *testing.T) {
 		"system prompt should list the discovered skill")
 	require.Contains(t, allSystemContent, "A test skill",
 		"system prompt should include the skill description")
-	require.Contains(t, allSystemContent, "<plan-file-path>",
-		"system prompt should contain the plan-file-path block")
-	require.Contains(t, allSystemContent, "PLAN-"+chat.ID.String()+".md",
-		"system prompt should use the chat-specific plan path")
-	require.Contains(t, allSystemContent,
-		"Do not use "+strings.TrimRight(fakeHome, "/")+"/PLAN.md.",
-		"system prompt should warn against the home-root plan path")
-	require.Equal(t, 1, planBlockCount,
-		"system prompt should contain a single plan-file-path block")
+	require.Zero(t, planBlockCount,
+		"non-plan chats should not inject a <plan-file-path> block into the system prompt")
 	require.Zero(t, standalonePlanBlockCount,
-		"plan-file-path block should be part of the main system prompt, not a standalone message")
+		"non-plan chats should not inject a standalone <plan-file-path> message")
+	require.Contains(t, allSystemContent, "PLAN-"+chat.ID.String()+".md",
+		"system prompt should reference the chat-specific plan filename")
+	require.Contains(t, allSystemContent, "never <home>/PLAN.md",
+		"system prompt should warn against the home-root plan path")
 }
 
 // TestInterruptChatCancelsToolCallsOnAgent checks that tool calls reach a

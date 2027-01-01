@@ -126,14 +126,12 @@ If no workspace is attached, root chats should create one when missing tools, sk
 Once a workspace is available:
 ` + defaultSystemPromptPlanningGuidance + `
 2. Use write_file to create a Markdown plan file at the absolute
-   chat-specific path from the <plan-file-path> block below when it is
-   available.
+   chat-specific path: the <plan-file-path> block when present, otherwise
+   <home>/.coder/plans/PLAN-<chat-id>.md. Do not use <home>/PLAN.md.
 3. Iterate on the plan with edit_files if needed.
 4. Present the plan to the user and wait for review before starting implementation.
 
 Write the file first, then present it. All file paths must be absolute.
-When the <plan-file-path> block below is present, use that exact path.
-` + defaultSystemPromptPlanPathBlockPlaceholder + `
 </planning>
 
 ` + subagentOrchestrationPromptBlock
