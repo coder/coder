@@ -931,6 +931,7 @@ func (p *Server) buildTurnEnvironment(
 	if isExploreSubagent {
 		activeToolNames = allowedExploreToolNames(tools)
 	}
+	filterMCPResults(tools, experiments)
 	var allowInactiveTools map[string]bool
 	if decideMCPToolSearch(mcpToolSearchInput{
 		candidates:       deferredCandidates,

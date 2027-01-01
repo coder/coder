@@ -1193,7 +1193,22 @@ type mcpToolWrapper struct {
 	maxResultBytes int
 	// resultTextOnly excludes media from maxResultBytes.
 	resultTextOnly  bool
+	readOnly        bool
+	filterResults   bool
 	providerOptions fantasy.ProviderOptions
+}
+
+var _ ResultFilterer = (*mcpToolWrapper)(nil)
+
+// CanFilterResults implements ResultFilterer.
+func (t *mcpToolWrapper) CanFilterResults() bool {
+	return t.readOnly && canAddFilterParams(t.parameters)
+}
+
+// FilterResults implements ResultFilterer.
+func (t *mcpToolWrapper) FilterResults() {
+	t.filterResults = true
+	t.parameters = withFilterParams(t.parameters)
 }
 
 // MCPServerConfigID returns the database ID of the MCP server
@@ -1230,6 +1245,7 @@ func newMCPTool(
 		redactor:       redactor,
 		maxResultBytes: maxResultBytes,
 		resultTextOnly: resultTextOnly,
+		readOnly:       tool.Annotations != nil && tool.Annotations.ReadOnlyHint,
 	}
 }
 
@@ -1316,6 +1332,11 @@ func (t *mcpToolWrapper) Run(
 		}
 	}
 
+	var filter resultFilter
+	if t.filterResults {
+		filter = takeResultFilter(args)
+	}
+
 	callCtx, cancel := context.WithTimeout(ctx, toolCallTimeout)
 	defer cancel()
 
@@ -1337,6 +1358,9 @@ func (t *mcpToolWrapper) Run(
 			result.StructuredContent = t.redactor.redactValue(result.StructuredContent)
 		}
 		resp = t.redactor.redactResponse(ConvertCallResult(result))
+		if !resp.IsError {
+			resp.Content = filter.apply(resp.Content)
+		}
 	}
 	resultBytes := len(resp.Content)
 	if !t.resultTextOnly {
