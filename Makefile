@@ -1740,8 +1740,10 @@ TEST_PACKAGES ?= ./...
 
 test:
 ifdef TEST_PG_SHARDS
+# Lower the tests' priority so gotestsum gets a CPU to read their output.
+# Otherwise tests block on writing logs and miss short deadlines.
 	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
-		go run ./.github/scripts/pg-test-shards \
+		nice -n 10 go run ./.github/scripts/pg-test-shards \
 		-p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS) \
 		-timeout=$(GOTEST_TIMEOUT) $(if $(TEST_COUNT),-count=$(TEST_COUNT)) $(TEST_PACKAGES)
 else
