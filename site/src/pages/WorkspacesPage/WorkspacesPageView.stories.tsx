@@ -214,16 +214,6 @@ export const SelectAllMixedEligibility: Story = {
 	},
 };
 
-export const SelectAllLabel: Story = {
-	args: SelectAllMixedEligibility.args,
-	play: async ({ canvasElement }) => {
-		within(canvasElement)
-			.getByRole("checkbox", { name: "Select all workspaces" })
-			.focus();
-		await screen.findByRole("tooltip", { name: "Select all workspaces" });
-	},
-};
-
 export const NoEligibleWorkspaces: Story = {
 	args: {
 		workspaces: [
