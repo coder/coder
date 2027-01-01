@@ -58,7 +58,7 @@ func TestConnIORecvLoopPanicAfterAuthorization(t *testing.T) {
 	peerID := uuid.New()
 	destinationID := uuid.New()
 	c := newConnIO(ctx, ctx, logger, bindings, make(chan tunnel, 1), rfhs,
-		requests, responses, peerID, t.Name(), agpltest.CoordinateeAuthFunc(func(context.Context, *proto.CoordinateRequest) error {
+		requests, responses, peerID, 1, t.Name(), agpltest.CoordinateeAuthFunc(func(context.Context, *proto.CoordinateRequest) error {
 			authorized <- struct{}{}
 			return nil
 		}))

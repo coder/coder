@@ -20,6 +20,10 @@ import (
 // to Enqueue and pushes them onto the responses channel.
 type connIO struct {
 	id uuid.UUID
+	// gen is unique to this connection and increases with each new connection,
+	// so of two connections from the same peer, the one with the higher gen
+	// replaced the other.
+	gen uint64
 	// coordCtx is the parent context, that is, the context of the Coordinator
 	coordCtx context.Context
 	// peerCtx is the context of the connection to our peer
@@ -50,12 +54,14 @@ func newConnIO(coordContext context.Context,
 	requests <-chan *proto.CoordinateRequest,
 	responses chan<- *proto.CoordinateResponse,
 	id uuid.UUID,
+	gen uint64,
 	name string,
 	auth agpl.CoordinateeAuth,
 ) *connIO {
 	peerCtx, cancel := context.WithCancel(peerCtx)
 	c := &connIO{
 		id:        id,
+		gen:       gen,
 		coordCtx:  coordContext,
 		peerCtx:   peerCtx,
 		cancel:    cancel,
@@ -79,6 +85,7 @@ func (c *connIO) recvLoop() {
 		// our own context might be canceled, but we still need to withdraw.
 		b := binding{
 			bKey: bKey(c.UniqueID()),
+			gen:  c.gen,
 			kind: proto.CoordinateResponse_PeerUpdate_LOST,
 		}
 		if c.disconnected {
@@ -160,6 +167,7 @@ func (c *connIO) handleRequest(req *proto.CoordinateRequest) error {
 		c.logger.Debug(c.peerCtx, "got node update", slog.F("node", req.UpdateSelf))
 		b := binding{
 			bKey: bKey(c.UniqueID()),
+			gen:  c.gen,
 			node: req.UpdateSelf.Node,
 			kind: proto.CoordinateResponse_PeerUpdate_NODE,
 		}

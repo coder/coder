@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cenkalti/backoff/v4"
@@ -109,6 +110,8 @@ type pgCoord struct {
 	tunnelerCh       chan tunnel
 	handshakerCh     chan readyForHandshake
 	id               uuid.UUID
+	// connGen generates connIO.gen.
+	connGen atomic.Uint64
 
 	cancel    context.CancelFunc
 	closeOnce sync.Once
@@ -263,7 +266,7 @@ func (c *pgCoord) Coordinate(
 		close(resps)
 		return reqs, resps
 	}
-	cIO := newConnIO(c.ctx, ctx, logger, c.bindings, c.tunnelerCh, c.handshakerCh, reqs, resps, id, name, a)
+	cIO := newConnIO(c.ctx, ctx, logger, c.bindings, c.tunnelerCh, c.handshakerCh, reqs, resps, id, c.connGen.Add(1), name, a)
 	err := agpl.SendCtx(c.ctx, c.newConnections, cIO)
 	if err != nil {
 		// this can only happen if the context is canceled, no need to log
@@ -485,6 +488,8 @@ type bKey uuid.UUID
 // binding represents an association between a peer and a Node.
 type binding struct {
 	bKey
+	// gen is the connIO.gen of the connection that sent the binding.
+	gen  uint64
 	node *proto.Node
 	kind proto.CoordinateResponse_PeerUpdate_Kind
 }
@@ -648,10 +653,22 @@ func (b *binder) storeBinding(bnd binding) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	old, ok := b.latest[bnd.bKey]
+	if ok && bnd.gen < old.gen {
+		// A newer connection from the same peer replaced the one that sent this binding. Bindings
+		// from the two connections can arrive in either order, so without this check the old
+		// connection's LOST could mark the peer lost after the new connection sent its node.
+		b.logger.Debug(b.ctx, "ignoring binding from replaced connection",
+			slog.F("peer_id", uuid.UUID(bnd.bKey)),
+			slog.F("kind", bnd.kind.String()),
+		)
+		return false
+	}
 	switch bnd.kind {
 	case proto.CoordinateResponse_PeerUpdate_NODE:
-		old, ok := b.latest[bnd.bKey]
-		if ok && old.kind == proto.CoordinateResponse_PeerUpdate_NODE &&
+		// A node from a new connection is stored even if unchanged, so that the binding records the
+		// new connection.
+		if ok && old.gen == bnd.gen && old.kind == proto.CoordinateResponse_PeerUpdate_NODE &&
 			nodesEqual(old.node, bnd.node) {
 			return false
 		}
@@ -661,7 +678,6 @@ func (b *binder) storeBinding(bnd binding) bool {
 	case proto.CoordinateResponse_PeerUpdate_LOST:
 		// We need to coalesce with the previously stored node, since it
 		// must be non-nil in the database.
-		old, ok := b.latest[bnd.bKey]
 		if !ok {
 			// Lost before we ever got a node update. No action.
 			return false
@@ -990,9 +1006,19 @@ func (q *querier) newConn(c *connIO) {
 		)
 		return
 	}
-	mpr := newMapper(c, q.logger, q.heartbeats)
 	mk := mKey(c.UniqueID())
 	dup, ok := q.mappers[mk]
+	if ok && dup.c.gen > c.gen {
+		// Concurrent Coordinate calls for the same peer can reach the querier out of generation order.
+		// Keep the newer connection, since the binder ignores bindings from the older one.
+		q.logger.Debug(q.ctx, "newer connection found; closing incoming connection", slog.F("peer_id", c.UniqueID()))
+		err := c.CoordinatorClose()
+		if err != nil {
+			q.logger.Error(q.ctx, "failed to close incoming connection", slog.F("peer_id", c.UniqueID()), slog.Error(err))
+		}
+		return
+	}
+	mpr := newMapper(c, q.logger, q.heartbeats)
 	if ok {
 		q.logger.Debug(q.ctx, "duplicate mapper found; closing old connection", slog.F("peer_id", dup.c.UniqueID()))
 		err := dup.c.CoordinatorClose()
