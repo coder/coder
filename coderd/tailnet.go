@@ -788,6 +788,11 @@ func (m *MultiAgentController) ensureAgent(agentID uuid.UUID) error {
 	if !ok {
 		m.logger.Debug(context.Background(),
 			"subscribing to agent", slog.F("agent_id", agentID))
+		// Wait for the agent's READY_FOR_HANDSHAKE before handshaking, as
+		// TunnelSrcCoordController does. Otherwise we can send the first
+		// handshake before the agent has our node, the agent drops it, and
+		// WireGuard waits 5 seconds to retry.
+		m.Coordinatee.SetTunnelDestination(agentID)
 		if m.coordination != nil {
 			err := m.coordination.SendRequest(&proto.CoordinateRequest{
 				AddTunnel: &proto.CoordinateRequest_Tunnel{Id: agentID[:]},
