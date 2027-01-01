@@ -2250,6 +2250,15 @@ func New(options *Options) *API {
 	additionalCSPHeaders[httpmw.CSPDirectiveImgSrc] = append(
 		additionalCSPHeaders[httpmw.CSPDirectiveImgSrc], "blob:",
 	)
+	// ghostty-web compiles its terminal emulator from WebAssembly.
+	// 'wasm-unsafe-eval' allows WebAssembly compilation but not eval() or
+	// new Function(). It still widens script-src, so only the experiment
+	// adds it.
+	if experiments.Enabled(codersdk.ExperimentGhosttyWeb) {
+		additionalCSPHeaders[httpmw.CSPDirectiveScriptSrc] = append(
+			additionalCSPHeaders[httpmw.CSPDirectiveScriptSrc], "'wasm-unsafe-eval'",
+		)
+	}
 	// Add CSP headers to all static assets and pages. CSP headers only affect
 	// browsers, so these don't make sense on api routes.
 	cspProxyHosts := func() []*proxyhealth.ProxyHost {

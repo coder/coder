@@ -29111,7 +29111,8 @@ const docTemplate = `{
                 "chat-automations",
                 "agent-plugins",
                 "open-preview",
-                "mcp-server-producer-events"
+                "mcp-server-producer-events",
+                "ghostty-web"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
@@ -29126,6 +29127,7 @@ const docTemplate = `{
                 "ExperimentChatVirtualDesktop": "Enables virtual desktop and computer use for agents.",
                 "ExperimentEnableAIWorkspaceDebug": "Enables debugging failed workspace builds with Coder Agents.",
                 "ExperimentExample": "This isn't used for anything.",
+                "ExperimentGhosttyWeb": "Renders the web terminal with ghostty-web and lets the dashboard compile WebAssembly.",
                 "ExperimentMCPServerHTTP": "Enables the MCP HTTP server functionality.",
                 "ExperimentMCPServerProducerEvents": "Enables MCP Events produced by the Coder MCP server.",
                 "ExperimentNoNATSPubsub": "Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.",
@@ -29155,7 +29157,8 @@ const docTemplate = `{
                 "Enables webhook and scheduled automations that deliver prompts to agent chats.",
                 "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
                 "Enables workspace previews in Coder Agents.",
-                "Enables MCP Events produced by the Coder MCP server."
+                "Enables MCP Events produced by the Coder MCP server.",
+                "Renders the web terminal with ghostty-web and lets the dashboard compile WebAssembly."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
@@ -29177,7 +29180,8 @@ const docTemplate = `{
                 "ExperimentChatAutomations",
                 "ExperimentAgentPlugins",
                 "ExperimentOpenPreview",
-                "ExperimentMCPServerProducerEvents"
+                "ExperimentMCPServerProducerEvents",
+                "ExperimentGhosttyWeb"
             ]
         },
         "codersdk.ExperimentRule": {
