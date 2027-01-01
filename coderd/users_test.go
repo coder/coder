@@ -536,7 +536,7 @@ func TestDeleteUser(t *testing.T) {
 	t.Parallel()
 	t.Run("Works", func(t *testing.T) {
 		t.Parallel()
-		client, _, api := coderdtest.NewWithAPI(t, nil)
+		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{RecordAuthz: true})
 		user := coderdtest.CreateFirstUser(t, client)
 		authz := coderdtest.AssertRBAC(t, api, client)
 

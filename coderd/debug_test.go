@@ -415,7 +415,8 @@ func (b *blockingProfileCollector) StartCPUProfile(io.Writer) (func(), error) {
 
 func newTestAPI(t *testing.T) (*codersdk.Client, io.Closer, *coderd.API) {
 	t.Helper()
-	client, closer, api := coderdtest.NewWithAPI(t, nil)
+	// RecordAuthz lets TestDebugCollectProfile assert the RBAC check.
+	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{RecordAuthz: true})
 	api.ProfileCollector = noopProfileCollector{}
 	return client, closer, api
 }
