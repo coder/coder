@@ -112,7 +112,7 @@
 		"sonner": "2.0.8",
 		"streamdown": "2.6.0",
 		"tzdata": "1.0.53",
-		"ua-parser-js": "1.0.41",
+		"ua-parser-js": "1.0.42",
 		"ufuzzy": "npm:@leeoniya/ufuzzy@1.0.10",
 		"unified": "11.0.5",
 		"unique-names-generator": "4.7.1",
