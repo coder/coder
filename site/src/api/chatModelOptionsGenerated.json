@@ -91,6 +91,15 @@
 				"input_type": "multiselect"
 			},
 			{
+				"json_name": "prompt_cache_minutes",
+				"go_name": "PromptCacheMinutes",
+				"type": "integer",
+				"description": "Minutes of inactivity after which the provider's prompt cache is gone. With the chat-trim-old-results experiment, old tool results are trimmed only after such a pause, and never when set to 0. Leave empty to use the provider's default",
+				"label": "Prompt Cache Lifetime (Minutes)",
+				"required": false,
+				"input_type": "input"
+			},
+			{
 				"json_name": "openai_config.use_responses_api",
 				"go_name": "OpenaiConfig.UseResponsesAPI",
 				"type": "boolean",

@@ -2017,8 +2017,12 @@ type ChatModelCallConfig struct {
 	FrequencyPenalty *float64                        `json:"frequency_penalty,omitempty" description:"Penalty for tokens based on their frequency in the output"`
 	ReasoningEffort  *ChatModelReasoningEffortConfig `json:"reasoning_effort,omitempty" description:"Default and max reasoning effort for the model"`
 	Capabilities     ChatModelCapabilities           `json:"capabilities,omitzero" description:"Overrides of what Coder detects the model supports"`
-	OpenAIConfig     *ChatModelOpenAIConfig          `json:"openai_config,omitempty" description:"OpenAI client construction settings" providers:"openai"`
-	ProviderOptions  *ChatModelProviderOptions       `json:"provider_options,omitempty" description:"Provider-specific option overrides"`
+	// PromptCacheMinutes is how long after a request the provider surely
+	// dropped its prompt cache. Zero means that it never does. When unset, it
+	// depends on the provider.
+	PromptCacheMinutes *int64                    `json:"prompt_cache_minutes,omitempty" label:"Prompt Cache Lifetime (Minutes)" description:"Minutes of inactivity after which the provider's prompt cache is gone. With the chat-trim-old-results experiment, old tool results are trimmed only after such a pause, and never when set to 0. Leave empty to use the provider's default"`
+	OpenAIConfig       *ChatModelOpenAIConfig    `json:"openai_config,omitempty" description:"OpenAI client construction settings" providers:"openai"`
+	ProviderOptions    *ChatModelProviderOptions `json:"provider_options,omitempty" description:"Provider-specific option overrides"`
 }
 
 // ChatModelCapabilities overrides what Coder detects a model supports.

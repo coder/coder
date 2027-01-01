@@ -4981,6 +4981,33 @@ func TestCreateChatModelConfig(t *testing.T) {
 		require.Empty(t, unused.ReasoningEfforts)
 	})
 
+	t.Run("PromptCacheMinutes", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client := newChatClient(t)
+		firstUser := coderdtest.CreateFirstUser(t, client.Client)
+		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
+		create := func(minutes int64) (codersdk.ChatModel, error) {
+			return client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+				AIProviderID: &aiProvider.ID,
+				Model:        "gpt-6-astra",
+				ContextLimit: ptr.Ref(int64(4096)),
+				ModelConfig:  &codersdk.ChatModelCallConfig{PromptCacheMinutes: &minutes},
+			})
+		}
+
+		// Zero turns trimming off, so it must not be read back as unset.
+		model, err := create(0)
+		require.NoError(t, err)
+		require.NotNil(t, model.ModelConfig)
+		require.Equal(t, ptr.Ref(int64(0)), model.ModelConfig.PromptCacheMinutes)
+
+		_, err = create(-1)
+		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+		require.Equal(t, "prompt_cache_minutes must be between 0 and 10080", sdkErr.Detail)
+	})
+
 	t.Run("MissingContextLimit", func(t *testing.T) {
 		t.Parallel()
 

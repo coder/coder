@@ -574,7 +574,7 @@ func userScopedExperimentStaticCheck(m dsl.Matcher) {
 	m.Import("github.com/coder/coder/v2/coderd/httpmw")
 
 	isUserScoped := func(v dsl.Var) bool {
-		return v.Text.Matches(`(^|[\s,])codersdk\.(ExperimentExample|ExperimentChatAutomations)\s*(,|$)`)
+		return v.Text.Matches(`(^|[\s,])codersdk\.(ExperimentExample|ExperimentChatAutomations|ExperimentChatTrimOldResults)\s*(,|$)`)
 	}
 
 	m.Match(`$x.Enabled($e)`).

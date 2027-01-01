@@ -9670,6 +9670,9 @@ func invalidReasoningEffortResponse(value string) codersdk.Response {
 	}
 }
 
+// maxPromptCacheMinutes is one week, longer than any provider keeps a cache.
+const maxPromptCacheMinutes = 7 * 24 * 60
+
 func validateChatModelCallConfig(modelConfig *codersdk.ChatModelCallConfig) error {
 	if modelConfig == nil {
 		return nil
@@ -9677,6 +9680,9 @@ func validateChatModelCallConfig(modelConfig *codersdk.ChatModelCallConfig) erro
 
 	if err := validateChatModelReasoningEffortConfig(modelConfig); err != nil {
 		return err
+	}
+	if minutes := modelConfig.PromptCacheMinutes; minutes != nil && (*minutes < 0 || *minutes > maxPromptCacheMinutes) {
+		return xerrors.Errorf("prompt_cache_minutes must be between 0 and %d", maxPromptCacheMinutes)
 	}
 	for _, effort := range modelConfig.Capabilities.ReasoningEfforts {
 		if !chatprovider.IsValidReasoningEffort(effort) {
@@ -9767,6 +9773,7 @@ func isZeroChatModelCallConfig(config *codersdk.ChatModelCallConfig) bool {
 		config.PresencePenalty == nil &&
 		config.FrequencyPenalty == nil &&
 		config.ReasoningEffort == nil &&
+		config.PromptCacheMinutes == nil &&
 		config.Capabilities.Reasoning == nil &&
 		len(config.Capabilities.ReasoningEfforts) == 0 &&
 		isZeroChatModelOpenAIConfig(config.OpenAIConfig) &&

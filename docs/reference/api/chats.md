@@ -5171,6 +5171,7 @@ Requests that use a scoped API token need the `chat_model_config:read` scope. Pr
           "use_responses_api": true
         },
         "presence_penalty": 0,
+        "prompt_cache_minutes": 0,
         "provider_options": {
           "anthropic": {
             "allowed_domains": [
@@ -5399,6 +5400,7 @@ Requires permission to create chat model configurations in the organization. The
       "use_responses_api": true
     },
     "presence_penalty": 0,
+    "prompt_cache_minutes": 0,
     "provider_options": {
       "anthropic": {
         "allowed_domains": [
@@ -5587,6 +5589,7 @@ Requires permission to create chat model configurations in the organization. The
       "use_responses_api": true
     },
     "presence_penalty": 0,
+    "prompt_cache_minutes": 0,
     "provider_options": {
       "anthropic": {
         "allowed_domains": [

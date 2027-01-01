@@ -742,6 +742,7 @@ func (p *Server) buildTurnEnvironment(
 		_, ok := tool.(acpSpawnTool)
 		return ok
 	})
+	prompt, trimmedResultIDs := trimOldToolResults(prompt, promptRows, &resolved, experiments)
 	prompt = buildSystemPrompt(
 		prompt,
 		subagentInstruction,
@@ -773,7 +774,8 @@ func (p *Server) buildTurnEnvironment(
 	if pendingUserRows == nil {
 		compactionPromptMessages = prompt
 	}
-	setAdvisorPromptSnapshot(prompt)
+	advisorPrompt, _ := cutResults(prompt, trimmedResultIDs)
+	setAdvisorPromptSnapshot(advisorPrompt)
 
 	skillOpts := chattool.ReadSkillOptions{
 		GetWorkspaceConn: workspaceCtx.getWorkspaceConn,
@@ -1080,13 +1082,14 @@ func (p *Server) buildTurnEnvironment(
 		ToolNameToConfigID:   toolNameToConfigID,
 		MaxSteps:             p.chatLimits.MaxStepsPerTurn,
 		Compaction: &generationCompaction{
-			Override:        compactionOverride,
-			TriggerSource:   bindingSource,
-			OtherTrigger:    otherTrigger,
-			ChatModelConfig: modelConfig,
-			Required:        compactionNeeded,
-			Options:         compactionOptions,
-			PendingUserRows: pendingUserRows,
+			Override:         compactionOverride,
+			TrimmedResultIDs: trimmedResultIDs,
+			TriggerSource:    bindingSource,
+			OtherTrigger:     otherTrigger,
+			ChatModelConfig:  modelConfig,
+			Required:         compactionNeeded,
+			Options:          compactionOptions,
+			PendingUserRows:  pendingUserRows,
 		},
 		Debug:   debug,
 		cleanup: cleanup,

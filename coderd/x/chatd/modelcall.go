@@ -73,6 +73,7 @@ type resolvedModelCall struct {
 	model            chatprovider.Model
 	callConfig       codersdk.ChatModelCallConfig
 	providerOptions  fantasy.ProviderOptions
+	headers          map[string]string
 	resolvedProvider string
 	resolvedModel    string
 	resolvedEffort   string
@@ -269,6 +270,7 @@ func requireResponsesAPI(
 
 func (r resolvedModelCall) newCall() fantasy.Call {
 	return fantasy.Call{
+		Headers:          r.headers,
 		ProviderOptions:  r.providerOptions,
 		MaxOutputTokens:  r.callConfig.MaxOutputTokens,
 		Temperature:      r.callConfig.Temperature,

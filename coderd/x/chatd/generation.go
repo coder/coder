@@ -61,6 +61,10 @@ type generationCompaction struct {
 	// prepare time. Its model client is built in the compact action path,
 	// so construction failures cannot fail turns that never compact.
 	Override *resolvedModelOverride
+	// TrimmedResultIDs are the results that the prompt for the override must
+	// not carry, because only the chat model's call can make Anthropic clear
+	// them.
+	TrimmedResultIDs map[string]struct{}
 	// ChatModelConfig is the chat model's config, used to detect provider
 	// changes when sanitizing the compaction prompt.
 	ChatModelConfig database.ChatModelConfig
@@ -1297,6 +1301,7 @@ func (s *taskStarter) generateCompaction(
 			overrideModel.resolvedModel != prepared.Compaction.Options.ResolvedModel {
 			compactionOpts.ToolDefinitions = nil
 		}
+		compactionOpts.Messages, _ = cutResults(compactionOpts.Messages, prepared.Compaction.TrimmedResultIDs)
 		compactionOpts.Messages = sanitizeCompactionPrompt(
 			ctx,
 			logger,
