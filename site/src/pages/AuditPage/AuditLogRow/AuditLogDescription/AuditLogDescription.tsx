@@ -60,6 +60,11 @@ export const AuditLogDescription: React.FC<AuditLogDescriptionProps> = ({
 				<strong>{target}</strong>
 			)}
 			{onBehalfOf}
+			{auditLog.additional_fields?.api_key_id && (
+				<span className="ml-2 text-xs text-content-secondary">
+					API key: <strong>{auditLog.additional_fields.api_key_id}</strong>
+				</span>
+			)}
 		</span>
 	);
 };

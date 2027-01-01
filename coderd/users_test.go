@@ -495,7 +495,7 @@ func TestPostLogin(t *testing.T) {
 		require.NoError(t, err)
 
 		// Login should be case insensitive
-		_, err = client.LoginWithPassword(ctx, codersdk.LoginWithPasswordRequest{
+		res, err := client.LoginWithPassword(ctx, codersdk.LoginWithPasswordRequest{
 			Email:    strings.ToUpper(req.Email),
 			Password: req.Password,
 		})
@@ -503,6 +503,7 @@ func TestPostLogin(t *testing.T) {
 
 		require.Len(t, auditor.AuditLogs(), numLogs)
 		require.Equal(t, database.AuditActionLogin, auditor.AuditLogs()[numLogs-1].Action)
+		requireAuditAPIKeyID(t, auditor.AuditLogs()[numLogs-1], strings.Split(res.SessionToken, "-")[0])
 	})
 
 	t.Run("Lifetime&Expire", func(t *testing.T) {
@@ -910,6 +911,7 @@ func TestPostLogout(t *testing.T) {
 
 		require.Len(t, auditor.AuditLogs(), numLogs)
 		require.Equal(t, database.AuditActionLogout, auditor.AuditLogs()[numLogs-1].Action)
+		requireAuditAPIKeyID(t, auditor.AuditLogs()[numLogs-1], keyID)
 
 		cookies := res.Cookies()
 

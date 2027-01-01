@@ -572,6 +572,27 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 	}
 }
 
+// APIKeyIDField is the additional fields key that holds the ID of the API key
+// an audit log is about.
+const APIKeyIDField = "api_key_id"
+
+// ResourceAdditionalFields returns the additional fields every audit log for
+// tgt carries, on top of whatever the caller sets.
+func ResourceAdditionalFields[T Auditable](tgt T) map[string]any {
+	switch typed := any(tgt).(type) {
+	case database.APIKey:
+		// API key logs use the owner's user ID as the resource ID, and login,
+		// logout, and writes that keep the ID never put it in the diff. The
+		// key ID is the only way to tie the log back to the key.
+		if typed.ID == "" {
+			return nil
+		}
+		return map[string]any{APIKeyIDField: typed.ID}
+	default:
+		return nil
+	}
+}
+
 // requireOrgID will either panic (in unit tests) or log an error (in production)
 // if the given resource requires an organization ID and the provided ID is nil.
 func requireOrgID[T Auditable](ctx context.Context, id uuid.UUID, log slog.Logger) uuid.UUID {
@@ -661,6 +682,8 @@ func InitRequest[T Auditable](w http.ResponseWriter, p *RequestParams) (*Request
 				additionalFieldsRaw = json.RawMessage(data)
 			}
 		}
+		additionalFieldsRaw = mergeAdditionalFields(logCtx, p.Log, additionalFieldsRaw,
+			either(req.Old, req.New, ResourceAdditionalFields[T], req.params.Action))
 
 		var userID uuid.UUID
 		key, ok := httpmw.APIKeyOptional(p.Request)
@@ -732,6 +755,8 @@ func BackgroundAudit[T Auditable](ctx context.Context, p *BackgroundAuditParams[
 	if p.AdditionalFields == nil {
 		p.AdditionalFields = json.RawMessage("{}")
 	}
+	p.AdditionalFields = mergeAdditionalFields(ctx, p.Log, p.AdditionalFields,
+		either(p.Old, p.New, ResourceAdditionalFields[T], p.Action))
 
 	auditLog := database.AuditLog{
 		ID:             uuid.New(),
@@ -757,6 +782,39 @@ func BackgroundAudit[T Auditable](ctx context.Context, p *BackgroundAuditParams[
 			slog.Error(err),
 		)
 	}
+}
+
+// mergeAdditionalFields adds extra to the additional fields the caller set.
+// Keys in extra replace the caller's.
+func mergeAdditionalFields(ctx context.Context, log slog.Logger, fields json.RawMessage, extra map[string]any) json.RawMessage {
+	if len(extra) == 0 {
+		return fields
+	}
+
+	var merged map[string]json.RawMessage
+	err := json.Unmarshal(fields, &merged)
+	if err != nil {
+		log.Warn(ctx, "unmarshal additional fields", slog.Error(err))
+		return fields
+	}
+	// Unmarshaling a JSON null leaves the map nil.
+	if merged == nil {
+		merged = make(map[string]json.RawMessage, len(extra))
+	}
+	for k, v := range extra {
+		merged[k], err = json.Marshal(v)
+		if err != nil {
+			log.Warn(ctx, "marshal additional field", slog.F("field", k), slog.Error(err))
+			return fields
+		}
+	}
+
+	data, err := json.Marshal(merged)
+	if err != nil {
+		log.Warn(ctx, "marshal additional fields", slog.Error(err))
+		return fields
+	}
+	return data
 }
 
 type WorkspaceBuildBaggage struct {
