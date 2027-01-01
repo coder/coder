@@ -353,7 +353,7 @@ func (api *API) readFileLines(_ context.Context, path string, offset, limit int6
 		}
 
 		// Format with 1-based line number.
-		numberedLine := fmt.Sprintf("%d\t%s", i+1, line)
+		numberedLine := fmt.Sprintf("%d:%s", i+1, line)
 		lineBytes := len(numberedLine)
 
 		// Check total byte budget.
