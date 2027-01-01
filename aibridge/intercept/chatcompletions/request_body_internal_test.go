@@ -30,27 +30,36 @@ func TestGoogleOpenAICompatThoughtSignaturePatchSurvivesParamRoundTrip(t *testin
 						"function":{"arguments":"{}","name":"list_templates"},
 						"type":"function",
 						"extra_content":{"google":{"thought_signature":"` + originalSignature + `"}}
-					}
+					},
+					{"id":"unsigned","type":"function","function":{"name":"list_templates","arguments":"{}"}}
 				]
 			},
-			{"role":"tool","tool_call_id":"pbk491lp","content":"{}"}
+			{"role":"tool","tool_call_id":"pbk491lp","content":"{}"},
+			{
+				"role":"assistant",
+				"tool_calls":[{"id":"other-model","type":"function","function":{"name":"list_templates","arguments":"{}"}}]
+			}
 		]
 	}`)
 
 	var req ChatCompletionNewParamsWrapper
 	require.NoError(t, json.Unmarshal(raw, &req))
 
-	roundTripped, err := json.Marshal(req.ChatCompletionNewParams)
-	require.NoError(t, err)
-	require.Empty(t, googleThoughtSignatureFromBody(t, roundTripped, 1, 0),
-		"openai-go drops extra_content during the typed param round-trip")
-
 	body, err := (&interceptionBase{
+		req: &req,
+		cfg: intercept.Config{BaseURL: "https://example.com/v1/"},
+	}).chatCompletionRequestBody()
+	require.NoError(t, err)
+	require.Empty(t, googleThoughtSignatureFromBody(t, body, 1, 0), "only Google accepts extra_content")
+
+	body, err = (&interceptionBase{
 		req: &req,
 		cfg: intercept.Config{BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai/"},
 	}).chatCompletionRequestBody()
 	require.NoError(t, err)
-	require.Equal(t, googleopenai.DummyThoughtSignature, googleThoughtSignatureFromBody(t, body, 1, 0))
+	require.Equal(t, originalSignature, googleThoughtSignatureFromBody(t, body, 1, 0))
+	require.Empty(t, googleThoughtSignatureFromBody(t, body, 1, 1), "Google signs only the first parallel call")
+	require.Equal(t, googleopenai.DummyThoughtSignature, googleThoughtSignatureFromBody(t, body, 3, 0), "an unsigned step gets the placeholder")
 }
 
 func TestGoogleOpenAICompatChatCompletionRequestOptions(t *testing.T) {

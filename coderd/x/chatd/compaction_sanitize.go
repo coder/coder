@@ -143,6 +143,10 @@ func dropOpenAIReasoningParts(
 				dropped++
 				continue
 			}
+			if call, ok := part.(fantasy.ToolCallPart); ok && chatsanitize.HasOpenAIReasoningState(call.ProviderOptions) {
+				call.ProviderOptions = nil
+				part = call
+			}
 			parts = append(parts, part)
 		}
 		if len(parts) == 0 && len(msg.Content) > 0 {

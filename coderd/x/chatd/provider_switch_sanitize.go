@@ -153,6 +153,11 @@ func stripForeignProviderStateRows(
 				removedResults++
 			case part.Type == codersdk.ChatMessagePartTypeReasoning && isForeignReasoning(part, origin, target):
 				removedReasoning++
+			case part.Type == codersdk.ChatMessagePartTypeToolCall && isForeignReasoning(part, origin, target):
+				// Keep the call without its thought signature.
+				part.ProviderMetadata = nil
+				kept = append(kept, part)
+				removedReasoning++
 			default:
 				kept = append(kept, part)
 			}

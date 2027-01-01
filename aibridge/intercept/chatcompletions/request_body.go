@@ -11,6 +11,12 @@ import (
 )
 
 func (i *interceptionBase) chatCompletionRequestBody() ([]byte, error) {
+	isGoogle := googleopenai.ShouldPatchGoogleUpstreamRequest(i.cfg.BaseURL)
+	if isGoogle {
+		for toolCall, extra := range i.req.ToolCallExtraContent {
+			toolCall.SetExtraFields(map[string]any{"extra_content": extra})
+		}
+	}
 	body, err := json.Marshal(i.req.ChatCompletionNewParams)
 	if err != nil {
 		return nil, err
@@ -19,7 +25,7 @@ func (i *interceptionBase) chatCompletionRequestBody() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !googleopenai.ShouldPatchGoogleUpstreamRequest(i.cfg.BaseURL) {
+	if !isGoogle {
 		return body, nil
 	}
 	var payload map[string]any

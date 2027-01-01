@@ -4,6 +4,7 @@ package googleopenai
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -68,16 +69,18 @@ func AddThoughtSignatures(payload map[string]any) bool {
 		if !ok || len(toolCalls) == 0 {
 			continue
 		}
-		// Every tool call in parallel batches needs a signature,
-		// not just the first one.
+		// Google signs only the first call of a parallel batch, so one real
+		// signature covers the batch. Without one, every call needs the dummy.
+		if slices.ContainsFunc(toolCalls, hasThoughtSignature) {
+			continue
+		}
 		for _, rawToolCall := range toolCalls {
 			toolCall, ok := rawToolCall.(map[string]any)
 			if !ok {
 				continue
 			}
-			if ensureThoughtSignature(toolCall) {
-				changed = true
-			}
+			addDummyThoughtSignature(toolCall)
+			changed = true
 		}
 	}
 	return changed
@@ -89,13 +92,17 @@ func isAssistantRole(role any) bool {
 	return roleValue == "assistant" || roleValue == "model"
 }
 
-// Real provider signatures are preserved when present.
-func ensureThoughtSignature(toolCall map[string]any) bool {
+func hasThoughtSignature(raw any) bool {
+	toolCall, _ := raw.(map[string]any)
 	extraContent, _ := toolCall["extra_content"].(map[string]any)
 	google, _ := extraContent["google"].(map[string]any)
-	if signature, _ := google["thought_signature"].(string); signature != "" {
-		return false
-	}
+	signature, _ := google["thought_signature"].(string)
+	return signature != ""
+}
+
+func addDummyThoughtSignature(toolCall map[string]any) {
+	extraContent, _ := toolCall["extra_content"].(map[string]any)
+	google, _ := extraContent["google"].(map[string]any)
 	if extraContent == nil {
 		extraContent = map[string]any{}
 		toolCall["extra_content"] = extraContent
@@ -105,5 +112,4 @@ func ensureThoughtSignature(toolCall map[string]any) bool {
 		extraContent["google"] = google
 	}
 	google["thought_signature"] = DummyThoughtSignature
-	return true
 }

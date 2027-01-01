@@ -25,6 +25,10 @@ type ChatCompletionNewParamsWrapper struct {
 	// unmarshal but that must reach the upstream at the same path, such as
 	// the cache_control markers OpenRouter honors for Anthropic models.
 	PreservedFields []preservedJSONField `json:"-"`
+	// ToolCallExtraContent preserves the extra_content of tool calls, which
+	// the typed params drop on unmarshal. It is forwarded only to Google
+	// upstreams, which return thought signatures in it.
+	ToolCallExtraContent map[*openai.ChatCompletionMessageFunctionToolCallParam]json.RawMessage `json:"-"`
 }
 
 // preservedJSONField is a raw JSON value keyed by its gjson/sjson path
@@ -51,6 +55,16 @@ func (c *ChatCompletionNewParamsWrapper) UnmarshalJSON(raw []byte) error {
 		c.ExtraBody = json.RawMessage(extraBody.Raw)
 	}
 	c.PreservedFields = preservedCacheControlFields(raw)
+	c.ToolCallExtraContent = make(map[*openai.ChatCompletionMessageFunctionToolCallParam]json.RawMessage)
+	rawMessages := gjson.GetBytes(raw, "messages").Array()
+	for i := range min(len(rawMessages), len(c.Messages)) {
+		for j, toolCall := range c.Messages[i].GetToolCalls() {
+			extra := rawMessages[i].Get(fmt.Sprintf("tool_calls.%d.extra_content", j))
+			if toolCall.OfFunction != nil && extra.IsObject() {
+				c.ToolCallExtraContent[toolCall.OfFunction] = json.RawMessage(extra.Raw)
+			}
+		}
+	}
 
 	c.Stream = gjson.GetBytes(raw, "stream").Bool()
 	if c.Stream {

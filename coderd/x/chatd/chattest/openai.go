@@ -172,6 +172,8 @@ type OpenAIToolCall struct {
 	Type     string                 `json:"type,omitempty"`
 	Function OpenAIToolCallFunction `json:"function,omitempty"`
 	Index    int                    `json:"index"` // For streaming deltas
+	// ExtraContent is where Gemini returns thought signatures.
+	ExtraContent map[string]any `json:"extra_content,omitempty"`
 	// OmitIndex drops the index field from the encoded tool call to model
 	// providers such as Google's OpenAI-compatible endpoint that omit it.
 	// By default MarshalJSON always encodes index, as OpenAI does.
