@@ -35,7 +35,7 @@ func (i *interceptionBase) chatCompletionRequestBody() ([]byte, error) {
 			delete(payload, "reasoning_effort")
 		}
 	}
-	googleopenai.AddThoughtSignaturesToLatestTurn(payload)
+	googleopenai.AddThoughtSignatures(payload)
 	patched, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
