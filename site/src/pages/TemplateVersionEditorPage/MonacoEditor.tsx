@@ -1,9 +1,36 @@
 import Editor, { loader } from "@monaco-editor/react";
 import * as monaco from "monaco-editor";
+import EditorWorker from "monaco-editor/editor/editor.worker?worker";
+import CssWorker from "monaco-editor/language/css/css.worker?worker";
+import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
+import JsonWorker from "monaco-editor/language/json/json.worker?worker";
+import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import { useEffect } from "react";
 import { MONOSPACE_FONT_FAMILY } from "#/theme/constants";
 import { useTheme } from "#/theme/context";
 import { getMonacoTheme } from "#/theme/monaco";
+
+// Vite does not bundle Monaco's own `new URL(..., import.meta.url)` editor
+// worker reference, so build every worker with `?worker`. Monaco then calls
+// `getWorker` for every label, so the map covers the language workers too.
+const workersByLabel: Record<string, new () => Worker> = {
+	json: JsonWorker,
+	css: CssWorker,
+	scss: CssWorker,
+	less: CssWorker,
+	html: HtmlWorker,
+	handlebars: HtmlWorker,
+	razor: HtmlWorker,
+	typescript: TsWorker,
+	javascript: TsWorker,
+};
+
+globalThis.MonacoEnvironment = {
+	getWorker(_workerId, label) {
+		const LabelWorker = workersByLabel[label] ?? EditorWorker;
+		return new LabelWorker();
+	},
+};
 
 loader.config({ monaco });
 
