@@ -5083,6 +5083,26 @@ export const MockListeningPortsResponse: TypesGen.WorkspaceAgentListeningPortsRe
 		],
 	};
 
+export const MockListeningPortsWithVSCodeServer: TypesGen.WorkspaceAgentListeningPortsResponse =
+	{
+		ports: [
+			...MockListeningPortsResponse.ports,
+			{ process_name: "code-0123456789", network: "tcp", port: 33481 },
+			{
+				process_name: "code-0123456789abcdef0123456789abcdef01234567.exe",
+				network: "tcp",
+				port: 46371,
+			},
+			{
+				process_name: "code-89abcdef0123456789abcdef0123456789abcdef",
+				network: "tcp",
+				port: 49821,
+			},
+			{ process_name: "node", network: "tcp", port: 9000 },
+			{ process_name: "code-preview", network: "tcp", port: 9001 },
+		],
+	};
+
 export const MockSharedPortsResponse: TypesGen.WorkspaceAgentPortShares = {
 	shares: [
 		{

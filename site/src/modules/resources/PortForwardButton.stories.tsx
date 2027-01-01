@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
+import { workspacePortShares } from "#/api/queries/workspaceportsharing";
+import { agentListeningPorts } from "#/api/queries/workspaces";
 import {
-	MockListeningPortsResponse,
+	MockListeningPortsWithVSCodeServer,
 	MockSharedPortsResponse,
 	MockTemplate,
 	MockWorkspace,
@@ -29,11 +31,11 @@ export const Example: Story = {
 	parameters: {
 		queries: [
 			{
-				key: ["portForward", MockWorkspaceAgent.id],
-				data: MockListeningPortsResponse,
+				key: agentListeningPorts(MockWorkspaceAgent.id).queryKey,
+				data: MockListeningPortsWithVSCodeServer,
 			},
 			{
-				key: ["sharedPorts", MockWorkspace.id],
+				key: workspacePortShares(MockWorkspace.id).queryKey,
 				data: MockSharedPortsResponse,
 			},
 		],
