@@ -126,6 +126,8 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	require.NotNil(t, start.Cursor)
 	cursor := start.Cursor
 
+	// Each step waits on the cluster-wide xmin, which parallel tests can
+	// hold back, so each step gets its own deadline instead of sharing one.
 	t.Log("Step: only events of readable workspaces arrive")
 	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	insertBuildCompleted(ctx, t, db, ownerWS, mcpserver.WorkspaceBuildStatusFailed)
@@ -490,6 +492,9 @@ func TestMCPHTTP_ProducerEvents_BuildCompleted(t *testing.T) {
 		return data
 	}
 
+	// Each step waits on the cluster-wide xmin, which parallel tests can
+	// hold back, so each step gets its own deadline instead of sharing one.
+	// awaitBuildEvent reads ctx when it runs, so it uses the step's.
 	t.Log("Step: a successful build records succeeded")
 	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
