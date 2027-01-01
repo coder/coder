@@ -88,7 +88,7 @@ data "coder_parameter" "ides" {
     icon  = "/icon/code.svg"
   }
   option {
-    name  = "Cursor"
+    name  = "Grok Build"
     value = "cursor"
     icon  = "/icon/cursor.svg"
   }

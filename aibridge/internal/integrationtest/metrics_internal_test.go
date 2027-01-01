@@ -102,7 +102,7 @@ func TestMetrics_Interception(t *testing.T) {
 			expectModel:    "gpt-4o-mini",
 			expectRoute:    "/v1/responses",
 			expectProvider: config.ProviderOpenAI,
-			expectClient:   aibclient.Cursor,
+			expectClient:   aibclient.GrokBuild,
 		},
 		{
 			name:           "oai_responses_blocking_error",

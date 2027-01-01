@@ -376,10 +376,10 @@ Every `coderd` replica exports the full set of `coderd_insights_*` series, each 
 `coderd_insights_applications_usage_seconds` reports app usage per template over the last five minutes.
 The `connection_method` label distinguishes template apps from built-in apps:
 
-| `connection_method`                          | Apps                                                               | `slug`            | `display_name`                                                                                                      |
-|----------------------------------------------|--------------------------------------------------------------------|-------------------|---------------------------------------------------------------------------------------------------------------------|
-| `workspace_app`                              | Apps defined in the template, opened through Coder                 | Slug or port      | The app's display name                                                                                              |
-| `ssh`, `reconnecting_pty`, `port_forwarding` | Built-in apps that connect through the agent, such as desktop IDEs | Reported app name | Registered name, such as `Cursor`; `Unknown` for `unknown`, `Other apps` for `overflow`, and otherwise the app name |
+| `connection_method`                          | Apps                                                               | `slug`            | `display_name`                                                                                                          |
+|----------------------------------------------|--------------------------------------------------------------------|-------------------|-------------------------------------------------------------------------------------------------------------------------|
+| `workspace_app`                              | Apps defined in the template, opened through Coder                 | Slug or port      | The app's display name                                                                                                  |
+| `ssh`, `reconnecting_pty`, `port_forwarding` | Built-in apps that connect through the agent, such as desktop IDEs | Reported app name | Registered name, such as `Grok Build`; `Unknown` for `unknown`, `Other apps` for `overflow`, and otherwise the app name |
 
 A template app can share a slug with a built-in app, such as `vscode`, so identify an app by `connection_method` and `slug`.
 `display_name` can change between releases.

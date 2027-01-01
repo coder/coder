@@ -244,12 +244,12 @@ func (*RootCmd) mcpConfigureCursor() *serpent.Command {
 	var project bool
 	cmd := &serpent.Command{
 		Use:   "cursor",
-		Short: "Configure Cursor to use Coder MCP.",
+		Short: "Configure Grok Build (formerly Cursor) to use Coder MCP.",
 		Options: serpent.OptionSet{
 			serpent.Option{
 				Flag:        "project",
 				Env:         "CODER_MCP_CURSOR_PROJECT",
-				Description: "Use to configure a local project to use the Cursor MCP.",
+				Description: "Use to configure a local project to use the Grok Build MCP.",
 				Value:       serpent.BoolOf(&project),
 			},
 		},
