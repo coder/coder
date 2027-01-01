@@ -45,6 +45,7 @@ type terraformProxy struct {
 	fsHandler  http.Handler
 	httpClient *http.Client
 	mutex      *sync.Mutex
+	archives   int
 }
 
 // Simple cached proxy for terraform files.
@@ -85,6 +86,9 @@ func (p *terraformProxy) handleGet(w http.ResponseWriter, r *http.Request) {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 
+	if strings.HasSuffix(r.URL.Path, ".zip") {
+		p.archives++
+	}
 	filename := uriToFilename(*r.URL)
 	path := filepath.Join(p.cacheRoot, filename)
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
@@ -132,16 +136,18 @@ func TestInstall(t *testing.T) {
 		require.NoError(t, proxy.srv.Close())
 	})
 
-	// Install spins off 8 installs with Version and waits for them all
-	// to complete. The locking mechanism within Install should
-	// prevent multiple binaries from being installed, so the function
-	// should perform like a single install.
-	install := func(version *version.Version) string {
+	// Run one caller requesting want alongside seven requesting the
+	// pinned version. All eight contend for the same installation.
+	install := func(want *version.Version) string {
 		var wg sync.WaitGroup
 		paths := make(chan string, 8)
-		for i := 0; i < 8; i++ {
+		for i := range 8 {
+			requested := terraform.TerraformVersion
+			if i == 0 {
+				requested = want
+			}
 			wg.Go(func() {
-				p, err := terraform.Install(ctx, log, false, dir, version, "http://"+proxy.listener.Addr().String())
+				p, err := terraform.Install(ctx, log, false, dir, requested, "http://"+proxy.listener.Addr().String())
 				assert.NoError(t, err)
 				paths <- p
 			})
@@ -181,8 +187,15 @@ func TestInstall(t *testing.T) {
 	// Sanity-check
 	require.NotEqual(t, version2.String(), version1.String())
 
+	// Install compares against the requested version but always downloads
+	// the pinned one. Eight mismatches would force eight identical installs.
 	install(version2)
 
 	modTime3 := checkBinModTime()
 	require.Greater(t, modTime3, modTime2)
+
+	// Only the initial install and the mismatched request need an archive.
+	proxy.mutex.Lock()
+	defer proxy.mutex.Unlock()
+	require.Equal(t, 2, proxy.archives)
 }
