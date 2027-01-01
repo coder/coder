@@ -251,7 +251,7 @@ func createDatabaseFromTemplate(t TBSubset, connParams ConnectionParams, db *sql
 
 	emptyTemplateDBName := templateDBName == ""
 	if emptyTemplateDBName {
-		templateDBName = fmt.Sprintf("tpl_%s", migrations.GetMigrationsHash()[:32])
+		templateDBName = defaultTemplateName()
 	}
 	err := copyDatabaseFromTemplate(t, db, newDBName, templateDBName)
 	if err == nil {
