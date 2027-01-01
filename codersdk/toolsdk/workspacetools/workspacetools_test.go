@@ -3,7 +3,6 @@ package workspacetools_test
 import (
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -202,14 +201,40 @@ func TestProcessOutput(t *testing.T) {
 func TestExitedResultTruncatesOutput(t *testing.T) {
 	t.Parallel()
 
-	// A 3-byte character straddles the limit, so the cut must drop it
-	// rather than leave invalid UTF-8.
-	output := strings.Repeat("x", workspacetools.MaxOutputBytes-1) + "☃"
+	// A 3-byte character straddles each cut, so both must be dropped rather
+	// than leave invalid UTF-8.
+	const half = workspacetools.MaxOutputBytes / 2
+	output := strings.Repeat("x", half-4) + "☃☃" + strings.Repeat("y", half+1)
 	res := workspacetools.ExitedResult(workspacesdk.ProcessOutputResponse{Output: output, ExitCode: ptr.Ref(3)})
 	assert.False(t, res.Success)
 	assert.Equal(t, 3, res.ExitCode)
-	assert.LessOrEqual(t, len(res.Output), workspacetools.MaxOutputBytes)
-	assert.True(t, utf8.ValidString(res.Output))
+	assert.Equal(t, strings.Repeat("x", half-4)+strings.Repeat("y", half+1), res.Output)
+}
+
+func TestExitedResultKeepsEndOfOutput(t *testing.T) {
+	t.Parallel()
+
+	// Older agents return 16 KiB from each end plus the marker between
+	// them, which exceeds the limit.
+	const half = workspacetools.MaxOutputBytes / 2
+	const marker = "\n\n... [omitted 100 bytes] ...\n\n"
+	tail := strings.Repeat("t", half-len("FAIL")) + "FAIL"
+	res := workspacetools.ExitedResult(workspacesdk.ProcessOutputResponse{
+		Output: strings.Repeat("h", half) + marker + tail,
+	})
+	assert.Len(t, res.Output, workspacetools.MaxOutputBytes)
+	assert.True(t, strings.HasSuffix(res.Output, marker+tail))
+}
+
+func TestExitedResultKeepsStartOfLongOutput(t *testing.T) {
+	t.Parallel()
+
+	res := workspacetools.ExitedResult(workspacesdk.ProcessOutputResponse{
+		Output: "START" + strings.Repeat("x", 3*workspacetools.MaxOutputBytes) + "FAIL",
+	})
+	assert.Len(t, res.Output, workspacetools.MaxOutputBytes)
+	assert.True(t, strings.HasPrefix(res.Output, "START"))
+	assert.True(t, strings.HasSuffix(res.Output, "FAIL"))
 }
 
 func TestValidateFileEdits(t *testing.T) {

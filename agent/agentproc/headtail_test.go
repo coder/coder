@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/agent/agentproc"
+	"github.com/coder/coder/v2/codersdk/toolsdk/workspacetools"
 )
 
 func TestHeadTailBuffer_EmptyBuffer(t *testing.T) {
@@ -82,9 +83,21 @@ func TestHeadTailBuffer_HeadPlusTailNoOmission(t *testing.T) {
 	require.NotNil(t, info)
 	require.Equal(t, 0, info.OmittedBytes)
 	require.Equal(t, "head_tail", info.Strategy)
-	// The output should contain both head and tail.
-	require.Contains(t, out, "0123456789")
-	require.Contains(t, out, "abcdefghij")
+	require.Equal(t, data, out)
+}
+
+func TestHeadTailBuffer_DefaultSizeFitsModelLimit(t *testing.T) {
+	t.Parallel()
+
+	const ending = "\nFAIL: the last line explains the failure"
+	buf := agentproc.NewHeadTailBuffer()
+	_, err := buf.Write([]byte(strings.Repeat("passing test\n", 10_000) + ending))
+	require.NoError(t, err)
+
+	out, info := buf.Output()
+	require.NotNil(t, info)
+	require.LessOrEqual(t, len(out), workspacetools.MaxOutputBytes)
+	require.True(t, strings.HasSuffix(out, ending))
 }
 
 func TestHeadTailBuffer_LargeOutputTruncation(t *testing.T) {
@@ -146,18 +159,25 @@ func TestHeadTailBuffer_MultiMBStaysBounded(t *testing.T) {
 func TestHeadTailBuffer_LongLineTruncation(t *testing.T) {
 	t.Parallel()
 
-	buf := agentproc.NewHeadTailBuffer()
+	for name, buf := range map[string]*agentproc.HeadTailBuffer{
+		"InHead":            agentproc.NewHeadTailBuffer(),
+		"AcrossHeadAndTail": agentproc.NewHeadTailBufferSized(1000, 5000),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	// Write a line longer than MaxLineLength.
-	longLine := strings.Repeat("m", agentproc.MaxLineLength+500)
-	_, err := buf.Write([]byte(longLine + "\n"))
-	require.NoError(t, err)
+			// Write a line longer than MaxLineLength.
+			longLine := strings.Repeat("m", agentproc.MaxLineLength+500)
+			_, err := buf.Write([]byte(longLine + "\n"))
+			require.NoError(t, err)
 
-	out, _ := buf.Output()
-	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	require.Len(t, lines, 1)
-	require.LessOrEqual(t, len(lines[0]), agentproc.MaxLineLength)
-	require.True(t, strings.HasSuffix(lines[0], "... [truncated]"))
+			out, _ := buf.Output()
+			lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+			require.Len(t, lines, 1)
+			require.LessOrEqual(t, len(lines[0]), agentproc.MaxLineLength)
+			require.True(t, strings.HasSuffix(lines[0], "... [truncated]"))
+		})
+	}
 }
 
 func TestHeadTailBuffer_LongLineInTail(t *testing.T) {
