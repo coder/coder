@@ -1294,9 +1294,9 @@
 							"path": "./admin/users/password-auth.md"
 						},
 						{
-							"title": "Headless authentication",
-							"description": "Create and manage headless service accounts for automated systems and API integrations.",
-							"path": "./admin/users/headless-auth.md",
+							"title": "Service accounts",
+							"description": "Create and manage service accounts for automated systems and API integrations.",
+							"path": "./admin/users/service-accounts.md",
 							"state": ["premium"]
 						},
 						{

@@ -12,7 +12,7 @@ This workflow makes sure your templates are validated, tested, and promoted seam
 
 - Install and configure Coder CLI in your environment.
 - Install Terraform CLI in your CI environment.
-- Create a [headless user](../admin/users/headless-auth.md) with the [user roles and permissions](../admin/users/groups-roles.md#roles) to manage templates and run workspaces.
+- Create a [headless user](../admin/users/service-accounts.md) with the [user roles and permissions](../admin/users/groups-roles.md#roles) to manage templates and run workspaces.
 
 <a id="creating-the-headless-user"></a>
 
@@ -20,7 +20,7 @@ This workflow makes sure your templates are validated, tested, and promoted seam
 
 > [!WARNING]
 > Creating users with `--login-type none` is deprecated.
-> For [Premium](https://coder.com/pricing) deployments, use [service accounts](../admin/users/headless-auth.md) instead.
+> For [Premium](https://coder.com/pricing) deployments, use [service accounts](../admin/users/service-accounts.md) instead.
 > For open source software (OSS) deployments, use a regular account with password, GitHub, or OpenID Connect (OIDC) authentication.
 
 For Premium deployments, create a service account:
