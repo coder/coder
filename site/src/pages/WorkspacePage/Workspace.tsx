@@ -246,6 +246,11 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 												workspace={workspace}
 												template={template}
 												onUpdateAgent={handleUpdate} // On updating the workspace the agent version is also updated
+												onRestartWorkspace={
+													permissions.updateWorkspace && workspaceRunning
+														? () => handleRestart()
+														: undefined
+												}
 											/>
 										))}
 
