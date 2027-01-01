@@ -1,0 +1,316 @@
+// Package scenario runs a whole coderd in a test, with a scripted model
+// provider and a fake Terraform provisioner in place of the two outside
+// systems. A test seeds users and templates, scripts the model and the
+// provisioner, acts as a user, then checks the result with conditions. Every
+// fake writes to one timeline, which is printed when the test fails.
+package scenario
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/coderd"
+	"github.com/coder/coder/v2/coderd/aibridgedtest"
+	"github.com/coder/coder/v2/coderd/audit"
+	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/x/chatd"
+	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
+)
+
+const recordTest = "test"
+
+// Scenario is one running coderd with its fakes.
+type Scenario struct {
+	t testing.TB
+
+	Recorder    *Recorder
+	Model       *Model
+	Provisioner *Provisioner
+	Auditor     *audit.MockAuditor
+
+	API   *coderd.API
+	Owner *User
+	OrgID uuid.UUID
+
+	chatModel codersdk.ChatModel
+}
+
+// User is a signed-in user of the scenario's coderd.
+type User struct {
+	codersdk.User
+	Client *codersdk.Client
+	Chats  *codersdk.ExperimentalClient
+}
+
+// New starts coderd, the scripted model and the fake provisioner, and makes
+// the scripted model the default chat model. Options are changed with
+// mutators before the server starts.
+func New(t testing.TB, mutators ...func(*coderdtest.Options)) *Scenario {
+	t.Helper()
+
+	rec := NewRecorder()
+	// Registered first so it runs last, after every fake has stopped.
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("scenario timeline:\n%s", rec.String())
+		}
+	})
+
+	auditor := audit.NewMock()
+	opts := &coderdtest.Options{
+		DeploymentValues: coderdtest.DeploymentValues(t),
+		Auditor:          auditor,
+	}
+	for _, mutate := range mutators {
+		mutate(opts)
+	}
+	// The built-in test daemon serves the echo provisioner. The scenario
+	// registers its own daemon for Terraform jobs instead.
+	opts.IncludeProvisionerDaemon = false
+
+	client, _, api := coderdtest.NewWithAPI(t, opts)
+	aibridgedtest.StartTestAIBridgeDaemon(t.Context(), t, api, nil)
+	first := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	ownerUser, err := client.User(ctx, codersdk.Me)
+	require.NoError(t, err)
+
+	s := &Scenario{
+		t:        t,
+		Recorder: rec,
+		Auditor:  auditor,
+		API:      api,
+		OrgID:    first.OrganizationID,
+		Owner: &User{
+			User:   ownerUser,
+			Client: client,
+			Chats:  codersdk.NewExperimentalClient(client),
+		},
+	}
+	s.Provisioner = startProvisioner(t, api, rec)
+	s.Model = startModel(t, rec)
+	s.chatModel = coderdtest.CreateOpenAICompatChatModel(t, s.Owner.Chats, s.Model.URL)
+	return s
+}
+
+// User creates a member of the scenario's organization with the given roles.
+func (s *Scenario) User(roles ...rbac.RoleIdentifier) *User {
+	s.t.Helper()
+	client, user := coderdtest.CreateAnotherUser(s.t, s.Owner.Client, s.OrgID, roles...)
+	s.Recorder.Record(recordTest, "user %s created", user.Username)
+	return &User{
+		User:   user,
+		Client: client,
+		Chats:  codersdk.NewExperimentalClient(client),
+	}
+}
+
+// TemplateAdmin creates a user who can manage every template.
+func (s *Scenario) TemplateAdmin() *User {
+	s.t.Helper()
+	return s.User(rbac.RoleTemplateAdmin())
+}
+
+// ImportVersion uploads the files and starts a Terraform import job for
+// them. It does not wait for the job. A nil templateID makes the first
+// version of a template that does not exist yet.
+func (s *Scenario) ImportVersion(u *User, templateID uuid.UUID, files map[string]string) codersdk.TemplateVersion {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+
+	file, err := u.Client.Upload(ctx, codersdk.ContentTypeTar, bytes.NewReader(testutil.CreateTar(s.t, files)))
+	require.NoError(s.t, err)
+	version, err := u.Client.CreateTemplateVersion(ctx, s.OrgID, codersdk.CreateTemplateVersionRequest{
+		TemplateID:    templateID,
+		StorageMethod: codersdk.ProvisionerStorageMethodFile,
+		FileID:        file.ID,
+		Provisioner:   codersdk.ProvisionerTypeTerraform,
+	})
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "%s started import of version %s", u.Username, version.ID)
+	return version
+}
+
+// Template creates a template whose first version holds the given files.
+func (s *Scenario) Template(u *User, files map[string]string) codersdk.Template {
+	s.t.Helper()
+	version := s.ImportVersion(u, uuid.Nil, files)
+	s.Await(s.VersionJobIs(version.ID, codersdk.ProvisionerJobSucceeded))
+	template := coderdtest.CreateTemplate(s.t, u.Client, s.OrgID, version.ID)
+	s.Recorder.Record(recordTest, "%s created template %s", u.Username, template.Name)
+	return template
+}
+
+// StartChat sends the first prompt of a new chat as the user.
+func (s *Scenario) StartChat(u *User, prompt string) codersdk.Chat {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	chat, err := u.Chats.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: s.OrgID,
+		ModelConfigID:  &s.chatModel.ID,
+		Content: []codersdk.ChatInputPart{{
+			Type: codersdk.ChatInputPartTypeText,
+			Text: prompt,
+		}},
+	})
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "%s started chat %s: %q", u.Username, chat.ID, shorten(prompt))
+	return chat
+}
+
+// AwaitTurnEnded waits until the chat has answered the newest prompt and
+// stopped working.
+func (s *Scenario) AwaitTurnEnded(chatID uuid.UUID) {
+	s.t.Helper()
+	// Several scenarios run in parallel, each with its own server. Under the
+	// race detector one turn can take longer than the usual test timeout.
+	ctx := testutil.Context(s.t, testutil.WaitSuperLong)
+	var status codersdk.ChatStatus
+	ok := testutil.Eventually(ctx, s.t, func(ctx context.Context) bool {
+		chat, err := s.Owner.Chats.GetChat(ctx, chatID)
+		if err != nil {
+			return false
+		}
+		status = chat.Status
+		if status == codersdk.ChatStatusRunning || status == codersdk.ChatStatusInterrupting {
+			return false
+		}
+		// A chat that has not started its turn is not running either, so
+		// the status alone cannot tell the two apart. A turn that ran left
+		// a message after the user's prompt.
+		messages, err := s.Owner.Chats.GetChatMessages(ctx, chatID, nil)
+		if err != nil || len(messages.Messages) == 0 {
+			return false
+		}
+		newest := messages.Messages[0]
+		for _, message := range messages.Messages {
+			if message.ID > newest.ID {
+				newest = message
+			}
+		}
+		return newest.Role != codersdk.ChatMessageRoleUser
+	}, testutil.IntervalFast)
+	require.True(s.t, ok, "chat %s did not end its turn, status %q", chatID, status)
+	require.NoError(s.t, chatd.WaitUntilIdleForTest(ctx, s.API.ChatDaemon()))
+	s.Recorder.Record(recordTest, "chat %s turn ended with status %s", chatID, status)
+}
+
+// Condition is one check on the state of the scenario. It returns nil when
+// the state is as expected and an error that says what differs otherwise.
+type Condition func(ctx context.Context) error
+
+// Assert checks each condition once.
+func (s *Scenario) Assert(conditions ...Condition) {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	for _, condition := range conditions {
+		require.NoError(s.t, condition(ctx))
+	}
+}
+
+// Await checks each condition again and again until it holds.
+func (s *Scenario) Await(conditions ...Condition) {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	for _, condition := range conditions {
+		var last error
+		ok := testutil.Eventually(ctx, s.t, func(ctx context.Context) bool {
+			last = condition(ctx)
+			return last == nil
+		}, testutil.IntervalFast)
+		if !ok {
+			require.NoError(s.t, last, "condition did not hold in time")
+		}
+	}
+}
+
+// VersionJobIs holds when the version's import job has the given status.
+func (s *Scenario) VersionJobIs(versionID uuid.UUID, status codersdk.ProvisionerJobStatus) Condition {
+	return func(ctx context.Context) error {
+		version, err := s.Owner.Client.TemplateVersion(ctx, versionID)
+		if err != nil {
+			return err
+		}
+		if version.Job.Status != status {
+			return xerrors.Errorf("version %s job is %q (error %q), want %q",
+				versionID, version.Job.Status, version.Job.Error, status)
+		}
+		return nil
+	}
+}
+
+// VersionJobFailedWith holds when the version's import job failed and its
+// error contains the text.
+func (s *Scenario) VersionJobFailedWith(versionID uuid.UUID, text string) Condition {
+	return func(ctx context.Context) error {
+		if err := s.VersionJobIs(versionID, codersdk.ProvisionerJobFailed)(ctx); err != nil {
+			return err
+		}
+		version, err := s.Owner.Client.TemplateVersion(ctx, versionID)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(version.Job.Error, text) {
+			return xerrors.Errorf("version %s job error is %q, want it to contain %q",
+				versionID, version.Job.Error, text)
+		}
+		return nil
+	}
+}
+
+// ChatRanTool holds when the chat has a result for a call to the named tool
+// and the result is not an error.
+func (*Scenario) ChatRanTool(u *User, chatID uuid.UUID, tool string) Condition {
+	return func(ctx context.Context) error {
+		messages, err := u.Chats.GetChatMessages(ctx, chatID, nil)
+		if err != nil {
+			return err
+		}
+		for _, message := range messages.Messages {
+			for _, part := range message.Content {
+				if part.Type != codersdk.ChatMessagePartTypeToolResult || part.ToolName != tool {
+					continue
+				}
+				if part.IsError {
+					return xerrors.Errorf("chat %s: tool %q returned an error: %s", chatID, tool, part.Result)
+				}
+				return nil
+			}
+		}
+		return xerrors.Errorf("chat %s has no result for tool %q", chatID, tool)
+	}
+}
+
+// ChatLastReplyIs holds when the newest assistant text in the chat is the
+// given text.
+func (*Scenario) ChatLastReplyIs(u *User, chatID uuid.UUID, text string) Condition {
+	return func(ctx context.Context) error {
+		messages, err := u.Chats.GetChatMessages(ctx, chatID, nil)
+		if err != nil {
+			return err
+		}
+		last := ""
+		for _, message := range messages.Messages {
+			if message.Role != codersdk.ChatMessageRoleAssistant {
+				continue
+			}
+			for _, part := range message.Content {
+				if part.Type == codersdk.ChatMessagePartTypeText {
+					last = part.Text
+				}
+			}
+		}
+		if last != text {
+			return xerrors.Errorf("chat %s: last reply is %q, want %q", chatID, last, text)
+		}
+		return nil
+	}
+}
