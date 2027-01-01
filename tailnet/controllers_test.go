@@ -545,6 +545,159 @@ func coordinationTest(
 	require.Equal(t, 1, fConn.setAllPeersLostCalls)
 }
 
+func TestAgentCoordinationController_ReadyForHandshakeAwaitsHomeDERP(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T) (
+		context.Context, tailnet.CloserWaiter, *homeDERPCoordinatee,
+		chan *proto.CoordinateRequest, func(id uuid.UUID, kind proto.CoordinateResponse_PeerUpdate_Kind),
+		func(),
+	) {
+		ctx := testutil.Context(t, testutil.WaitShort)
+		logger := testutil.Logger(t)
+		agentID := uuid.UUID{2}
+		mCoord := tailnettest.NewMockCoordinator(gomock.NewController(t))
+		reqs := make(chan *proto.CoordinateRequest, 100)
+		resps := make(chan *proto.CoordinateResponse, 100)
+		auth := tailnet.AgentCoordinateeAuth{ID: agentID}
+		mCoord.EXPECT().Coordinate(gomock.Any(), agentID, gomock.Any(), auth).
+			Times(1).Return(reqs, resps)
+		fConn := &homeDERPCoordinatee{
+			awaiting: make(chan context.Context, 10),
+			ready:    make(chan bool),
+		}
+		ctrl := tailnet.NewAgentCoordinationController(logger, fConn)
+		uut := ctrl.New(tailnet.NewInMemoryCoordinatorClient(logger, agentID, auth, mCoord))
+		t.Cleanup(func() { _ = uut.Close(context.Background()) })
+
+		sent := 0
+		send := func(id uuid.UUID, kind proto.CoordinateResponse_PeerUpdate_Kind) {
+			sent++
+			update := &proto.CoordinateResponse_PeerUpdate{Id: id[:], Kind: kind}
+			if kind == proto.CoordinateResponse_PeerUpdate_NODE {
+				nk, err := key.NewNode().Public().MarshalBinary()
+				require.NoError(t, err)
+				dk, err := key.NewDisco().Public().MarshalText()
+				require.NoError(t, err)
+				update.Node = &proto.Node{Id: 3, Key: nk, Disco: string(dk)}
+			}
+			testutil.RequireSend(ctx, t, resps, &proto.CoordinateResponse{
+				PeerUpdates: []*proto.CoordinateResponse_PeerUpdate{update},
+			})
+		}
+		// flush waits until the coordination has fully processed every response
+		// sent so far, including queueing their acks. It sends an empty
+		// response and waits for it to reach UpdatePeers: responses are
+		// processed in order, so the earlier ones are done.
+		flush := func() {
+			sent++
+			testutil.RequireSend(ctx, t, resps, &proto.CoordinateResponse{})
+			require.Eventually(t, func() bool {
+				fConn.Lock()
+				defer fConn.Unlock()
+				return len(fConn.updates) == sent
+			}, testutil.WaitShort, testutil.IntervalFast)
+		}
+		return ctx, uut, fConn, reqs, send, flush
+	}
+
+	t.Run("SendsOnceReady", func(t *testing.T) {
+		t.Parallel()
+		ctx, uut, fConn, reqs, send, flush := setup(t)
+		sendNode := func(id uuid.UUID) { send(id, proto.CoordinateResponse_PeerUpdate_NODE) }
+		client1, client2, client3 := uuid.UUID{1}, uuid.UUID{3}, uuid.UUID{4}
+
+		sendNode(client1)
+		testutil.TryReceive(ctx, t, fConn.awaiting)
+		// Peer updates are applied while the acks wait for home DERP.
+		sendNode(client2)
+		sendNode(client3)
+		flush()
+		require.Empty(t, reqs, "ready for handshake sent before home DERP was ready")
+
+		// Acks are sent in order, one request per response.
+		testutil.RequireSend(ctx, t, fConn.ready, true)
+		for _, id := range []uuid.UUID{client1, client2, client3} {
+			req := testutil.TryReceive(ctx, t, reqs)
+			require.Equal(t, [][]byte{id[:]}, ackIDs(req))
+		}
+
+		// Later acks do not wait again.
+		client4 := uuid.UUID{5}
+		sendNode(client4)
+		req := testutil.TryReceive(ctx, t, reqs)
+		require.Equal(t, [][]byte{client4[:]}, ackIDs(req))
+		require.Empty(t, fConn.awaiting, "waited for home DERP more than once")
+
+		go uut.Close(ctx)
+		req = testutil.TryReceive(ctx, t, reqs)
+		require.NotNil(t, req.GetDisconnect())
+	})
+
+	// A coordinator answers an ack for a peer that has gone with an error, and
+	// the enterprise coordinator used to drop the rest of the request with it,
+	// so acks for peers that leave while we wait must not be sent.
+	t.Run("DropsAcksForGonePeers", func(t *testing.T) {
+		t.Parallel()
+		ctx, uut, fConn, reqs, send, flush := setup(t)
+		clientA, clientB, clientC := uuid.UUID{1}, uuid.UUID{3}, uuid.UUID{4}
+
+		send(clientA, proto.CoordinateResponse_PeerUpdate_NODE)
+		testutil.TryReceive(ctx, t, fConn.awaiting)
+		send(clientB, proto.CoordinateResponse_PeerUpdate_NODE)
+		send(clientC, proto.CoordinateResponse_PeerUpdate_NODE)
+		send(clientA, proto.CoordinateResponse_PeerUpdate_DISCONNECTED)
+		send(clientC, proto.CoordinateResponse_PeerUpdate_LOST)
+		flush()
+
+		testutil.RequireSend(ctx, t, fConn.ready, true)
+		req := testutil.TryReceive(ctx, t, reqs)
+		require.Equal(t, [][]byte{clientB[:]}, ackIDs(req))
+
+		go uut.Close(ctx)
+		req = testutil.TryReceive(ctx, t, reqs)
+		require.NotNil(t, req.GetDisconnect(), "unexpected request %v", req)
+	})
+
+	t.Run("CloseWhileWaiting", func(t *testing.T) {
+		t.Parallel()
+		ctx, uut, fConn, reqs, send, _ := setup(t)
+
+		send(uuid.UUID{1}, proto.CoordinateResponse_PeerUpdate_NODE)
+		awaitCtx := testutil.TryReceive(ctx, t, fConn.awaiting)
+		go uut.Close(ctx)
+		req := testutil.TryReceive(ctx, t, reqs)
+		require.NotNil(t, req.GetDisconnect())
+		testutil.TryReceive(ctx, t, awaitCtx.Done())
+	})
+}
+
+func ackIDs(req *proto.CoordinateRequest) [][]byte {
+	var ids [][]byte
+	for _, rfh := range req.GetReadyForHandshake() {
+		ids = append(ids, rfh.GetId())
+	}
+	return ids
+}
+
+// homeDERPCoordinatee is a fakeCoordinatee whose home DERP connection becomes
+// ready when the test sends to ready.
+type homeDERPCoordinatee struct {
+	fakeCoordinatee
+	awaiting chan context.Context
+	ready    chan bool
+}
+
+func (f *homeDERPCoordinatee) AwaitHomeDERP(ctx context.Context) bool {
+	f.awaiting <- ctx
+	select {
+	case r := <-f.ready:
+		return r
+	case <-ctx.Done():
+		return false
+	}
+}
+
 type fakeCoordinatee struct {
 	sync.Mutex
 	callback             func(*tailnet.Node)

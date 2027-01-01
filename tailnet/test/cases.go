@@ -83,6 +83,16 @@ func ReadyForHandshakeNoPermissionTest(ctx context.Context, t *testing.T, coordi
 
 	p2.ReadyForHandshake(p1.ID)
 	p2.AssertEventuallyGetsError(fmt.Sprintf("you do not share a tunnel with %q", p1.ID.String()))
+
+	// An ack for a peer without a tunnel must not stop acks for other peers in
+	// the same request.
+	p3 := NewPeer(ctx, t, coordinator, "p3")
+	defer p3.Close(ctx)
+	p3.AddTunnel(p2.ID)
+	p3.UpdateDERP(3)
+	p2.AssertEventuallyHasDERP(p3.ID, 3)
+	p2.ReadyForHandshake(p1.ID, p3.ID)
+	p3.AssertEventuallyReadyForHandshake(p2.ID)
 }
 
 type policyRefusingAuthorizer struct {

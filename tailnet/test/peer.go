@@ -137,12 +137,16 @@ func (p *Peer) UpdateNode(node *proto.Node) {
 	}
 }
 
-func (p *Peer) ReadyForHandshake(peer uuid.UUID) {
+// ReadyForHandshake sends one request with a READY_FOR_HANDSHAKE ack for each
+// of the peers.
+func (p *Peer) ReadyForHandshake(peers ...uuid.UUID) {
 	p.t.Helper()
 
-	req := &proto.CoordinateRequest{ReadyForHandshake: []*proto.CoordinateRequest_ReadyForHandshake{{
-		Id: peer[:],
-	}}}
+	req := &proto.CoordinateRequest{}
+	for _, peer := range peers {
+		req.ReadyForHandshake = append(req.ReadyForHandshake,
+			&proto.CoordinateRequest_ReadyForHandshake{Id: peer[:]})
+	}
 	select {
 	case <-p.ctx.Done():
 		p.t.Errorf("timeout sending ready for handshake for %s", p.name)

@@ -236,7 +236,9 @@ func (c *connIO) handleRequest(req *proto.CoordinateRequest) error {
 				_ = c.Enqueue(&proto.CoordinateResponse{
 					Error: fmt.Sprintf("%s: you do not share a tunnel with %q", agpl.ReadyForHandshakeError, dst.String()),
 				})
-				return nil
+				// Keep processing the rest of the acks, as the AGPL coordinator
+				// does. The source may have disconnected before we got the ack.
+				continue
 			}
 
 			if err := agpl.SendCtx(c.coordCtx, c.rfhs, readyForHandshake{
