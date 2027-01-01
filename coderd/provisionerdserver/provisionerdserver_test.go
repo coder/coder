@@ -655,8 +655,9 @@ func TestAcquireJob(t *testing.T) {
 					build = dbgen.WorkspaceBuild(t, db, build)
 				}
 
-				startPublished := make(chan struct{})
-				var closed bool
+				// Every acquired workspace build publishes one state change
+				// event. The CLAIM stage acquires two start builds.
+				startPublished := make(chan struct{}, 2)
 				closeStartSubscribe, err := ps.SubscribeWithErr(wspubsub.WorkspaceEventChannel(workspace.OwnerID),
 					wspubsub.HandleWorkspaceEvent(
 						func(_ context.Context, e wspubsub.WorkspaceEvent, err error) {
@@ -664,9 +665,9 @@ func TestAcquireJob(t *testing.T) {
 								return
 							}
 							if e.Kind == wspubsub.WorkspaceEventKindStateChange && e.WorkspaceID == workspace.ID {
-								if !closed {
-									close(startPublished)
-									closed = true
+								select {
+								case startPublished <- struct{}{}:
+								default:
 								}
 							}
 						}))
@@ -674,6 +675,7 @@ func TestAcquireJob(t *testing.T) {
 				defer closeStartSubscribe()
 
 				var job *proto.AcquiredJob
+				var startBuilds int
 
 				for {
 					// Grab jobs until we find the workspace build job. There is also
@@ -681,6 +683,7 @@ func TestAcquireJob(t *testing.T) {
 					job, err = tc.acquire(ctx, srv)
 					require.NoError(t, err)
 					if job, ok := job.Type.(*proto.AcquiredJob_WorkspaceBuild_); ok {
+						startBuilds++
 						// In the case of a prebuild claim, there is a second build, which is the
 						// one that we're interested in.
 						if prebuiltWorkspaceBuildStage == sdkproto.PrebuiltWorkspaceBuildStage_CLAIM &&
@@ -691,7 +694,11 @@ func TestAcquireJob(t *testing.T) {
 					}
 				}
 
-				<-startPublished
+				// Wait for the event of every start build so that none of them
+				// reaches the stop listener below.
+				for range startBuilds {
+					testutil.RequireReceive(ctx, t, startPublished)
+				}
 
 				if wk, ok := job.Type.(*proto.AcquiredJob_WorkspaceBuild_); ok {
 					slices.SortFunc(wk.WorkspaceBuild.Metadata.WorkspaceOwnerRbacRoles, func(a, b *sdkproto.Role) int {
@@ -818,7 +825,7 @@ func TestAcquireJob(t *testing.T) {
 				_, ok := job.Type.(*proto.AcquiredJob_WorkspaceBuild_)
 				require.True(t, ok, "acquired job not a workspace build?")
 
-				<-stopPublished
+				testutil.TryReceive(ctx, t, stopPublished)
 
 				// Validate that a session token is deleted during a stop job.
 				sessionToken = job.Type.(*proto.AcquiredJob_WorkspaceBuild_).WorkspaceBuild.Metadata.WorkspaceOwnerSessionToken
