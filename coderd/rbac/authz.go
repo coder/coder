@@ -305,6 +305,10 @@ type RegoAuthorizer struct {
 	query        rego.PreparedEvalQuery
 	partialQuery rego.PreparedPartialQuery
 
+	// unconditional stores only inputs for which the embedded policy allowed
+	// every object. A nil cache keeps NewAuthorizer uncached.
+	unconditional *tlru.Cache[int, preparedGrant]
+
 	authorizeHist *prometheus.HistogramVec
 	prepareHist   prometheus.Histogram
 
@@ -325,18 +329,49 @@ var (
 	partialQuery rego.PreparedPartialQuery
 )
 
-// NewCachingAuthorizer returns a new RegoAuthorizer that supports context based
-// caching. To utilize the caching, the context passed to Authorize() must be
-// created with 'WithCacheCtx(ctx)'.
+// NewCachingAuthorizer caches direct decisions and unconditional preparations.
 func NewCachingAuthorizer(registry prometheus.Registerer) Authorizer {
-	return Cacher(NewAuthorizer(registry))
+	return Cacher(newCachingRegoAuthorizer(registry, false))
 }
 
 // NewStrictCachingAuthorizer is mainly just for testing.
 func NewStrictCachingAuthorizer(registry prometheus.Registerer) Authorizer {
+	return Cacher(newCachingRegoAuthorizer(registry, true))
+}
+
+func newCachingRegoAuthorizer(registry prometheus.Registerer, strict bool) *RegoAuthorizer {
 	auth := NewAuthorizer(registry)
-	auth.strict = true
-	return Cacher(auth)
+	auth.strict = strict
+	auth.unconditional = tlru.New[int](func(g preparedGrant) int { return g.cost }, prepareCacheBudget)
+	return auth
+}
+
+// Budget in approximate bytes, not an exact heap limit. Expanded organization
+// permissions can make a single input much larger than a typical subject.
+const prepareCacheBudget = 4 << 20
+
+type preparedGrant struct {
+	input ast.Value
+	cost  int
+}
+
+func (a RegoAuthorizer) cacheGrant(input ast.Value) {
+	// Estimate the AST once, outside the cache lock. Account for term and
+	// container overhead as well as variable-length strings.
+	cost := 0
+	ast.WalkTerms(input, func(term *ast.Term) bool {
+		cost += 128
+		if s, ok := term.Value.(ast.String); ok {
+			cost += len(s)
+		}
+		return cost > prepareCacheBudget
+	})
+	if cost > prepareCacheBudget {
+		return
+	}
+	// Retain at most 128 entries even for small inputs.
+	grant := preparedGrant{input: input, cost: max(cost, prepareCacheBudget/128)}
+	a.unconditional.Set(input.Hash(), grant, time.Minute)
 }
 
 // NewStrictAuthorizer is for testing only. It skips the caching layer,
@@ -661,21 +696,34 @@ func (a RegoAuthorizer) newPartialAuthorizer(ctx context.Context, subject Subjec
 		return nil, xerrors.Errorf("prepare input: %w", err)
 	}
 
-	partialQueries, err := a.partialQuery.Partial(ctx, rego.EvalParsedInput(input))
-	if err != nil {
-		return nil, xerrors.Errorf("prepare: %w", err)
-	}
-
 	pAuth := &PartialAuthorizer{
-		partialQueries:  partialQueries,
-		preparedQueries: []rego.PreparedEvalQuery{},
-		subjectInput:    subject,
+		subjectInput: subject,
 		subjectResourceType: Object{
 			Type: objectType,
 			ID:   "prepared-object",
 		},
 		subjectAction: action,
 	}
+
+	if a.unconditional != nil {
+		// The hash only selects a candidate. Compare the entire effective OPA
+		// input, including expanded permissions, groups, scope, action and type.
+		if prev, _, ok := a.unconditional.Get(input.Hash()); ok && input.Compare(prev.input) == 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			pAuth.alwaysTrue = true
+			// One empty body means SQL TRUE; zero bodies would mean FALSE.
+			pAuth.partialQueries = &rego.PartialQueries{Queries: []ast.Body{{}}}
+			return pAuth, nil
+		}
+	}
+
+	partialQueries, err := a.partialQuery.Partial(ctx, rego.EvalParsedInput(input))
+	if err != nil {
+		return nil, xerrors.Errorf("prepare: %w", err)
+	}
+	pAuth.partialQueries = partialQueries
 
 	// Prepare each query to optimize the runtime when we iterate over the objects.
 	preparedQueries := make([]rego.PreparedEvalQuery, 0, len(partialQueries.Queries))
@@ -686,6 +734,9 @@ func (a RegoAuthorizer) newPartialAuthorizer(ctx context.Context, subject Subjec
 			// This is likely an admin. We don't even need to use rego going
 			// forward.
 			pAuth.alwaysTrue = true
+			if a.unconditional != nil {
+				a.cacheGrant(input)
+			}
 			preparedQueries = []rego.PreparedEvalQuery{}
 			break
 		}
@@ -817,9 +868,7 @@ func (c *authCache) Authorize(ctx context.Context, subject Subject, action polic
 	return err
 }
 
-// Prepare returns the underlying PreparedAuthorized. The cache does not apply
-// to prepared authorizations. These should be using a SQL filter, and
-// therefore the cache is not needed.
+// Prepare delegates to the authorizer, which can cache the expanded policy input.
 func (c *authCache) Prepare(ctx context.Context, subject Subject, action policy.Action, objectType string) (PreparedAuthorized, error) {
 	return c.authz.Prepare(ctx, subject, action, objectType)
 }
