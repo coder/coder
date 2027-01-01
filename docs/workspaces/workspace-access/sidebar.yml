@@ -30,3 +30,5 @@ children:
     path: ./claude-desktop.md
   - title: Claude Code with a Claude subscription
     path: ./claude-code-subscription.md
+  - title: Nodecode
+    path: ./nodecode.md

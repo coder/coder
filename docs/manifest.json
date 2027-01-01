@@ -676,6 +676,11 @@
 							"title": "Claude Code with a Claude subscription",
 							"description": "Sign in to Claude Code in your Coder workspace with your Claude subscription instead of an API key.",
 							"path": "./workspaces/workspace-access/claude-code-subscription.md"
+						},
+						{
+							"title": "Nodecode",
+							"description": "Install the Nodecode CLI in your Coder workspace, connect it to a model provider, and open it from the dashboard.",
+							"path": "./workspaces/workspace-access/nodecode.md"
 						}
 					]
 				},
