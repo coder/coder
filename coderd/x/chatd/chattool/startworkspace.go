@@ -11,6 +11,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/dynamicparameters"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
@@ -21,6 +22,7 @@ const activeVersionRetryInstructions = "The workspace needs the template's activ
 
 // StartWorkspaceOptions configures the start_workspace tool.
 type StartWorkspaceOptions struct {
+	Pubsub        pubsub.Subscriber
 	OwnerID       uuid.UUID
 	BuildFn       BuildWorkspaceFn
 	AgentConnFn   AgentConnFunc
@@ -93,7 +95,7 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 				if err := publishBuildBinding(ctx, db, chatID, ws.ID, build.ID, options.OnChatUpdated); err != nil {
 					return fantasy.NewTextErrorResponse(err.Error()), nil
 				}
-				if err := waitForBuild(ctx, db, build.ID); err != nil {
+				if err := waitForBuild(ctx, db, options.Pubsub, build.ID); err != nil {
 					// newBuildError returns via toolResponse (IsError: false)
 					// rather than NewTextErrorResponse (IsError: true) so the
 					// JSON result preserves build_id for the frontend's log
@@ -200,7 +202,7 @@ func StartWorkspace(db database.Store, chatID uuid.UUID, options StartWorkspaceO
 			if err := publishBuildBinding(ctx, db, chatID, ws.ID, startBuild.ID, options.OnChatUpdated); err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
-			if err := waitForBuild(ctx, db, startBuild.ID); err != nil {
+			if err := waitForBuild(ctx, db, options.Pubsub, startBuild.ID); err != nil {
 				return buildFailureToolResponse(
 					ctx,
 					options.Logger,

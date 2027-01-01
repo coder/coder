@@ -2602,6 +2602,7 @@ func (p *Server) appendRootChatTools(
 			Logger:           p.logger,
 		}),
 		chattool.CreateWorkspace(p.db, opts.chat.OrganizationID, opts.chat.ID, chattool.CreateWorkspaceOptions{
+			Pubsub:                         p.pubsub,
 			OwnerID:                        opts.chat.OwnerID,
 			CreateFn:                       p.createWorkspaceFn,
 			AgentConnFn:                    chattool.AgentConnFunc(p.agentConnFn),
@@ -2611,6 +2612,7 @@ func (p *Server) appendRootChatTools(
 			Logger:                         p.logger,
 		}),
 		chattool.StartWorkspace(p.db, opts.chat.ID, chattool.StartWorkspaceOptions{
+			Pubsub:        p.pubsub,
 			OwnerID:       opts.chat.OwnerID,
 			BuildFn:       p.buildWorkspaceFn,
 			AgentConnFn:   chattool.AgentConnFunc(p.agentConnFn),
@@ -2619,6 +2621,7 @@ func (p *Server) appendRootChatTools(
 			Logger:        p.logger,
 		}),
 		chattool.StopWorkspace(p.db, opts.chat.ID, chattool.StopWorkspaceOptions{
+			Pubsub:        p.pubsub,
 			OwnerID:       opts.chat.OwnerID,
 			BuildFn:       p.buildWorkspaceFn,
 			WorkspaceMu:   opts.workspaceMu,
