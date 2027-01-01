@@ -977,8 +977,11 @@ jobs:
         with:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
+  # Race jobs are CPU-bound in the test binaries, so their length scales
+  # with the runner size. Each runs on a runner big enough that it is not
+  # the last required job of a Go change.
   test-go-race-pg:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-64' || 'ubuntu-latest' }}
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # This timeout must be greater than the timeout set by `go test` in
@@ -1035,20 +1038,29 @@ jobs:
 
       # Race detection uses a lot more CPU, and tests that are starved of CPU
       # appear to hang for multiple seconds, which makes tests with short
-      # timeouts flaky. So each package runs 4 tests at a time instead of 8.
-      # c.f. discussion on https://github.com/coder/coder/pull/15106
-      # Packages run 8 at a time on the 16 cores of our Linux runners. Only
-      # the largest packages keep their 4 tests busy for minutes, so with 4
-      # packages at a time half of the cores were idle.
+      # timeouts flaky (https://github.com/coder/coder/pull/15106). So the
+      # parallelism stays at 2 tests per core, as on the 16 core runner at 8
+      # packages x 4 tests. With 16 packages x 8 tests on 64 cores the runner
+      # stayed about 50% idle and was never under 5% idle, and the tests took
+      # 120 to 145 s instead of 260 to 345 s with every test run. 16 x 16 was
+      # no faster: ./cli and ./enterprise/coderd set the length.
       # ./coderd runs in test-go-race-pg-coderd. Here it took over 500 s
       # and finished last.
       - name: Run Tests
         uses: ./.github/actions/test-go-pg
         with:
           postgres-version: "17"
-          test-parallelism-packages: "8"
-          test-parallelism-tests: "4"
+          # Other repository owners run on smaller GitHub-hosted runners.
+          test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
+          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '8' || '4' }}
           skip-packages: "./coderd"
+          # Test binaries linked while an earlier package still builds wait in
+          # GOTMPDIR. At 16 packages at a time it peaked at 12 GB of the
+          # default 16 GB when a change rebuilt half the packages, and #33030
+          # saw over 20 GB with ./coderd in this job and nothing in the build
+          # cache. The runner has at least 247 GB of memory, and a tmpfs only
+          # uses the memory its files take.
+          gotmpdir-size: 64g
           race-detection: "true"
           gotestsum-json-file: default
 
@@ -1072,11 +1084,12 @@ jobs:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
   # ./coderd is the slowest package under the race detector. On its own
-  # runner it runs 8 tests at a time and still leaves CPU idle, so it no
-  # longer sets the length of test-go-race-pg. Its tests do not read the
-  # test cache that test-go-race-pg downloads.
+  # 32 core runner it runs 32 tests at a time and still leaves about half of
+  # the CPU idle. It takes 75 to 85 s there, against 145 to 200 s with 8
+  # tests on 8 cores, so it finishes well before test-go-race-pg. Its tests
+  # do not read the test cache that test-go-race-pg downloads.
   test-go-race-pg-coderd:
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-latest' }}
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # Same timeout as test-go-race-pg, for the same reason.
@@ -1119,7 +1132,8 @@ jobs:
         with:
           postgres-version: "17"
           test-parallelism-packages: "8"
-          test-parallelism-tests: "8"
+          # Other repository owners run on smaller GitHub-hosted runners.
+          test-parallelism-tests: ${{ github.repository_owner == 'coder' && '32' || '8' }}
           test-packages: "./coderd"
           race-detection: "true"
           gotestsum-json-file: default
