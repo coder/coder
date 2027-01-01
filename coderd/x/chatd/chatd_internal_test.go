@@ -1228,7 +1228,7 @@ func TestTurnWorkspaceContextGetWorkspaceConnLazyValidationSwitchesWorkspaceAgen
 		},
 	}
 	staleAgent := database.WorkspaceAgent{ID: staleAgentID}
-	currentAgent := database.WorkspaceAgent{ID: currentAgentID}
+	currentAgent := database.WorkspaceAgent{ID: currentAgentID, LifecycleState: database.WorkspaceAgentLifecycleStateReady}
 	updatedChat := chat
 	updatedChat.BuildID = uuid.NullUUID{UUID: buildID, Valid: true}
 	updatedChat.AgentID = uuid.NullUUID{UUID: currentAgentID, Valid: true}
@@ -1292,8 +1292,11 @@ func TestTurnWorkspaceContextGetPreviewWorkspaceAgentClearedDuringDial(t *testin
 	workspace := database.Workspace{ID: uuid.New(), Name: "dev", OwnerID: uuid.New(), OwnerUsername: "testuser"}
 	workspaceID := workspace.ID
 	db.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).Return(workspace, nil).AnyTimes()
-	agent := database.WorkspaceAgent{ID: uuid.New(), Name: "main"}
+	agent := database.WorkspaceAgent{ID: uuid.New(), Name: "main", LifecycleState: database.WorkspaceAgentLifecycleStateReady}
 	db.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agent.ID).Return(agent, nil).AnyTimes()
+	db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agent.ID).
+		Return(database.GetWorkspaceAgentLifecycleStateByIDRow{LifecycleState: agent.LifecycleState}, nil)
+
 	db.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), workspaceID).
 		Return([]database.WorkspaceAgent{agent}, nil).AnyTimes()
 
@@ -2705,8 +2708,9 @@ func TestGetWorkspaceConn_SameBuildAgentCrash(t *testing.T) {
 
 func TestGetWorkspaceConn_StatusCheck(t *testing.T) {
 	// The cache-hit status check re-fetches the agent row for a fresh
-	// heartbeat timestamp. Healthy, timed-out, and DB-error paths return
-	// the cached connection. Disconnected agents are covered separately
+	// heartbeat timestamp. Healthy and timed-out paths return the cached
+	// connection. DB errors must not bypass readiness checks.
+	// Disconnected agents are covered separately
 	// because they now trigger a fresh dial before recovery.
 	t.Parallel()
 
@@ -2743,7 +2747,7 @@ func TestGetWorkspaceConn_StatusCheck(t *testing.T) {
 		},
 		{
 			// When GetWorkspaceAgentByID returns an error on
-			// cache hit, the cached connection should be returned.
+			// cache hit, no unverified connection should be returned.
 			name: "CacheHitDBError",
 			buildAgent: func(now time.Time) database.WorkspaceAgent {
 				return database.WorkspaceAgent{
@@ -2841,8 +2845,13 @@ func TestGetWorkspaceConn_StatusCheck(t *testing.T) {
 
 			ctx := testutil.Context(t, testutil.WaitShort)
 			gotConn, err := workspaceCtx.getWorkspaceConn(ctx)
-			require.NoError(t, err)
-			require.Same(t, cachedConn, gotConn)
+			if tc.dbError {
+				require.ErrorContains(t, err, "get workspace agent for status check")
+				require.Nil(t, gotConn)
+			} else {
+				require.NoError(t, err)
+				require.Same(t, cachedConn, gotConn)
+			}
 			require.False(t, releaseCalled, "release called")
 		})
 	}
@@ -4047,6 +4056,11 @@ func TestResolveFallbackModelConfigID(t *testing.T) {
 // expectLiveWorkspace satisfies the workspace liveness read in
 // loadWorkspaceAgentLocked for a workspace that still exists.
 func expectLiveWorkspace(db *dbmock.MockStore, workspaceID uuid.UUID) {
+	// Connection fixtures default to completed startup.
+	db.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), gomock.Any()).
+		Return(database.GetWorkspaceAgentLifecycleStateByIDRow{
+			LifecycleState: database.WorkspaceAgentLifecycleStateReady,
+		}, nil).AnyTimes()
 	db.EXPECT().GetWorkspaceByID(gomock.Any(), workspaceID).
 		Return(database.Workspace{ID: workspaceID}, nil).
 		AnyTimes()

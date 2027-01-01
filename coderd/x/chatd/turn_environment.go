@@ -1787,6 +1787,29 @@ func (c *turnWorkspaceContext) externalAgentPreflightError(
 	return newChatExternalAgentUnavailableError(agent)
 }
 
+// workspaceStartupError honors the same login-blocking script setting as SSH.
+// The caller must supply a fresh lifecycle state. A completed or failed
+// startup does not prevent troubleshooting commands.
+func (c *turnWorkspaceContext) workspaceStartupError(ctx context.Context, agent database.WorkspaceAgent) error {
+	switch agent.LifecycleState {
+	case database.WorkspaceAgentLifecycleStateCreated, database.WorkspaceAgentLifecycleStateStarting:
+	default:
+		return nil
+	}
+
+	//nolint:gocritic // Agent access is authorized before this system-only query.
+	scripts, err := c.server.db.GetWorkspaceAgentScriptsByAgentIDs(dbauthz.AsSystemRestricted(ctx), []uuid.UUID{agent.ID})
+	if err != nil {
+		return xerrors.Errorf("get agent startup scripts: %w", err)
+	}
+	for _, script := range scripts {
+		if script.StartBlocksLogin {
+			return xerrors.New("workspace startup scripts are still running; wait for startup to finish before running workspace commands")
+		}
+	}
+	return nil
+}
+
 type workspaceBinding struct {
 	conn        workspacesdk.AgentConn
 	agent       database.WorkspaceAgent
@@ -1821,12 +1844,7 @@ func (c *turnWorkspaceContext) getWorkspaceBinding(ctx context.Context) (workspa
 			if agentID != uuid.Nil {
 				freshAgent, err := c.server.db.GetWorkspaceAgentByID(ctx, agentID)
 				if err != nil {
-					c.server.logger.Warn(ctx, "failed to re-fetch agent for status check",
-						slog.F("agent_id", agentID),
-						slog.Error(err),
-					)
-					// On DB error the check re-runs on the
-					// next tool call.
+					return workspaceBinding{}, xerrors.Errorf("get workspace agent for status check: %w", err)
 				} else if _, disconnected := agentDisconnectedFor(
 					c.server.clock.Now(),
 					freshAgent,
@@ -1834,6 +1852,8 @@ func (c *turnWorkspaceContext) getWorkspaceBinding(ctx context.Context) (workspa
 				); disconnected {
 					c.clearCachedWorkspaceState()
 					continue
+				} else if err := c.workspaceStartupError(ctx, freshAgent); err != nil {
+					return workspaceBinding{}, err
 				}
 			}
 			c.trackWorkspaceUsage(ctx, chatSnapshot)
@@ -1926,6 +1946,23 @@ func (c *turnWorkspaceContext) getWorkspaceBinding(ctx context.Context) (workspa
 			}
 			chatSnapshot = updatedChat
 			agent = switchedAgent
+		}
+
+		// The agent cached during preparation may have restarted since it
+		// was read. Connection success alone does not imply startup is done.
+		state, err := c.server.db.GetWorkspaceAgentLifecycleStateByID(ctx, dialResult.AgentID)
+		if err != nil {
+			if agentRelease != nil {
+				agentRelease()
+			}
+			return workspaceBinding{}, xerrors.Errorf("get agent startup state: %w", err)
+		}
+		agent.LifecycleState = state.LifecycleState
+		if err := c.workspaceStartupError(ctx, agent); err != nil {
+			if agentRelease != nil {
+				agentRelease()
+			}
+			return workspaceBinding{}, err
 		}
 
 		c.mu.Lock()

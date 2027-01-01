@@ -139,6 +139,11 @@ It is not established when a chat starts, only when something needs to reach the
 This is typically triggered by the first tool call that requires workspace access.
 Once established, the connection is cached and reused for the duration of that chat session.
 
+If your workspace has login-blocking startup scripts, workspace tools return a startup-in-progress error while those scripts run.
+After startup finishes, you can ask the agent to retry the tool call.
+Non-blocking startup scripts don't prevent tool use.
+If startup fails or times out, workspace tools remain available for troubleshooting.
+
 Chats that don't need workspace access (answering questions, planning an approach, discussing architecture) never provision or connect to a workspace.
 
 ### Workspace tools
