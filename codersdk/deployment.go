@@ -5853,9 +5853,9 @@ func (e Experiment) DisplayName() string {
 	}
 }
 
-// ExperimentsKnown should include all experiments defined above.
-var ExperimentsKnown = Experiments{
-	ExperimentExample,
+// ExperimentsKnown should include all experiments defined above. List a
+// user-scoped experiment only in ExperimentsUserScoped.
+var ExperimentsKnown = slices.Concat(Experiments{
 	ExperimentNotifications,
 	ExperimentWorkspaceUsage,
 	ExperimentMCPServerHTTP,
@@ -5871,11 +5871,10 @@ var ExperimentsKnown = Experiments{
 	ExperimentEnableAIWorkspaceDebug,
 	ExperimentChatStageMetrics,
 	ExperimentChatACPSubagents,
-	ExperimentChatAutomations,
 	ExperimentAgentPlugins,
 	ExperimentOpenPreview,
 	ExperimentMCPServerProducerEvents,
-}
+}, ExperimentsUserScoped)
 
 // ExperimentsSafe should include all experiments that are safe for
 // users to opt-in to via --experimental='*'.

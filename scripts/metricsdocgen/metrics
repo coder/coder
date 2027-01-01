@@ -1,6 +1,17 @@
 # HELP agent_scripts_executed_total Total number of scripts executed by the Coder agent. Includes cron scheduled scripts.
 # TYPE agent_scripts_executed_total counter
 agent_scripts_executed_total{agent_name="main",success="true",template_name="docker",username="admin",workspace_name="workspace-1"} 1
+# Experiment metrics have one more label per user-scoped experiment, derived at
+# runtime from codersdk.ExperimentsUserScoped.
+# HELP coderd_chatd_experiment_steps_total Total assistant steps that a user-scoped experiment could change.
+# TYPE coderd_chatd_experiment_steps_total counter
+coderd_chatd_experiment_steps_total{model="",provider=""} 0
+# HELP coderd_chatd_experiment_tokens_total Total tokens of the steps in experiment_steps_total.
+# TYPE coderd_chatd_experiment_tokens_total counter
+coderd_chatd_experiment_tokens_total{model="",provider="",type=""} 0
+# HELP coderd_chatd_experiment_tool_calls_total Total tool calls in the steps in experiment_steps_total.
+# TYPE coderd_chatd_experiment_tool_calls_total counter
+coderd_chatd_experiment_tool_calls_total{model="",provider="",result="",source=""} 0
 # Agent statistics labels are configured at runtime. Static labels override
 # generated labels while source metadata remains authoritative.
 # HELP coderd_agentstats_startup_script_seconds Amount of time taken to run the startup script in seconds.

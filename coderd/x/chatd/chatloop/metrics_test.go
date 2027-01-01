@@ -2,6 +2,7 @@ package chatloop_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"charm.land/fantasy"
@@ -337,6 +338,50 @@ func requireCounter(t *testing.T, reg *prometheus.Registry, name string, wantVal
 		return
 	}
 	t.Fatalf("metric %s not found in gathered families", name)
+}
+
+func TestRecordExperimentStep(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	chatloop.NewMetrics(reg).RecordExperimentStep("anthropic", "claude",
+		chatloop.ExperimentArms{codersdk.ExperimentChatAutomations: chatloop.ExperimentArmBaseline},
+		// Providers report the counts, and a negative one must not panic.
+		fantasy.Usage{InputTokens: 10, OutputTokens: -1, CacheReadTokens: 30, CacheCreationTokens: 40},
+		[]chatloop.ExperimentToolCall{
+			{Source: "mcp", Valid: true},
+			{Source: "builtin", Valid: false},
+			{Source: "mcp", Valid: true},
+		})
+
+	families, err := reg.Gather()
+	require.NoError(t, err)
+	got := map[string]float64{}
+	for _, family := range families {
+		name, ok := strings.CutPrefix(family.GetName(), "coderd_chatd_experiment_")
+		if !ok {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			key := name
+			for _, label := range metric.GetLabel() {
+				// Experiments without an arm have an empty label.
+				if label.GetValue() != "" {
+					key += " " + label.GetName() + "=" + label.GetValue()
+				}
+			}
+			got[key] = metric.GetCounter().GetValue()
+		}
+	}
+	require.Equal(t, map[string]float64{
+		"steps_total chat_automations=baseline model=claude provider=anthropic":                                    1,
+		"tokens_total chat_automations=baseline model=claude provider=anthropic type=input":                        10,
+		"tokens_total chat_automations=baseline model=claude provider=anthropic type=output":                       0,
+		"tokens_total chat_automations=baseline model=claude provider=anthropic type=cache_read":                   30,
+		"tokens_total chat_automations=baseline model=claude provider=anthropic type=cache_creation":               40,
+		"tool_calls_total chat_automations=baseline model=claude provider=anthropic result=valid source=mcp":       2,
+		"tool_calls_total chat_automations=baseline model=claude provider=anthropic result=invalid source=builtin": 1,
+	}, got)
 }
 
 func TestRecordToolError(t *testing.T) {

@@ -90,6 +90,9 @@ type Metrics struct {
 	FindToolsEmptyTotal       prometheus.Counter
 	FindToolsMatchCount       prometheus.Histogram
 	FindToolsActivationsTotal prometheus.Counter
+	experimentStepsTotal      *prometheus.CounterVec
+	experimentTokensTotal     *prometheus.CounterVec
+	experimentToolCallsTotal  *prometheus.CounterVec
 }
 
 // NewMetrics creates a new Metrics instance registered with the
@@ -229,6 +232,24 @@ func NewMetricsWithOptions(reg prometheus.Registerer, opts MetricsOptions) *Metr
 			Name:      "find_tools_activations_total",
 			Help:      "Total deferred tool activations returned by find_tools.",
 		}),
+		experimentStepsTotal: factory.NewCounterVec(prometheus.CounterOpts{
+			Namespace: metricsNamespace,
+			Subsystem: metricsSubsystem,
+			Name:      "experiment_steps_total",
+			Help:      "Total assistant steps that a user-scoped experiment could change. Each experiment has a label, named after it with underscores, that holds its arm: baseline when it is off for the chat owner, on or the applied variant when it is on, or empty when it could not change the step.",
+		}, withExperimentLabels("provider", "model")),
+		experimentTokensTotal: factory.NewCounterVec(prometheus.CounterOpts{
+			Namespace: metricsNamespace,
+			Subsystem: metricsSubsystem,
+			Name:      "experiment_tokens_total",
+			Help:      "Total tokens of the steps in experiment_steps_total, with the same experiment labels, by type: input (excludes cached tokens), output, cache_read, or cache_creation.",
+		}, withExperimentLabels("provider", "model", "type")),
+		experimentToolCallsTotal: factory.NewCounterVec(prometheus.CounterOpts{
+			Namespace: metricsNamespace,
+			Subsystem: metricsSubsystem,
+			Name:      "experiment_tool_calls_total",
+			Help:      "Total tool calls in the steps in experiment_steps_total, with the same experiment labels, by source (builtin, dynamic, or mcp, which includes names that match no tool) and result: valid, or invalid when the arguments are malformed or do not match the tool's input schema.",
+		}, withExperimentLabels("provider", "model", "source", "result")),
 	}
 }
 

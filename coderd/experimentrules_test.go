@@ -88,10 +88,7 @@ func TestExperimentRules(t *testing.T) {
 
 		entries, err := w.client.ExperimentRules(ctx)
 		require.NoError(t, err)
-		require.Equal(t, []codersdk.ExperimentRuleEntry{
-			{Experiment: string(codersdk.ExperimentExample), StaticDefault: true},
-			{Experiment: string(codersdk.ExperimentChatAutomations)},
-		}, entries)
+		require.Equal(t, ruleEntries(codersdk.ExperimentRuleEntry{Experiment: string(codersdk.ExperimentExample), StaticDefault: true}), entries)
 
 		w.put(ctx, codersdk.ExperimentExample, codersdk.ExperimentRuleModeCondition, fmt.Sprintf("user.username == %q", member.Username))
 		requireEnabled(ctx, t, memberClient, codersdk.ExperimentExample, true)
@@ -169,10 +166,7 @@ func TestExperimentRules(t *testing.T) {
 
 		entries, err := w.client.ExperimentRules(ctx)
 		require.NoError(t, err)
-		require.Equal(t, []codersdk.ExperimentRuleEntry{
-			{Experiment: string(codersdk.ExperimentExample), Rule: &stored},
-			{Experiment: string(codersdk.ExperimentChatAutomations)},
-		}, entries)
+		require.Equal(t, ruleEntries(codersdk.ExperimentRuleEntry{Experiment: string(codersdk.ExperimentExample), Rule: &stored}), entries)
 	})
 
 	// Authorization runs before the body is parsed or compiled: a caller
@@ -230,12 +224,11 @@ func TestExperimentRules(t *testing.T) {
 
 		entries, err := client.ExperimentRules(ctx)
 		require.NoError(t, err)
-		require.Equal(t, []codersdk.ExperimentRuleEntry{
-			{Experiment: string(codersdk.ExperimentExample), Rule: &codersdk.ExperimentRule{Revision: 2}},
-			{Experiment: string(codersdk.ExperimentChatAutomations)},
-			{Experiment: "not-an-experiment", Rule: &codersdk.ExperimentRule{Mode: string(codersdk.ExperimentRuleModeOn), Revision: 1}, Ignored: true},
-			{Experiment: string(codersdk.ExperimentWorkspaceUsage), Rule: &codersdk.ExperimentRule{Mode: string(codersdk.ExperimentRuleModeOff), Revision: 4}, Ignored: true},
-		}, entries)
+		require.Equal(t, ruleEntries(
+			codersdk.ExperimentRuleEntry{Experiment: string(codersdk.ExperimentExample), Rule: &codersdk.ExperimentRule{Revision: 2}},
+			codersdk.ExperimentRuleEntry{Experiment: "not-an-experiment", Rule: &codersdk.ExperimentRule{Mode: string(codersdk.ExperimentRuleModeOn), Revision: 1}, Ignored: true},
+			codersdk.ExperimentRuleEntry{Experiment: string(codersdk.ExperimentWorkspaceUsage), Rule: &codersdk.ExperimentRule{Mode: string(codersdk.ExperimentRuleModeOff), Revision: 4}, Ignored: true},
+		), entries)
 
 		rule, err := client.PutExperimentRule(ctx, codersdk.ExperimentExample, codersdk.PutExperimentRuleRequest{Mode: codersdk.ExperimentRuleModeOn, ExpectedRevision: 2})
 		require.NoError(t, err)
@@ -292,4 +285,18 @@ func TestExperimentRulesReplicas(t *testing.T) {
 	requireB(true)
 	w.put(ctx, codersdk.ExperimentExample, codersdk.ExperimentRuleModeOff, "")
 	requireB(false)
+}
+
+// ruleEntries returns the entries of a deployment where only the example
+// experiment is configured, followed by ignored ones.
+func ruleEntries(example codersdk.ExperimentRuleEntry, ignored ...codersdk.ExperimentRuleEntry) []codersdk.ExperimentRuleEntry {
+	var entries []codersdk.ExperimentRuleEntry
+	for _, ex := range codersdk.ExperimentsUserScoped {
+		if string(ex) == example.Experiment {
+			entries = append(entries, example)
+			continue
+		}
+		entries = append(entries, codersdk.ExperimentRuleEntry{Experiment: string(ex)})
+	}
+	return append(entries, ignored...)
 }

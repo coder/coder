@@ -65,13 +65,11 @@ func TestExperimentsUserScopedRuleguard(t *testing.T) {
 	require.NotEqual(t, -1, end)
 	body := src[start : start+end]
 
-	// Every experiment alternation in the rule must list exactly the
+	// The experiment alternation in the rule must list exactly the
 	// user-scoped experiments.
 	matches := regexp.MustCompile(`codersdk\\\.\(([A-Za-z0-9|]+)\)`).FindAllStringSubmatch(body, -1)
-	require.Len(t, matches, 2, "expected one experiment list per rule pattern")
-	for _, match := range matches {
-		got := strings.Split(match[1], "|")
-		slices.Sort(got)
-		require.Equal(t, want, got, "update userScopedExperimentStaticCheck in scripts/rules.go to match codersdk.ExperimentsUserScoped")
-	}
+	require.Len(t, matches, 1, "expected one experiment list in the rule")
+	got := strings.Split(matches[0][1], "|")
+	slices.Sort(got)
+	require.Equal(t, want, got, "update userScopedExperimentStaticCheck in scripts/rules.go to match codersdk.ExperimentsUserScoped")
 }
