@@ -1679,7 +1679,7 @@ func TestTools(t *testing.T) {
 			{
 				name:      "Exists",
 				path:      filePath,
-				content:   "1\tone\n2\ttwo\n3\tthree",
+				content:   "1:one\n2:two\n3:three",
 				linesRead: 3,
 			},
 			{
@@ -1687,7 +1687,7 @@ func TestTools(t *testing.T) {
 				path:      filePath,
 				limit:     ptr.Ref[int64](1),
 				offset:    ptr.Ref[int64](2),
-				content:   "2\ttwo",
+				content:   "2:two",
 				linesRead: 1,
 				note:      "Showing lines 2-2 of 3. To read more, call this tool again with offset=3.",
 			},
@@ -1696,7 +1696,7 @@ func TestTools(t *testing.T) {
 				path:      filePath,
 				limit:     ptr.Ref[int64](1),
 				offset:    ptr.Ref[int64](0),
-				content:   "1\tone",
+				content:   "1:one",
 				linesRead: 1,
 				note:      "Showing lines 1-1 of 3. To read more, call this tool again with offset=2.",
 			},
@@ -1704,7 +1704,7 @@ func TestTools(t *testing.T) {
 				name:      "Offset2ReadsToEnd",
 				path:      filePath,
 				offset:    ptr.Ref[int64](2),
-				content:   "2\ttwo\n3\tthree",
+				content:   "2:two\n3:three",
 				linesRead: 2,
 			},
 		}

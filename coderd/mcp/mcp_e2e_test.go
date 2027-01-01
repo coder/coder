@@ -519,7 +519,7 @@ func TestMCPHTTP_E2E_ToolWithWorkspace(t *testing.T) {
 		"workspace": r.Workspace.Name,
 		"path":      filePath,
 	}, &read)
-	require.Equal(t, "1\tgoodbye from mcp", read.Content)
+	require.Equal(t, "1:goodbye from mcp", read.Content)
 
 	var executed workspacetools.ExecuteResult
 	callJSON(toolsdk.ToolNameWorkspaceExecute, map[string]any{
