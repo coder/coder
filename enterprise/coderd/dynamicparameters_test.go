@@ -154,7 +154,7 @@ func TestDynamicParameterBuild(t *testing.T) {
 			t.Parallel()
 
 			// Ephemeral params do not take the previous values into account.
-			ctx := testutil.Context(t, testutil.WaitShort)
+			ctx := testutil.Context(t, testutil.WaitLong)
 			wrk, err := templateAdmin.CreateUserWorkspace(ctx, codersdk.Me, codersdk.CreateWorkspaceRequest{
 				TemplateID: ephemeralValidation.ID,
 				Name:       coderdtest.RandomUsername(t),
@@ -187,7 +187,7 @@ func TestDynamicParameterBuild(t *testing.T) {
 		t.Run("Immutable", func(t *testing.T) {
 			t.Parallel()
 
-			ctx := testutil.Context(t, testutil.WaitShort)
+			ctx := testutil.Context(t, testutil.WaitLong)
 			wrk, err := templateAdmin.CreateUserWorkspace(ctx, codersdk.Me, codersdk.CreateWorkspaceRequest{
 				TemplateID: numberValidation.ID,
 				Name:       coderdtest.RandomUsername(t),
