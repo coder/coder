@@ -267,6 +267,9 @@ func TestAcquirer_WaitsOnNoJobs(t *testing.T) {
 		defer fs.mu.Unlock()
 		return len(fs.params) == 1
 	}, testutil.WaitShort, testutil.IntervalFast)
+	// An empty queue is not a failed transaction, which would skew the
+	// transaction metrics.
+	require.NoError(t, testutil.RequireReceive(ctx, t, fs.txResults))
 	acquiree.requireBlocked()
 
 	// First send in some with incompatible tags & types
@@ -762,6 +765,8 @@ type fakeOrderedStore struct {
 	// the key, sql.ErrNoRows reads as deleted, other errors are returned
 	// as-is.
 	lockResults chan error
+	// txResults receives the result of each transaction closure.
+	txResults chan error
 
 	mu        sync.Mutex
 	params    []database.AcquireProvisionerJobParams
@@ -781,6 +786,7 @@ func newFakeOrderedStore() *fakeOrderedStore {
 		errors:      make(chan error, 100),
 		callStarted: make(chan struct{}, 100),
 		lockResults: make(chan error, 100),
+		txResults:   make(chan error, 100),
 		inflight:    make(map[uuid.UUID]bool),
 	}
 }
@@ -788,7 +794,12 @@ func newFakeOrderedStore() *fakeOrderedStore {
 // InTx runs fn against the fake itself; the fake does not implement
 // transactional semantics.
 func (s *fakeOrderedStore) InTx(fn func(database.Store) error, _ *database.TxOptions) error {
-	return fn(s)
+	err := fn(s)
+	select {
+	case s.txResults <- err:
+	default:
+	}
+	return err
 }
 
 func (s *fakeOrderedStore) AcquireProvisionerJob(

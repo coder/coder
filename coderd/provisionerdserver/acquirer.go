@@ -130,6 +130,7 @@ func (a *Acquirer) AcquireJob(
 		case <-clearance:
 			logger.Debug(ctx, "got clearance to call database")
 			var job database.ProvisionerJob
+			var noJob bool
 			err := a.store.InTx(func(tx database.Store) error {
 				if deletableKey {
 					// Lock the key for the rest of the transaction so the claim
@@ -159,6 +160,12 @@ func (a *Acquirer) AcquireJob(
 					Types:           pt,
 					ProvisionerTags: dbTags,
 				})
+				if xerrors.Is(err, sql.ErrNoRows) {
+					// An empty queue is expected, so don't fail the
+					// transaction: errors count as failures in DB metrics.
+					noJob = true
+					return nil
+				}
 				if err != nil {
 					return err
 				}
@@ -175,7 +182,7 @@ func (a *Acquirer) AcquireJob(
 				}
 				return database.ProvisionerJob{}, ErrProvisionerKeyDeleted
 			}
-			if xerrors.Is(err, sql.ErrNoRows) {
+			if err == nil && noJob {
 				logger.Debug(ctx, "no job available")
 				continue
 			}
