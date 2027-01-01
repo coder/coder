@@ -7310,7 +7310,7 @@ export interface HealthMessage {
 	readonly message: string;
 }
 
-// From healthsdk/healthsdk.go
+// From codersdk/debug.go
 export type HealthSection =
 	| "AccessURL"
 	| "DERP"
@@ -7330,7 +7330,10 @@ export const HealthSections: HealthSection[] = [
 	"WorkspaceProxy",
 ];
 
-// From healthsdk/healthsdk.go
+// From codersdk/debug.go
+/**
+ * HealthSettings holds the health sections that administrators dismissed.
+ */
 export interface HealthSettings {
 	readonly dismissed_healthchecks: readonly HealthSection[];
 }
@@ -12417,7 +12420,10 @@ export interface UpdateCheckResponse {
 	readonly url: string;
 }
 
-// From healthsdk/healthsdk.go
+// From codersdk/debug.go
+/**
+ * UpdateHealthSettings is the request to replace the dismissed health sections.
+ */
 export interface UpdateHealthSettings {
 	readonly dismissed_healthchecks: readonly HealthSection[];
 }

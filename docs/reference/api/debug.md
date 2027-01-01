@@ -476,9 +476,9 @@ Requires permission to read debug information.
 
 ### Responses
 
-| Status | Meaning                                                 | Description | Schema                                                         |
-|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [healthsdk.HealthSettings](schemas.md#healthsdkhealthsettings) |
+| Status | Meaning                                                 | Description | Schema                                                       |
+|--------|---------------------------------------------------------|-------------|--------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.HealthSettings](schemas.md#codersdkhealthsettings) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -511,9 +511,9 @@ Requires permission to update deployment configuration.
 
 ### Parameters
 
-| Name   | In   | Type                                                                       | Required | Description                                                                                                                                                                            |
-|--------|------|----------------------------------------------------------------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `body` | body | [healthsdk.UpdateHealthSettings](schemas.md#healthsdkupdatehealthsettings) | true     | Health settings to save. `dismissed_healthchecks` lists the health sections to dismiss, from `DERP`, `AccessURL`, `Websocket`, `Database`, `WorkspaceProxy`, and `ProvisionerDaemons`. |
+| Name   | In   | Type                                                                     | Required | Description                                                                                                                                                                            |
+|--------|------|--------------------------------------------------------------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateHealthSettings](schemas.md#codersdkupdatehealthsettings) | true     | Health settings to save. `dismissed_healthchecks` lists the health sections to dismiss, from `DERP`, `AccessURL`, `Websocket`, `Database`, `WorkspaceProxy`, and `ProvisionerDaemons`. |
 
 ### Example responses
 
@@ -529,9 +529,9 @@ Requires permission to update deployment configuration.
 
 ### Responses
 
-| Status | Meaning                                                 | Description | Schema                                                                     |
-|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [healthsdk.UpdateHealthSettings](schemas.md#healthsdkupdatehealthsettings) |
+| Status | Meaning                                                 | Description | Schema                                                                   |
+|--------|---------------------------------------------------------|-------------|--------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.UpdateHealthSettings](schemas.md#codersdkupdatehealthsettings) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 

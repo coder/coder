@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/xerrors"
 	"tailscale.com/derp"
 	"tailscale.com/net/netcheck"
 	"tailscale.com/tailcfg"
@@ -24,37 +23,6 @@ func New(c *codersdk.Client) *HealthClient {
 	return &HealthClient{client: c}
 }
 
-type HealthSection string
-
-// If you add another const below, make sure to add it to HealthSections!
-const (
-	HealthSectionDERP               HealthSection = "DERP"
-	HealthSectionAccessURL          HealthSection = "AccessURL"
-	HealthSectionWebsocket          HealthSection = "Websocket"
-	HealthSectionDatabase           HealthSection = "Database"
-	HealthSectionWorkspaceProxy     HealthSection = "WorkspaceProxy"
-	HealthSectionProvisionerDaemons HealthSection = "ProvisionerDaemons"
-	HealthSectionPubsub             HealthSection = "Pubsub"
-)
-
-var HealthSections = []HealthSection{
-	HealthSectionDERP,
-	HealthSectionAccessURL,
-	HealthSectionWebsocket,
-	HealthSectionDatabase,
-	HealthSectionWorkspaceProxy,
-	HealthSectionProvisionerDaemons,
-	HealthSectionPubsub,
-}
-
-type HealthSettings struct {
-	DismissedHealthchecks []HealthSection `json:"dismissed_healthchecks"`
-}
-
-type UpdateHealthSettings struct {
-	DismissedHealthchecks []HealthSection `json:"dismissed_healthchecks"`
-}
-
 func (c *HealthClient) DebugHealth(ctx context.Context) (HealthcheckReport, error) {
 	res, err := c.client.Request(ctx, http.MethodGet, "/api/v2/debug/health", nil)
 	if err != nil {
@@ -66,35 +34,6 @@ func (c *HealthClient) DebugHealth(ctx context.Context) (HealthcheckReport, erro
 	}
 	var rpt HealthcheckReport
 	return rpt, codersdk.ReadBodyAsJSON(res, &rpt)
-}
-
-func (c *HealthClient) HealthSettings(ctx context.Context) (HealthSettings, error) {
-	res, err := c.client.Request(ctx, http.MethodGet, "/api/v2/debug/health/settings", nil)
-	if err != nil {
-		return HealthSettings{}, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return HealthSettings{}, codersdk.ReadBodyAsError(res)
-	}
-	var settings HealthSettings
-	return settings, codersdk.ReadBodyAsJSON(res, &settings)
-}
-
-func (c *HealthClient) PutHealthSettings(ctx context.Context, settings HealthSettings) error {
-	res, err := c.client.Request(ctx, http.MethodPut, "/api/v2/debug/health/settings", settings)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-
-	if res.StatusCode == http.StatusNoContent {
-		return xerrors.New("health settings not modified")
-	}
-	if res.StatusCode != http.StatusOK {
-		return codersdk.ReadBodyAsError(res)
-	}
-	return nil
 }
 
 // HealthcheckReport contains information about the health status of a Coder deployment.

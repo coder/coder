@@ -11,6 +11,7 @@ import (
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/healthcheck/derphealth"
 	"github.com/coder/coder/v2/coderd/healthcheck/health"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/healthsdk"
 	"github.com/coder/quartz"
 )
@@ -293,27 +294,27 @@ func Run(ctx context.Context, opts *ReportOptions) *healthsdk.HealthcheckReport 
 	wg.Wait()
 
 	report.Time = time.Now()
-	failingSections := []healthsdk.HealthSection{}
+	failingSections := []codersdk.HealthSection{}
 	if report.DERP.Severity.Value() > health.SeverityWarning.Value() {
-		failingSections = append(failingSections, healthsdk.HealthSectionDERP)
+		failingSections = append(failingSections, codersdk.HealthSectionDERP)
 	}
 	if report.AccessURL.Severity.Value() > health.SeverityOK.Value() {
-		failingSections = append(failingSections, healthsdk.HealthSectionAccessURL)
+		failingSections = append(failingSections, codersdk.HealthSectionAccessURL)
 	}
 	if report.Websocket.Severity.Value() > health.SeverityWarning.Value() {
-		failingSections = append(failingSections, healthsdk.HealthSectionWebsocket)
+		failingSections = append(failingSections, codersdk.HealthSectionWebsocket)
 	}
 	if report.Database.Severity.Value() > health.SeverityWarning.Value() {
-		failingSections = append(failingSections, healthsdk.HealthSectionDatabase)
+		failingSections = append(failingSections, codersdk.HealthSectionDatabase)
 	}
 	if report.WorkspaceProxy.Severity.Value() > health.SeverityWarning.Value() {
-		failingSections = append(failingSections, healthsdk.HealthSectionWorkspaceProxy)
+		failingSections = append(failingSections, codersdk.HealthSectionWorkspaceProxy)
 	}
 	if report.ProvisionerDaemons.Severity.Value() > health.SeverityWarning.Value() {
-		failingSections = append(failingSections, healthsdk.HealthSectionProvisionerDaemons)
+		failingSections = append(failingSections, codersdk.HealthSectionProvisionerDaemons)
 	}
 	if report.Pubsub.Severity.Value() > health.SeverityWarning.Value() {
-		failingSections = append(failingSections, healthsdk.HealthSectionPubsub)
+		failingSections = append(failingSections, codersdk.HealthSectionPubsub)
 	}
 
 	report.Healthy = len(failingSections) == 0
