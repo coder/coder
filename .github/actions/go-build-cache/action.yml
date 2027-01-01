@@ -1,0 +1,48 @@
+name: "Go build cache"
+description: |
+  Restores the Go build cache in pull requests and saves it on main. Does
+  nothing on runners that set GOCACHEPROG, such as Depot's, which bring a
+  remote Go cache of their own. Use it after the Go paths are set: with mode
+  "restore" before the first go command, and with mode "save" at the end of
+  the job.
+inputs:
+  mode:
+    description: "restore or save"
+    required: true
+  name:
+    description: "Name of the cache. Jobs that build with the same flags and paths can share one."
+    required: true
+runs:
+  using: "composite"
+  steps:
+    # The runner sets GOCACHEPROG, so only a shell sees it, not an if.
+    # Depot's program also writes everything it serves into GOCACHE, so
+    # saving that directory would only store the remote cache a second time.
+    - name: Find the Go build cache
+      id: go
+      shell: bash
+      run: |
+        if [[ -n "${GOCACHEPROG:-}" ]]; then
+          echo "GOCACHEPROG is set, the runner has a Go cache of its own"
+          exit 0
+        fi
+        dir="${GOCACHE:-$(go env GOCACHE)}"
+        mkdir -p "$dir"
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+    - name: Restore Go build cache
+      if: ${{ inputs.mode == 'restore' && steps.go.outputs.dir != '' && github.event_name == 'pull_request' }}
+      uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      with:
+        path: ${{ steps.go.outputs.dir }}
+        key: go-build-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+        restore-keys: |
+          go-build-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-
+
+    # main never restores one, so old entries do not pile up.
+    - name: Save Go build cache
+      if: ${{ inputs.mode == 'save' && steps.go.outputs.dir != '' && github.ref == 'refs/heads/main' }}
+      uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      with:
+        path: ${{ steps.go.outputs.dir }}
+        key: go-build-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
