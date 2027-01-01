@@ -96,6 +96,7 @@ type ChatListParams = Readonly<{
 	status: ChatListStatusFilter | "all";
 	statuses: readonly TypesGen.ChatStatus[];
 	sources: readonly TypesGen.ChatListSource[];
+	hasWorkspace: boolean;
 	excludeOwnProjectChats: boolean;
 }>;
 
@@ -105,6 +106,8 @@ export type ChatListInput = Readonly<{
 	chatStatus?: ChatListStatusFilter;
 	statuses?: readonly TypesGen.ChatStatus[];
 	sources?: readonly TypesGen.ChatListSource[];
+	/** Keeps only chats attached to a workspace that is not deleted. */
+	hasWorkspace?: boolean;
 	/** Leaves out the user's own unpinned chats in projects the user can use. */
 	excludeOwnProjectChats?: boolean;
 }>;
@@ -207,7 +210,7 @@ export const updateInfiniteChatsCache = (
  * in the cache, but only if the chat doesn't already exist in any
  * page. This avoids the per-page duplication that would occur if
  * a prepend updater were passed to updateInfiniteChatsCache, which
- * runs independently on each page. Lists whose archive or status
+ * runs independently on each page. Lists whose archive, status, or workspace
  * filters exclude the chat are skipped, and so are lists that exclude own
  * project chats when the caller knows the chat is one.
  */
@@ -224,24 +227,14 @@ export const prependToInfiniteChatsCache = (
 		if (archivedFilter !== undefined && archivedFilter !== chat.archived) {
 			continue;
 		}
-		const params = queryKey[chatListFamilyKey.length];
-		const statuses =
-			queryKey.length === chatListFamilyKey.length + 1 &&
-			params !== null &&
-			typeof params === "object" &&
-			"statuses" in params &&
-			Array.isArray(params.statuses)
-				? canonicalizeChatListStatuses(params.statuses)
-				: [];
+		const listParams = chatListParamsForKey(queryKey);
 		if (
-			statuses.length > 0 &&
-			statuses.length < CHAT_STATUS_FILTER_ORDER.length &&
-			!statuses.includes(
-				chat.status === "interrupting" ? "running" : chat.status,
-			)
+			statusFilterExcludesChat(listParams, chat) ||
+			workspaceFilterExcludesChat(listParams, chat)
 		) {
 			continue;
 		}
+		const params = queryKey[chatListFamilyKey.length];
 		if (
 			isOwnProjectChat &&
 			params !== null &&
@@ -456,6 +449,43 @@ const archivedFilterForChatListKey = (
 	}
 	return readArchivedParam(queryKey[chatListFamilyKey.length]);
 };
+
+const chatListParamsForKey = (
+	queryKey: readonly unknown[],
+): object | undefined => {
+	const params = queryKey[chatListFamilyKey.length];
+	return queryKey.length === chatListFamilyKey.length + 1 &&
+		params !== null &&
+		typeof params === "object"
+		? params
+		: undefined;
+};
+
+const statusFilterExcludesChat = (
+	params: object | undefined,
+	chat: TypesGen.Chat,
+): boolean => {
+	const statuses =
+		params && "statuses" in params && Array.isArray(params.statuses)
+			? canonicalizeChatListStatuses(params.statuses)
+			: [];
+	return (
+		statuses.length > 0 &&
+		statuses.length < CHAT_STATUS_FILTER_ORDER.length &&
+		!statuses.includes(chat.status === "interrupting" ? "running" : chat.status)
+	);
+};
+
+// A deleted workspace keeps the chat's workspace_id, so a has-workspace list
+// can briefly hold a chat the server excludes until it refetches.
+const workspaceFilterExcludesChat = (
+	params: object | undefined,
+	chat: TypesGen.Chat,
+): boolean =>
+	params !== undefined &&
+	"hasWorkspace" in params &&
+	params.hasWorkspace === true &&
+	!chat.workspace_id;
 
 // Inverse of projectFolderChatsKey, which builds keys as
 // [...chatProjectListFamilyKey, projectId, params]. Project page lists, keyed
@@ -1304,6 +1334,7 @@ export const toChatListParams = (input?: ChatListInput): ChatListParams => ({
 	status: input?.chatStatus ?? "all",
 	statuses: canonicalizeChatListStatuses(input?.statuses ?? []),
 	sources: canonicalizeChatSources(input?.sources ?? []),
+	hasWorkspace: input?.hasWorkspace ?? false,
 	excludeOwnProjectChats: input?.excludeOwnProjectChats ?? false,
 });
 
@@ -1319,6 +1350,9 @@ export const getChatListQueryString = (
 	}
 	if (params.status !== "all") {
 		qParts.push(`has_unread:${params.status === "unread"}`);
+	}
+	if (params.hasWorkspace) {
+		qParts.push("has_workspace:true");
 	}
 	if (
 		params.statuses.length > 0 &&

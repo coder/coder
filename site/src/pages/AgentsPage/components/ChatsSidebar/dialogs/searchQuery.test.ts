@@ -84,6 +84,7 @@ describe("buildChatSearchQuery", () => {
 			{ key: "status", value: "working" },
 			{ key: "has_unread", value: "maybe" },
 			{ key: "archived", value: "no" },
+			{ key: "has_workspace", value: "maybe" },
 			{ key: "diff_url", value: "ftp://example.com/x" },
 		]) {
 			expect(buildChatSearchQuery([filter], "")).toBe(undefined);
@@ -137,10 +138,16 @@ describe("extractTypedFilters", () => {
 	});
 
 	it("returns multiple recognized filters", () => {
-		expect(extractTypedFilters("has_unread:true archived:false", [])).toEqual({
+		expect(
+			extractTypedFilters(
+				"has_unread:true archived:false has_workspace:false",
+				[],
+			),
+		).toEqual({
 			filters: [
 				{ key: "has_unread", value: "true" },
 				{ key: "archived", value: "false" },
+				{ key: "has_workspace", value: "false" },
 			],
 			remainingText: "",
 			consumed: true,
@@ -282,6 +289,7 @@ describe("extractTypedFilters", () => {
 			"has_unread:",
 			"has_unread:maybe",
 			"archived:no",
+			"has_workspace:maybe",
 			"pr_status:banana",
 			"status:working",
 			"pr_status:,,",

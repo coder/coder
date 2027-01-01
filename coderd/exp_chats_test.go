@@ -3225,6 +3225,57 @@ func TestListChats(t *testing.T) {
 			require.Equal(t, archivedWithPR.ID, chats[0].ID)
 		})
 	})
+
+	t.Run("HasWorkspaceFilter", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client, db := newChatClientWithDatabase(t)
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		modelConfig := createChatModel(t, client)
+
+		createChat := func(title string, workspaceID uuid.NullUUID) database.Chat {
+			return dbgen.Chat(t, db, database.Chat{
+				OrganizationID:    user.OrganizationID,
+				OwnerID:           user.UserID,
+				LastModelConfigID: modelConfig.ID,
+				Title:             title,
+				WorkspaceID:       workspaceID,
+			})
+		}
+		createWorkspace := func(deleted bool) uuid.NullUUID {
+			build := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+				OrganizationID: user.OrganizationID,
+				OwnerID:        user.UserID,
+				Deleted:        deleted,
+			}).Do()
+			return uuid.NullUUID{UUID: build.Workspace.ID, Valid: true}
+		}
+
+		withWorkspace := createChat("with workspace", createWorkspace(false))
+		withoutWorkspace := createChat("without workspace", uuid.NullUUID{})
+		// Deleting a workspace only marks it deleted, so the chat keeps its
+		// workspace_id and must still count as having no workspace.
+		withDeletedWorkspace := createChat("with deleted workspace", createWorkspace(true))
+
+		for _, tc := range []struct {
+			query string
+			want  []uuid.UUID
+		}{
+			{query: "has_workspace:true", want: []uuid.UUID{withWorkspace.ID}},
+			{query: "has_workspace:false", want: []uuid.UUID{withoutWorkspace.ID, withDeletedWorkspace.ID}},
+		} {
+			t.Run(tc.query, func(t *testing.T) {
+				chats, err := client.ListChats(ctx, &codersdk.ListChatsOptions{Query: tc.query})
+				require.NoError(t, err)
+				got := make([]uuid.UUID, 0, len(chats))
+				for _, chat := range chats {
+					got = append(got, chat.ID)
+				}
+				require.ElementsMatch(t, tc.want, got)
+			})
+		}
+	})
 }
 
 func TestListChatModels(t *testing.T) {

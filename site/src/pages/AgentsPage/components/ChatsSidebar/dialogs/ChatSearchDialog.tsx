@@ -4,6 +4,7 @@ import {
 	FileTextIcon,
 	LinkIcon,
 	MessagesSquareIcon,
+	MonitorIcon,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "react-query";
@@ -50,6 +51,12 @@ const FILTER_DEFINITIONS_BY_KEY: Readonly<
 		icon: ArchiveIcon,
 		defaultValue: "true",
 		validate: (value) => isValidChatSearchFilterValue("archived", value),
+	},
+	has_workspace: {
+		label: "Has workspace",
+		icon: MonitorIcon,
+		defaultValue: "true",
+		validate: (value) => isValidChatSearchFilterValue("has_workspace", value),
 	},
 	status: {
 		label: "Status",

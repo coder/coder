@@ -30,6 +30,7 @@ export type AgentSidebarFilters = Readonly<{
 	// to conversations with an unread assistant message.
 	unread: boolean;
 	sources: readonly AgentSourceFilter[];
+	hasWorkspace: boolean;
 }>;
 
 type AgentSidebarFiltersResult = readonly [
@@ -44,6 +45,7 @@ export const DEFAULT_AGENT_SIDEBAR_FILTERS: AgentSidebarFilters = {
 	chatStatuses: AGENT_CHAT_STATUS_ORDER,
 	unread: false,
 	sources: ["created_by_me"],
+	hasWorkspace: false,
 };
 
 const clearSidebarFilterParams = (searchParams: URLSearchParams) => {
@@ -53,6 +55,7 @@ const clearSidebarFilterParams = (searchParams: URLSearchParams) => {
 	searchParams.delete("chat_status");
 	searchParams.delete("unread");
 	searchParams.delete("source");
+	searchParams.delete("has_workspace");
 };
 
 const writeSidebarFilters = (
@@ -95,6 +98,10 @@ const writeSidebarFilters = (
 	) {
 		searchParams.set("source", filters.sources.join(","));
 	}
+
+	if (filters.hasWorkspace) {
+		searchParams.set("has_workspace", "true");
+	}
 };
 
 /** Selecting every chat status sends no status filter. */
@@ -109,8 +116,22 @@ export const getSidebarChatListInput = (
 			: filters.chatStatuses,
 	chatStatus: filters.unread ? "unread" : undefined,
 	sources: filters.sources,
+	hasWorkspace: filters.hasWorkspace,
 	excludeOwnProjectChats: true,
 });
+
+/** Reports whether any filter that narrows the chat results is applied. */
+export const hasSidebarResultFilters = (
+	filters: AgentSidebarFilters,
+): boolean =>
+	filters.prStatuses.length > 0 ||
+	filters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length ||
+	filters.unread ||
+	filters.hasWorkspace ||
+	filters.sources.length !== DEFAULT_AGENT_SIDEBAR_FILTERS.sources.length ||
+	filters.sources.some(
+		(source) => !DEFAULT_AGENT_SIDEBAR_FILTERS.sources.includes(source),
+	);
 
 export const getAgentSidebarFilters = (
 	searchParams: URLSearchParams,
@@ -148,6 +169,7 @@ export const getAgentSidebarFilters = (
 		unread: searchParams.get("unread") === "true",
 		sources:
 			sources.length > 0 ? sources : DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+		hasWorkspace: searchParams.get("has_workspace") === "true",
 	};
 
 	const setFilters = (next: AgentSidebarFilters) => {

@@ -13986,20 +13986,33 @@ WHERE
         ) = $14::boolean
         ELSE true
     END
+    -- Filter by whether the chat is bound to a workspace that still
+    -- exists. Deleting a workspace only marks it deleted, which leaves the
+    -- chat's workspace_id set, so check the workspace row.
+    AND CASE
+        WHEN $15::boolean IS NOT NULL THEN (
+            EXISTS (
+                SELECT 1 FROM workspaces w
+                WHERE w.id = chats_expanded.workspace_id
+                    AND NOT w.deleted
+            )
+        ) = $15::boolean
+        ELSE true
+    END
     -- Filter by the stored chat_status enum, the same value the sidebar
     -- row icon uses.
     AND CASE
-        WHEN COALESCE(array_length($15::text[], 1), 0) > 0 THEN
-            chats_expanded.status::text = ANY($15::text[])
+        WHEN COALESCE(array_length($16::text[], 1), 0) > 0 THEN
+            chats_expanded.status::text = ANY($16::text[])
         ELSE true
     END
     -- Filter by pull request status stored on the root chat.
     -- "none" matches chats with no pull request: no diff-status row, or a
     -- row whose pull_request_state is null or empty.
     AND CASE
-        WHEN COALESCE(array_length($16::text[], 1), 0) > 0 THEN (
+        WHEN COALESCE(array_length($17::text[], 1), 0) > 0 THEN (
             (
-                'none' = ANY($16::text[])
+                'none' = ANY($17::text[])
                 AND NOT EXISTS (
                     SELECT 1
                     FROM chat_diff_statuses cds
@@ -14017,56 +14030,56 @@ WHERE
                             WHEN cds.pull_request_state = 'open' THEN 'open'
                             ELSE cds.pull_request_state
                         END
-                    ) = ANY($16::text[])
+                    ) = ANY($17::text[])
             )
         )
         ELSE true
     END
     -- Filter by PR number (exact match on chat's diff status).
     AND CASE
-        WHEN $17::int != 0 THEN EXISTS (
+        WHEN $18::int != 0 THEN EXISTS (
             SELECT 1
             FROM chat_diff_statuses cds
             WHERE cds.chat_id = chats_expanded.id
-                AND cds.pr_number = $17
+                AND cds.pr_number = $18
         )
         ELSE true
     END
     -- Filter by repository (substring match on remote origin or PR URL).
     AND CASE
-        WHEN $18::text != '' THEN EXISTS (
+        WHEN $19::text != '' THEN EXISTS (
             SELECT 1
             FROM chat_diff_statuses cds
             WHERE cds.chat_id = chats_expanded.id
                 AND (
-                    cds.git_remote_origin ILIKE '%' || $18 || '%'
-                    OR cds.url ILIKE '%' || $18 || '%'
+                    cds.git_remote_origin ILIKE '%' || $19 || '%'
+                    OR cds.url ILIKE '%' || $19 || '%'
                 )
         )
         ELSE true
     END
     -- Filter by pull request title (case-insensitive substring).
     AND CASE
-        WHEN $19::text != '' THEN EXISTS (
+        WHEN $20::text != '' THEN EXISTS (
             SELECT 1
             FROM chat_diff_statuses cds
             WHERE cds.chat_id = chats_expanded.id
-                AND cds.pull_request_title ILIKE '%' || $19 || '%'
+                AND cds.pull_request_title ILIKE '%' || $20 || '%'
         )
         ELSE true
     END
     -- websearch_to_tsquery accepts quoted phrases, OR, and -negation;
     -- the 'simple' config folds case and skips stemming.
     AND CASE
-        WHEN $20::text != '' THEN (
+        WHEN $21::text != '' THEN (
             -- Served by idx_chats_title_fts.
-            to_tsvector('simple', chats_expanded.title) @@ websearch_to_tsquery('simple', $20)
+            to_tsvector('simple', chats_expanded.title) @@ websearch_to_tsquery('simple', $21)
             -- Served by idx_chat_diff_statuses_pr_title_fts.
             OR EXISTS (
                 SELECT 1
                 FROM chat_diff_statuses cds
                 WHERE cds.chat_id = chats_expanded.id
-                    AND to_tsvector('simple', cds.pull_request_title) @@ websearch_to_tsquery('simple', $20)
+                    AND to_tsvector('simple', cds.pull_request_title) @@ websearch_to_tsquery('simple', $21)
             )
             -- The WHERE clause must repeat the predicate of the partial index
             -- idx_chat_messages_search_tsv so the planner can use it. Additional
@@ -14080,18 +14093,18 @@ WHERE
                     AND cm.visibility IN ('user', 'both')
                     AND cm.role IN ('user', 'assistant')
                     AND (
-                        (cm.search_tsv_config = 'english' AND cm.search_tsv @@ websearch_to_tsquery('english', $20))
-                        OR (cm.search_tsv_config IS NULL AND cm.search_tsv @@ websearch_to_tsquery('simple', $20))
+                        (cm.search_tsv_config = 'english' AND cm.search_tsv @@ websearch_to_tsquery('english', $21))
+                        OR (cm.search_tsv_config IS NULL AND cm.search_tsv @@ websearch_to_tsquery('simple', $21))
                     )
             )
             -- Digits only, so LIKE sees no metacharacters; a per-chat PK probe.
             OR CASE
-                WHEN $20 ~ '^[0-9]+$' THEN EXISTS (
+                WHEN $21 ~ '^[0-9]+$' THEN EXISTS (
                     SELECT 1
                     FROM chat_diff_statuses cds
                     WHERE cds.chat_id = chats_expanded.id
                         AND cds.pr_number IS NOT NULL
-                        AND cds.pr_number::text LIKE $20 || '%'
+                        AND cds.pr_number::text LIKE $21 || '%'
                 )
                 ELSE false
             END
@@ -14115,11 +14128,11 @@ ORDER BY
     CASE WHEN chats_expanded.owner_id = $3::uuid THEN -chats_expanded.pin_order ELSE 0 END DESC,
     chats_expanded.updated_at DESC,
     chats_expanded.id DESC
-OFFSET $21
+OFFSET $22
 LIMIT
     -- The chat list is unbounded and expected to grow large.
     -- Default to 50 to prevent accidental excessively large queries.
-    COALESCE(NULLIF($22 :: int, 0), 50)
+    COALESCE(NULLIF($23 :: int, 0), 50)
 `
 
 type GetChatsParams struct {
@@ -14137,6 +14150,7 @@ type GetChatsParams struct {
 	DiffURL                sql.NullString        `db:"diff_url" json:"diff_url"`
 	TitleQuery             string                `db:"title_query" json:"title_query"`
 	HasUnread              sql.NullBool          `db:"has_unread" json:"has_unread"`
+	HasWorkspace           sql.NullBool          `db:"has_workspace" json:"has_workspace"`
 	ChatStatuses           []string              `db:"chat_statuses" json:"chat_statuses"`
 	PullRequestStatuses    []string              `db:"pull_request_statuses" json:"pull_request_statuses"`
 	PrNumber               int32                 `db:"pr_number" json:"pr_number"`
@@ -14168,6 +14182,7 @@ func (q *sqlQuerier) GetChats(ctx context.Context, arg GetChatsParams) ([]GetCha
 		arg.DiffURL,
 		arg.TitleQuery,
 		arg.HasUnread,
+		arg.HasWorkspace,
 		pq.Array(arg.ChatStatuses),
 		pq.Array(arg.PullRequestStatuses),
 		arg.PrNumber,

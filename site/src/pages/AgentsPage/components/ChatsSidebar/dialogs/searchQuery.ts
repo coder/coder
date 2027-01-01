@@ -7,6 +7,7 @@ import type { SearchFilter } from "./ChatSearchInput";
 export const CHAT_SEARCH_FILTER_KEYS = [
 	"has_unread",
 	"archived",
+	"has_workspace",
 	"status",
 	"pr_status",
 	"diff_url",
@@ -79,6 +80,7 @@ const CHAT_SEARCH_FILTER_VALIDATORS: Readonly<
 > = {
 	has_unread: (value) => validBooleans.has(value.toLowerCase()),
 	archived: (value) => validBooleans.has(value.toLowerCase()),
+	has_workspace: (value) => validBooleans.has(value.toLowerCase()),
 	pr_status: (value) =>
 		value
 			.split(",")
