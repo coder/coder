@@ -9,6 +9,10 @@ import type {
 } from "#/api/typesGenerated";
 import { getWorkspaceListeningPortsProtocol } from "#/utils/portForward";
 
+// The Linux agent reads the process name from /proc, which truncates code-<commit> to 15 characters.
+const vscodeServerProcessName =
+	/^code-(?:[0-9a-f]{10}|[0-9a-f]{40}(?:\.exe)?)$/i;
+
 /**
  * Whether port-forwarding UI (ports menus, port preview tabs) should be shown
  * for the agent: requires a configured wildcard access URL and the agent
@@ -48,7 +52,10 @@ export const usePortsData = (
 		enabled,
 		refetchInterval: enabled ? 5_000 : false,
 		staleTime: 0,
-		select: (res) => res.ports,
+		select: ({ ports }) =>
+			ports.filter(
+				({ process_name }) => !vscodeServerProcessName.test(process_name),
+			),
 	});
 
 	const { data: sharedPorts, refetch: refetchSharedPorts } = useQuery({
