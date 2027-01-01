@@ -286,6 +286,8 @@ func (api *API) postFirstUser(rw http.ResponseWriter, r *http.Request) {
 			LoginType:          database.LoginTypePassword,
 			RBACRoles:          []string{rbac.RoleOwner().String()},
 			accountCreatorName: "coder",
+			// The first user is the only admin, and we never notify users about themselves.
+			SkipNotifications: true,
 		})
 		return err
 	}, firstUserSetupTxOptions())
