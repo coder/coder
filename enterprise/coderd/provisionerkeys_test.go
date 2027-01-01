@@ -170,7 +170,6 @@ func TestGetProvisionerKey(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx := testutil.Context(t, testutil.WaitShort)
 			dv := coderdtest.DeploymentValues(t)
 			client, owner := coderdenttest.New(t, &coderdenttest.Options{
 				Options: &coderdtest.Options{
@@ -183,6 +182,7 @@ func TestGetProvisionerKey(t *testing.T) {
 					},
 				},
 			})
+			ctx := testutil.Context(t, testutil.WaitShort)
 
 			//nolint:gocritic // ignore This client is operating as the owner user, which has unrestricted permissions
 			key, err := client.CreateProvisionerKey(ctx, owner.OrganizationID, codersdk.CreateProvisionerKeyRequest{
@@ -210,7 +210,6 @@ func TestGetProvisionerKey(t *testing.T) {
 	t.Run("TestPSK", func(t *testing.T) {
 		t.Parallel()
 		const testPSK = "psk-testing-purpose"
-		ctx := testutil.Context(t, testutil.WaitShort)
 		dv := coderdtest.DeploymentValues(t)
 		client, owner := coderdenttest.New(t, &coderdenttest.Options{
 			ProvisionerDaemonPSK: testPSK,
@@ -224,6 +223,7 @@ func TestGetProvisionerKey(t *testing.T) {
 				},
 			},
 		})
+		ctx := testutil.Context(t, testutil.WaitShort)
 
 		//nolint:gocritic // ignore This client is operating as the owner user, which has unrestricted permissions
 		_, err := client.CreateProvisionerKey(ctx, owner.OrganizationID, codersdk.CreateProvisionerKeyRequest{
@@ -240,7 +240,6 @@ func TestGetProvisionerKey(t *testing.T) {
 	t.Run("TestSessionToken", func(t *testing.T) {
 		t.Parallel()
 
-		ctx := testutil.Context(t, testutil.WaitShort)
 		dv := coderdtest.DeploymentValues(t)
 		client, owner := coderdenttest.New(t, &coderdenttest.Options{
 			Options: &coderdtest.Options{
@@ -253,6 +252,7 @@ func TestGetProvisionerKey(t *testing.T) {
 				},
 			},
 		})
+		ctx := testutil.Context(t, testutil.WaitShort)
 
 		//nolint:gocritic // ignore This client is operating as the owner user, which has unrestricted permissions
 		_, err := client.CreateProvisionerKey(ctx, owner.OrganizationID, codersdk.CreateProvisionerKeyRequest{
