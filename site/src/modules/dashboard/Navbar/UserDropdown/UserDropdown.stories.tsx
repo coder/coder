@@ -350,6 +350,7 @@ export const MultiOrgAISpendPicker: Story = {
 				data: MockMultiOrgUserOrganizationsAISpendStatus,
 			},
 		],
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
 	},
 	play: async ({ canvasElement }) => {
 		const menu = await openDropdown(canvasElement);

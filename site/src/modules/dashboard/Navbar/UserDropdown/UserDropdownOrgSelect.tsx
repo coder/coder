@@ -1,3 +1,4 @@
+import { CheckIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import type {
 	MinimalOrganization,
@@ -6,10 +7,16 @@ import type {
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Avatar } from "#/components/Avatar/Avatar";
 import {
-	DropdownMenuItem,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-} from "#/components/DropdownMenu/DropdownMenu";
+	Command,
+	CommandItem,
+	CommandList,
+} from "#/components/Command/Command";
+import { DropdownMenuItem } from "#/components/DropdownMenu/DropdownMenu";
+import {
+	Popover,
+	PopoverAnchor,
+	PopoverContent,
+} from "#/components/Popover/Popover";
 import { SeverityBadge, severityIndicators } from "./severityIndicators";
 import { getSpendSeverity, toViewedSpend } from "./viewedSpend";
 
@@ -29,8 +36,7 @@ const OrgAvatar: React.FC<OrgAvatarProps> = ({ org }) => (
 );
 
 /**
- * Picks which organization's AI spend the user menu shows. The list expands
- * inline so the menu stays open while the user switches organizations.
+ * Picks which organization's AI spend the user menu shows.
  */
 export const UserDropdownOrgSelect: React.FC<UserDropdownOrgSelectProps> = ({
 	organizations,
@@ -39,68 +45,105 @@ export const UserDropdownOrgSelect: React.FC<UserDropdownOrgSelectProps> = ({
 }) => {
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLDivElement>(null);
+	const commandRef = useRef<HTMLDivElement>(null);
+	const focusTriggerOnCloseRef = useRef(false);
 	const listId = useId();
 
 	return (
-		<>
-			<DropdownMenuItem
-				ref={triggerRef}
-				// The avatar fallback initials would otherwise prefix typeahead.
-				textValue={orgName(selected)}
-				aria-expanded={open}
-				aria-controls={open ? listId : undefined}
-				aria-label={`Organization: ${orgName(selected)}`}
-				onSelect={(event) => {
-					event.preventDefault();
-					setOpen(!open);
-				}}
-			>
-				<OrgAvatar org={selected} />
-				<span className="min-w-0 flex-1 truncate">{orgName(selected)}</span>
-				<ChevronDownIcon
-					aria-hidden
-					open={open}
-					className="text-content-secondary"
-				/>
-			</DropdownMenuItem>
-			{open && (
-				<DropdownMenuRadioGroup
-					id={listId}
-					aria-label="Organization"
-					value={selected.id}
-					onValueChange={(orgId) => {
-						onSelectedOrgIdChange(orgId);
-						setOpen(false);
-						// The picked item unmounts with the list, so keep keyboard
-						// focus inside the menu.
-						triggerRef.current?.focus();
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverAnchor asChild>
+				<DropdownMenuItem
+					ref={triggerRef}
+					// The avatar fallback initials would otherwise prefix typeahead.
+					textValue={orgName(selected)}
+					aria-expanded={open}
+					aria-controls={open ? listId : undefined}
+					aria-haspopup="listbox"
+					aria-label={`Organization: ${orgName(selected)}`}
+					onSelect={(event) => {
+						event.preventDefault();
+						setOpen(!open);
 					}}
 				>
-					{organizations.map((entry) => {
-						const indicator =
-							severityIndicators[getSpendSeverity(toViewedSpend(entry))];
-						return (
-							<DropdownMenuRadioItem
-								key={entry.organization.id}
-								value={entry.organization.id}
-								textValue={orgName(entry.organization)}
-								className="gap-2 font-normal"
-								onSelect={(event) => event.preventDefault()}
-							>
-								<OrgAvatar org={entry.organization} />
-								<span className="min-w-0 truncate">
-									{orgName(entry.organization)}
-								</span>
-								{indicator && (
-									<SeverityBadge indicator={indicator}>
-										<span className="sr-only">. {indicator.label}</span>
-									</SeverityBadge>
-								)}
-							</DropdownMenuRadioItem>
-						);
-					})}
-				</DropdownMenuRadioGroup>
-			)}
-		</>
+					<OrgAvatar org={selected} />
+					<span className="min-w-0 flex-1 truncate">{orgName(selected)}</span>
+					<ChevronDownIcon
+						aria-hidden
+						open={open}
+						className="text-content-secondary"
+					/>
+				</DropdownMenuItem>
+			</PopoverAnchor>
+			<PopoverContent
+				align="start"
+				side="bottom"
+				className="w-65 p-1"
+				onFocusOutside={(event) => {
+					// The parent menu briefly takes focus while this popover opens.
+					if (event.target === triggerRef.current?.closest('[role="menu"]')) {
+						event.preventDefault();
+					}
+				}}
+				onOpenAutoFocus={(event) => {
+					event.preventDefault();
+					commandRef.current?.focus();
+				}}
+				onCloseAutoFocus={(event) => {
+					event.preventDefault();
+					if (focusTriggerOnCloseRef.current) {
+						triggerRef.current?.focus();
+						focusTriggerOnCloseRef.current = false;
+					}
+				}}
+				onEscapeKeyDown={(event) => {
+					event.preventDefault();
+					focusTriggerOnCloseRef.current = true;
+					setOpen(false);
+				}}
+			>
+				<Command
+					ref={commandRef}
+					defaultValue={selected.id}
+					loop
+					label="Organization"
+				>
+					<CommandList id={listId} role="listbox">
+						{organizations.map((entry) => {
+							const indicator =
+								severityIndicators[getSpendSeverity(toViewedSpend(entry))];
+							const isSelected = entry.organization.id === selected.id;
+							return (
+								<CommandItem
+									key={entry.organization.id}
+									value={entry.organization.id}
+									keywords={[orgName(entry.organization)]}
+									aria-selected={isSelected}
+									aria-current={isSelected ? "true" : undefined}
+									className="gap-2 font-normal"
+									onSelect={() => {
+										onSelectedOrgIdChange(entry.organization.id);
+										focusTriggerOnCloseRef.current = true;
+										setOpen(false);
+									}}
+								>
+									<OrgAvatar org={entry.organization} />
+									<span className="min-w-0 truncate">
+										{orgName(entry.organization)}
+									</span>
+									{indicator && (
+										<SeverityBadge indicator={indicator}>
+											<span className="sr-only">. {indicator.label}</span>
+										</SeverityBadge>
+									)}
+									{isSelected && (
+										<CheckIcon aria-hidden className="ml-auto size-4" />
+									)}
+								</CommandItem>
+							);
+						})}
+					</CommandList>
+				</Command>
+			</PopoverContent>
+		</Popover>
 	);
 };
