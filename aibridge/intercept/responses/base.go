@@ -499,6 +499,10 @@ type responseCopier struct {
 }
 
 func (r *responseCopier) copyMiddleware(req *http.Request, next option.MiddlewareNext) (*http.Response, error) {
+	// Discard what an earlier attempt captured, for example a 429 before
+	// failing over to the next key.
+	*r = responseCopier{}
+
 	resp, err := next(req)
 	if err != nil || resp == nil {
 		return resp, err

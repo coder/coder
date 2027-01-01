@@ -3,6 +3,8 @@ package integrationtest
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -93,9 +95,12 @@ func TestOpenAI_KeyFailover(t *testing.T) {
 			// after 429.
 			resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, requestBody)
 			require.NoError(t, err)
-			_, _ = io.Copy(io.Discard, resp.Body)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 			require.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.NotContains(t, string(body), http.StatusText(http.StatusTooManyRequests),
+				"k0's error must not reach the client")
 
 			// Request 2: walker skips the now-temporary k0 and
 			// goes straight to k1 (1 upstream call, not 2).
@@ -119,6 +124,44 @@ func TestOpenAI_KeyFailover(t *testing.T) {
 			}, pool.PoolState(), "key states")
 		})
 	}
+}
+
+// TestOpenAI_KeyFailoverConnectionError verifies that when the retry with the
+// next key gets no response, the client gets the connection error and not the
+// first key's response.
+func TestOpenAI_KeyFailoverConnectionError(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) > 1 {
+			panic(http.ErrAbortHandler)
+		}
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "k0 is rate limited", http.StatusTooManyRequests)
+	}))
+	t.Cleanup(upstream.Close)
+
+	pool, err := keypool.New(config.ProviderOpenAI, []string{"k0", "k1"}, quartz.NewMock(t), nil)
+	require.NoError(t, err)
+	bridgeServer := newBridgeTestServer(t.Context(), t, upstream.URL,
+		withCustomProvider(provider.NewOpenAI(config.OpenAI{
+			BaseURL:    upstream.URL,
+			HTTPClient: upstream.Client(),
+			KeyPool:    pool,
+		})),
+	)
+
+	fix := fixtures.Parse(t, fixtures.OaiResponsesBlockingSimple)
+	resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIResponses, fix.Request())
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	require.Greater(t, calls.Load(), int32(1), "the request must fail over to k1")
+	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
+	require.NotContains(t, string(body), "k0 is rate limited")
 }
 
 // TestAnthropic_KeyFailover verifies that a pool's key state
