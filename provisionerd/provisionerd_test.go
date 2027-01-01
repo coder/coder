@@ -466,6 +466,7 @@ func TestProvisionerd(t *testing.T) {
 
 	t.Run("WorkspaceBuild", func(t *testing.T) {
 		t.Parallel()
+		priorState := []byte(`{"version":4}`)
 		done := make(chan struct{})
 		t.Cleanup(func() {
 			close(done)
@@ -481,6 +482,7 @@ func TestProvisionerd(t *testing.T) {
 				}),
 				Type: &proto.AcquiredJob_WorkspaceBuild_{
 					WorkspaceBuild: &proto.AcquiredJob_WorkspaceBuild{
+						State:    priorState,
 						Metadata: &sdkproto.Metadata{},
 					},
 				},
@@ -504,13 +506,15 @@ func TestProvisionerd(t *testing.T) {
 		}, provisionerd.LocalProvisioners{
 			"someprovisioner": createProvisionerClient(t, done, provisionerTestServer{
 				init: func(s *provisionersdk.Session, r *provisionersdk.InitRequest, canceledOrComplete <-chan struct{}) *sdkproto.InitComplete {
+					assert.Equal(t, priorState, r.GetState())
 					return &sdkproto.InitComplete{}
 				},
 				plan: func(
 					s *provisionersdk.Session,
-					_ *sdkproto.PlanRequest,
+					r *sdkproto.PlanRequest,
 					cancelOrComplete <-chan struct{},
 				) *sdkproto.PlanComplete {
+					assert.Equal(t, priorState, r.GetState())
 					s.ProvisionLog(sdkproto.LogLevel_DEBUG, "wow")
 					return &sdkproto.PlanComplete{}
 				},

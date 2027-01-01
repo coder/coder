@@ -1663,6 +1663,55 @@ func TestProvision_MalformedModules(t *testing.T) {
 	require.Contains(t, log, "Invalid block definition")
 }
 
+func TestProvision_StateOnlyProvider(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{"main.tf": `resource "null_resource" "old" {}`}
+	cache := filepath.Join(testutil.PersistentCacheDir(t), "terraform_state_only_provider")
+	ctx, api := setupProvisioner(t, &provisionerServeOptions{
+		cliConfigPath: testutil.CacheTFProviders(t, cache, t.Name(), files),
+	})
+	// Build the original template, then remove its only provider reference.
+	build := func(source, state []byte, transition proto.WorkspaceTransition) []byte {
+		t.Helper()
+		sess := configure(ctx, t, api, &proto.Config{})
+		require.NoError(t, sess.Send(&proto.Request{Type: &proto.Request_Init{Init: &proto.InitRequest{
+			TemplateSourceArchive: source,
+			OmitModuleFiles:       true,
+			State:                 state,
+		}}}))
+		log, resp := readProvisionLog(t, sess)
+		require.NotNil(t, resp.GetInit())
+		require.Empty(t, resp.GetInit().Error, log)
+		require.NoError(t, sess.Send(&proto.Request{Type: &proto.Request_Plan{Plan: &proto.PlanRequest{
+			Metadata: &proto.Metadata{WorkspaceTransition: transition},
+			State:    state,
+		}}}))
+		log, resp = readProvisionLog(t, sess)
+		require.NotNil(t, resp.GetPlan())
+		require.Empty(t, resp.GetPlan().Error, log)
+		if len(state) > 0 {
+			require.Contains(t, log, `Workspace state references provider "registry.terraform.io/hashicorp/null"`)
+		}
+		require.NoError(t, sendApply(sess, transition))
+		log, resp = readProvisionLog(t, sess)
+		require.NotNil(t, resp.GetApply())
+		require.Empty(t, resp.GetApply().Error, log)
+		return resp.GetApply().State
+	}
+	prior := build(testutil.CreateTar(t, files), nil, proto.WorkspaceTransition_START)
+	require.Contains(t, string(prior), "null_resource")
+	updated := testutil.CreateTar(t, map[string]string{"main.tf": `terraform {}`})
+	for _, transition := range []proto.WorkspaceTransition{proto.WorkspaceTransition_START, proto.WorkspaceTransition_DESTROY} {
+		state := build(updated, prior, transition)
+		var result struct {
+			Resources []json.RawMessage `json:"resources"`
+		}
+		require.NoError(t, json.Unmarshal(state, &result))
+		require.Empty(t, result.Resources)
+	}
+}
+
 // TestProvision_LockFileCached checks that a build reuses the lock file
 // captured during import.
 func TestProvision_LockFileCached(t *testing.T) {

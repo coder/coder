@@ -431,6 +431,10 @@ message InitRequest {
 
   // initial_module_tar is the hash of the tar of the terraform module files located in .terraform/modules
   bytes initial_module_tar_hash = 4;
+
+  // Previous workspace state for discovering providers no longer required by
+  // the template. PlanRequest still carries state for older provisioners.
+  bytes state = 5;
 }
 
 message InitComplete {

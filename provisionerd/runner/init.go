@@ -33,6 +33,7 @@ func (r *Runner) init(ctx context.Context, omitModules bool, templateArchive []b
 		TemplateSourceArchive: templateArchive,
 		OmitModuleFiles:       omitModules,
 		InitialModuleTarHash:  hash,
+		State:                 r.job.GetWorkspaceBuild().GetState(),
 	}}})
 	if err != nil {
 		return nil, r.failedJobf("send init request: %v", err)
