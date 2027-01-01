@@ -42,6 +42,12 @@ const (
 	// nativeFindToolsBudgetExhausted omits the direct-call hint because
 	// natively deferred tools load only through a find_tools result.
 	nativeFindToolsBudgetExhausted = "the schema loading budget for this step is exhausted; narrow your query or search again on the next step"
+	// portableFindToolsBudgetExhausted omits the direct-call hint because
+	// portable discovery routes deferred calls through call_discovered.
+	portableFindToolsBudgetExhausted = "the schema activation budget for this conversation is exhausted; narrow your query or call a cataloged tool via call_discovered"
+	// portableFindToolsResultTooLarge is returned when even a single matched
+	// schema exceeds the per-result byte budget.
+	portableFindToolsResultTooLarge = "the matched tool schema exceeds the tool result byte budget; call the tool directly via call_discovered or narrow your query"
 )
 
 // FindToolCatalogEntry is the searchable metadata for one deferred tool.
@@ -89,7 +95,17 @@ type FindToolsOptions struct {
 	// NativeReferences describes Anthropic deferred loading, where the
 	// caller turns the activated names into tool references.
 	NativeReferences bool
-	OnCall           func(context.Context, FindToolsCall)
+	// PortableSchemas, when non-nil, enables portable discovery mode:
+	// find_tools describes call_discovered usage and embeds the matched
+	// tools' JSON schemas in the model-only tool result while attaching the
+	// schema-less FindToolsResult as the user-visible projection.
+	// It must not be combined with NativeReferences.
+	PortableSchemas map[string]map[string]any
+	// MaxModelResultBytes caps the serialized model-only portable result so
+	// generic tool-result truncation never splits JSON mid-schema. <= 0
+	// means unbounded.
+	MaxModelResultBytes int
+	OnCall              func(context.Context, FindToolsCall)
 }
 
 type FindToolsArgs struct {
@@ -108,6 +124,14 @@ type FindToolsResult struct {
 	Matches       []FindToolsMatch `json:"matches"`
 	Activated     []string         `json:"activated"`
 	TotalDeferred int              `json:"total_deferred"`
+}
+
+// portableFindToolsResult extends FindToolsResult for the model-only
+// projection when portable discovery is active. Existing readers that
+// unmarshal into FindToolsResult ignore the extra schemas field.
+type portableFindToolsResult struct {
+	FindToolsResult
+	Schemas map[string]map[string]any `json:"schemas,omitempty"`
 }
 
 // findToolsTool opts find_tools into in-order execution when one step
@@ -234,8 +258,11 @@ func FindTools(options FindToolsOptions) fantasy.AgentTool {
 		}
 	}
 	usage, budgetExhausted := findToolsUsage, findToolsBudgetExhausted
-	if options.NativeReferences {
+	switch {
+	case options.NativeReferences:
 		usage, budgetExhausted = nativeFindToolsUsage, nativeFindToolsBudgetExhausted
+	case options.PortableSchemas != nil:
+		usage, budgetExhausted = portableFindToolsUsage, portableFindToolsBudgetExhausted
 	}
 	return findToolsTool{reserveStepCalls: reserve, settleStepResults: settle, onDecodeRejected: onDecodeRejected, AgentTool: fantasy.NewAgentTool(
 		FindToolsName,
@@ -278,18 +305,32 @@ func FindTools(options FindToolsOptions) fantasy.AgentTool {
 				SchemaTokens:         searchBudget,
 				AllowFirstOverBudget: !budgetTouched,
 			})
+			// Unclaimable entries stay deferred; report the full count.
+			result.TotalDeferred = len(entries)
+			rejectBudget := func(msg string) (fantasy.ToolResponse, error) {
+				budgetMu.Unlock()
+				if options.OnCall != nil {
+					options.OnCall(ctx, FindToolsCall{
+						Queries:       args.Queries,
+						Names:         args.Names,
+						TotalDeferred: len(entries),
+						Rejection:     findToolsRejectionBudget,
+					})
+				}
+				return fantasy.NewTextErrorResponse(msg), nil
+			}
+			var response fantasy.ToolResponse
+			if options.PortableSchemas != nil && len(result.Matches) > 0 {
+				result, response = fitPortableFindToolsResult(result, options.PortableSchemas, options.MaxModelResultBytes)
+				if len(result.Matches) == 0 {
+					return rejectBudget(portableFindToolsResultTooLarge)
+				}
+			} else {
+				response = marshalToolResponse(result)
+			}
 			if options.SchemaTokenBudget > 0 {
 				if len(result.Activated) == 0 && budgetSkipped > 0 {
-					budgetMu.Unlock()
-					if options.OnCall != nil {
-						options.OnCall(ctx, FindToolsCall{
-							Queries:       args.Queries,
-							Names:         args.Names,
-							TotalDeferred: len(entries),
-							Rejection:     findToolsRejectionBudget,
-						})
-					}
-					return fantasy.NewTextErrorResponse(budgetExhausted), nil
+					return rejectBudget(budgetExhausted)
 				}
 				admitted := 0.0
 				for _, name := range result.Activated {
@@ -306,16 +347,7 @@ func FindTools(options FindToolsOptions) fantasy.AgentTool {
 				// bookkeeping ever drifts, fail loudly rather than
 				// report activations derivation would shed.
 				if admitted > 0 && admitted > remainingBudget && budgetTouched {
-					budgetMu.Unlock()
-					if options.OnCall != nil {
-						options.OnCall(ctx, FindToolsCall{
-							Queries:       args.Queries,
-							Names:         args.Names,
-							TotalDeferred: len(entries),
-							Rejection:     findToolsRejectionBudget,
-						})
-					}
-					return fantasy.NewTextErrorResponse(budgetExhausted), nil
+					return rejectBudget(budgetExhausted)
 				}
 				searchClaimed += admitted
 				remainingBudget -= admitted
@@ -326,8 +358,6 @@ func FindTools(options FindToolsOptions) fantasy.AgentTool {
 				}
 			}
 			budgetMu.Unlock()
-			// Unclaimable entries stay deferred; report the full count.
-			result.TotalDeferred = len(entries)
 			if options.OnCall != nil {
 				options.OnCall(ctx, FindToolsCall{
 					Queries:       args.Queries,
@@ -337,9 +367,36 @@ func FindTools(options FindToolsOptions) fantasy.AgentTool {
 					TotalDeferred: result.TotalDeferred,
 				})
 			}
-			return marshalToolResponse(result), nil
+			return response, nil
 		},
 	)}
+}
+
+// fitPortableFindToolsResult attaches the matched tools' input schemas to the
+// model response, dropping trailing matches until it fits maxBytes so generic
+// truncation never splits JSON mid-schema. The returned result has no matches
+// when not even the first one fits.
+func fitPortableFindToolsResult(
+	result FindToolsResult,
+	schemasByName map[string]map[string]any,
+	maxBytes int,
+) (FindToolsResult, fantasy.ToolResponse) {
+	schemas := make(map[string]map[string]any, len(result.Matches))
+	for _, match := range result.Matches {
+		schemas[match.Name] = schemasByName[match.Name]
+	}
+	for len(result.Matches) > 0 {
+		response := marshalToolResponse(portableFindToolsResult{FindToolsResult: result, Schemas: schemas})
+		if maxBytes <= 0 || len(response.Content) <= maxBytes {
+			return result, WithUserResult(response, result)
+		}
+		last := len(result.Matches) - 1
+		dropped := result.Matches[last].Name
+		result.Matches = result.Matches[:last]
+		result.Activated = slices.DeleteFunc(result.Activated, func(name string) bool { return name == dropped })
+		delete(schemas, dropped)
+	}
+	return result, fantasy.ToolResponse{}
 }
 
 // SearchBudget bounds the schema weight one search may activate.
@@ -648,8 +705,9 @@ func (t findToolsEntryTokens) score(token string) int {
 }
 
 const (
-	findToolsUsage       = "The MCP tools cataloged below are deferred: not in your tool list until activated. Search by keyword, activate exact tool names, or scope with a \"server: terms\" prefix; matches activate and become callable on the next step. Direct calls to cataloged tools also work, but search first for unfamiliar tools. limit caps total results per call (default 10, max 20); exact names bypass it but still spend the shared schema budget. Narrow the query or raise limit for more.\n\n"
-	nativeFindToolsUsage = "The MCP tools cataloged below are deferred: their definitions are not loaded. Search by keyword, look up exact tool names, or scope with a \"server: terms\" prefix; matches load and become callable on the next step. Load a cataloged tool before you call it. Loaded tools stay available, so do not search for them again. limit caps total results per call (default 10, max 20); exact names bypass it but still spend the shared schema budget. Narrow the query or raise limit for more.\n\n"
+	findToolsUsage         = "The MCP tools cataloged below are deferred: not in your tool list until activated. Search by keyword, activate exact tool names, or scope with a \"server: terms\" prefix; matches activate and become callable on the next step. Direct calls to cataloged tools also work, but search first for unfamiliar tools. limit caps total results per call (default 10, max 20); exact names bypass it but still spend the shared schema budget. Narrow the query or raise limit for more.\n\n"
+	nativeFindToolsUsage   = "The MCP tools cataloged below are deferred: their definitions are not loaded. Search by keyword, look up exact tool names, or scope with a \"server: terms\" prefix; matches load and become callable on the next step. Load a cataloged tool before you call it. Loaded tools stay available, so do not search for them again. limit caps total results per call (default 10, max 20); exact names bypass it but still spend the shared schema budget. Narrow the query or raise limit for more.\n\n"
+	portableFindToolsUsage = "The MCP tools cataloged below are deferred. Search by keyword, look up exact tool names, or scope with a \"server: terms\" prefix to retrieve their input schemas, then invoke them with call_discovered on the next step using the returned tool name and JSON arguments. limit caps total results per call (default 10, max 20); exact names bypass it but still spend the shared schema budget. Narrow the query or raise limit for more.\n\n"
 )
 
 func buildFindToolsDescription(usage string, entries []FindToolCatalogEntry, catalogTokenBudget float64) string {

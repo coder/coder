@@ -28,6 +28,10 @@ func partitionInvalidToolCalls(
 			rejected = append(rejected, malformedToolResult(toolCall))
 			continue
 		}
+		if prepared.portable.unresolved(toolCall) {
+			rejected = append(rejected, invalidToolInputResult(toolCall, errInvalidDiscoveryCall))
+			continue
+		}
 		if err := validateBuiltinToolInput(prepared, toolCall.ToolName, []byte(toolCall.Input)); err != nil {
 			rejected = append(rejected, invalidToolInputResult(toolCall, err))
 			continue

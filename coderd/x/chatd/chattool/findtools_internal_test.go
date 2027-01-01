@@ -687,3 +687,66 @@ func TestBuildFindToolsDescription(t *testing.T) {
 	require.NotContains(t, smallWindow, "First tool",
 		"a small context window budget forces catalog degradation below the 4000-token default")
 }
+
+func TestFindToolsPortableSchemas(t *testing.T) {
+	t.Parallel()
+	entries := []FindToolCatalogEntry{
+		{Name: "repo__echo", Description: "Echo input", Server: "repo", SchemaTokens: 40},
+		{Name: "repo__other", Description: "Other action", Server: "repo", SchemaTokens: 40},
+	}
+	schemas := map[string]map[string]any{
+		"repo__echo": {
+			"type":       "object",
+			"properties": map[string]any{"input": map[string]any{"type": "string", "description": "Echo payload"}},
+		},
+		"repo__other": {
+			"type":       "object",
+			"properties": map[string]any{"detail": map[string]any{"type": "string", "description": strings.Repeat("x", 300)}},
+		},
+	}
+
+	tool := FindTools(FindToolsOptions{
+		Entries:             entries,
+		PortableSchemas:     schemas,
+		MaxModelResultBytes: 1024,
+	})
+	resp, err := tool.Run(context.Background(), fantasy.ToolCall{Input: `{"names":["repo__echo"]}`})
+	require.NoError(t, err)
+	require.False(t, resp.IsError)
+	var modelResult portableFindToolsResult
+	require.NoError(t, json.Unmarshal([]byte(resp.Content), &modelResult))
+	require.Equal(t, []string{"repo__echo"}, modelResult.Activated)
+	require.Contains(t, modelResult.Schemas, "repo__echo")
+	userRaw, err := UserResultFromMetadata(resp.Metadata)
+	require.NoError(t, err)
+	require.NotContains(t, string(userRaw), `"schemas"`)
+	var userResult FindToolsResult
+	require.NoError(t, json.Unmarshal(userRaw, &userResult))
+	require.Equal(t, modelResult.FindToolsResult, userResult)
+
+	// Byte limit trims later matches cleanly so Matches, Activated, and Schemas stay aligned.
+	trimmed := FindTools(FindToolsOptions{
+		Entries:             entries,
+		PortableSchemas:     schemas,
+		MaxModelResultBytes: len(resp.Content) + 20,
+	})
+	resp, err = trimmed.Run(context.Background(), fantasy.ToolCall{Input: `{"names":["repo__echo","repo__other"]}`})
+	require.NoError(t, err)
+	require.False(t, resp.IsError)
+	require.NoError(t, json.Unmarshal([]byte(resp.Content), &modelResult))
+	require.Equal(t, []string{"repo__echo"}, modelResult.Activated)
+	require.Len(t, modelResult.Matches, 1)
+	require.Contains(t, modelResult.Schemas, "repo__echo")
+	require.NotContains(t, modelResult.Schemas, "repo__other")
+
+	// Reject cleanly when even a single schema exceeds MaxModelResultBytes.
+	tiny := FindTools(FindToolsOptions{
+		Entries:             entries,
+		PortableSchemas:     schemas,
+		MaxModelResultBytes: 64,
+	})
+	resp, err = tiny.Run(context.Background(), fantasy.ToolCall{Input: `{"names":["repo__echo"]}`})
+	require.NoError(t, err)
+	require.True(t, resp.IsError)
+	require.Equal(t, portableFindToolsResultTooLarge, resp.Content)
+}

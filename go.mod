@@ -158,8 +158,11 @@ replace github.com/spf13/afero => github.com/aslilac/afero v0.0.0-20250403163713
 // 24) coder/fantasy#93, Anthropic client-side tool search: deferred
 //    function tools (ToolOptions) and tool results that load them through
 //    tool_reference blocks (ToolReferenceOptions).
-// See: https://github.com/coder/fantasy/commits/6bf8d29c790f
-replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20261230194507-6bf8d29c790f
+// 25) coder/fantasy#95, OpenAI Responses inline additional_tools
+//    declarations (ResponsesAdditionalToolsOptions) so newly discovered
+//    tools can be added mid-conversation without invalidating the prefix.
+// See: https://github.com/coder/fantasy/commits/028fcb81322f
+replace charm.land/fantasy => github.com/coder/fantasy v0.0.0-20270101220638-028fcb81322f
 
 // coder/coder uses a fork of charmbracelet's fork of the Anthropic Go SDK
 // with performance improvements and Bedrock header cleanup.

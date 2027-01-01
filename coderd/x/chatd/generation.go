@@ -945,7 +945,7 @@ func (s *taskStarter) generateAssistant(
 		ProviderTools:        prepared.ProviderTools,
 		ContextLimitFallback: prepared.ContextLimitFallback,
 		CallTemplate:         prepared.CallTemplate,
-		PublishMessagePart:   attempt.publish,
+		PublishMessagePart:   prepared.portable.publisher(attempt.publish),
 		OnModelStreamStart:   attempt.startModelInvocation,
 		StreamSilenceTimeout: s.server.streamSilenceTimeout,
 		Logger:               s.opts.Logger,
@@ -958,6 +958,7 @@ func (s *taskStarter) generateAssistant(
 		return xerrors.Errorf("generate assistant: %w", err)
 	}
 	s.recordThinkingStages(runCtx, prepared, outcome.Step)
+	prepared.portable.translate(outcome.Step.Content)
 	s.server.recordExperimentStep(prepared, outcome.Step)
 	if len(outcome.Step.Content) == 0 {
 		return s.finishGenerationTurn(ctx, machine, input, requireGenerationAttempt(attempt.number))
@@ -1122,6 +1123,11 @@ func (s *taskStarter) executeLocalTools(
 	var denied []fantasy.ToolResultContent
 	if !exclusiveRejected {
 		allowed, allowedIndexes, denied = partitionInvalidToolCalls(prepared, decision.localToolCalls)
+		var err error
+		allowed, allowedIndexes, denied, err = prepared.portable.rejectRebound(prepared, allowed, allowedIndexes, denied)
+		if err != nil {
+			return xerrors.Errorf("check MCP server bindings: %w", err)
+		}
 	}
 	// find_tools calls are counted here, at the single point every
 	// model-emitted call passes through, because rejections upstream of

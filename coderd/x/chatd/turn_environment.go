@@ -51,6 +51,7 @@ type turnEnvironment struct {
 	Tools              []fantasy.AgentTool
 	ActiveTools        []string
 	AllowInactiveTools map[string]bool
+	portable           portableDiscovery
 	ExperimentArms     chatloop.ExperimentArms
 	ProviderTools      []chatloop.ProviderTool
 	ModelBuildOptions  modelBuildOptions
@@ -932,18 +933,20 @@ func (p *Server) buildTurnEnvironment(
 		activeToolNames = allowedExploreToolNames(tools)
 	}
 	var allowInactiveTools map[string]bool
+	var portable portableDiscovery
 	if decideMCPToolSearch(mcpToolSearchInput{
 		candidates:       deferredCandidates,
 		dynamicToolNames: dynamicToolNames,
 	}) {
-		native := supportsNativeDiscovery(resolved.stageModel()) &&
-			experiments.apply(codersdk.ExperimentChatStableToolPrefix, "native")
+		discovery := stableMCPDiscovery(resolved.stageModel(), model, tools, dynamicToolNames, providerTools)
+		if discovery != "" && !experiments.apply(codersdk.ExperimentChatStableToolPrefix, discovery) {
+			discovery = ""
+		}
 		activationTokenBudget := float64(modelConfig.ContextLimit) / mcpToolSearchBudgetDivisor
-		findTools := chattool.FindTools(chattool.FindToolsOptions{
+		findToolsOpts := chattool.FindToolsOptions{
 			Entries:            deferredMCPToolEntries(deferredCandidates),
 			SchemaTokenBudget:  activationTokenBudget,
 			CatalogTokenBudget: activationTokenBudget,
-			NativeReferences:   native,
 			// Calls total is counted in executeLocalTools, which also
 			// sees calls rejected before the tool runs; OnCall covers
 			// only calls that reach the handler or its decode.
@@ -969,20 +972,37 @@ func (p *Server) buildTurnEnvironment(
 					slog.F("experiment_arms", experiments.arms),
 				)
 			},
-		})
+		}
 		var activations []string
-		if native {
+		switch discovery {
+		case mcpDiscoveryNative:
 			activations = deferNatively(deferredCandidates, activeToolNames)
 			prompt = referenceFoundTools(prompt)
 			compactionPromptMessages = referenceFoundTools(compactionPromptMessages)
-		} else {
+			findToolsOpts.NativeReferences = true
+		case mcpDiscoveryOpenAINative:
+			activations = deriveDeferredMCPActivations(promptRows, deferredCandidates, activationTokenBudget)
+			prompt = attachOpenAIAdditionalTools(prompt, activations)
+			compactionPromptMessages = attachOpenAIAdditionalTools(compactionPromptMessages, activations)
+		case mcpDiscoveryPortable:
+			// Deferred tools stay inactive, so activating one never
+			// changes the advertised definitions. AllowInactiveTools
+			// still lets them execute.
+			portable = deferredMCPToolNameSet(deferredCandidates)
+			prompt = portable.projectMessages(prompt)
+			compactionPromptMessages = portable.projectMessages(compactionPromptMessages)
+			tools = append(tools, newDiscoveryTool())
+			activeToolNames = append(activeToolNames, discoveryCall)
+			findToolsOpts.PortableSchemas = deferredMCPToolSchemas(deferredCandidates)
+			findToolsOpts.MaxModelResultBytes = chatloop.ToolResultByteBudget(modelConfig.ContextLimit)
+		default:
 			activations = deriveDeferredMCPActivations(promptRows, deferredCandidates, activationTokenBudget)
 		}
 		tools, activeToolNames, allowInactiveTools = configureDeferredMCPToolSearch(
 			tools,
 			activeToolNames,
 			deferredCandidates,
-			findTools,
+			chattool.FindTools(findToolsOpts),
 			activations,
 		)
 		builtinToolNames[chattool.FindToolsName] = true
@@ -1075,6 +1095,7 @@ func (p *Server) buildTurnEnvironment(
 		Tools:                tools,
 		ActiveTools:          activeToolNames,
 		AllowInactiveTools:   allowInactiveTools,
+		portable:             portable,
 		ExperimentArms:       experiments.arms,
 		ProviderTools:        providerTools,
 		ModelBuildOptions:    modelOpts,
