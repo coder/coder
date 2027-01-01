@@ -78,7 +78,7 @@ func (p *Server) recordExperimentStep(prepared turnEnvironment, step chatloop.Pe
 // any JSON input, because the model is not at fault.
 func toolCallMatchesSchema(prepared turnEnvironment, call fantasy.ToolCallContent) bool {
 	var input any
-	if json.Unmarshal([]byte(call.Input), &input) != nil {
+	if json.Unmarshal([]byte(call.Input), &input) != nil || prepared.portable.unresolved(call) {
 		return false
 	}
 	for _, tool := range prepared.Tools {
