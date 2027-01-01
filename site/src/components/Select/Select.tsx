@@ -177,24 +177,48 @@ export const SelectLabel: React.FC<
 	);
 };
 
-export const SelectItem: React.FC<
-	React.ComponentProps<typeof SelectPrimitive.Item>
-> = ({ className, children, ...props }) => (
-	<SelectPrimitive.Item
-		className={cn(
-			"relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 ",
-			"pl-2 pr-8 text-sm text-content-secondary outline-hidden focus:bg-surface-secondary ",
-			"focus:text-content-primary data-disabled:pointer-events-none data-disabled:opacity-50",
-			"focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
-			className,
-		)}
-		{...props}
-	>
-		<span className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center">
-			<SelectPrimitive.ItemIndicator className="size-icon-sm">
-				<CheckIcon className="size-icon-sm" />
-			</SelectPrimitive.ItemIndicator>
-		</span>
-		<SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
-	</SelectPrimitive.Item>
-);
+type SelectItemProps = React.ComponentProps<typeof SelectPrimitive.Item> & {
+	/** Secondary text shown in the menu, but not in the selected value. */
+	description?: string;
+};
+
+/** A select option with optional secondary text. */
+export const SelectItem: React.FC<SelectItemProps> = ({
+	className,
+	children,
+	description,
+	"aria-describedby": describedBy,
+	...props
+}) => {
+	const descriptionId = useId();
+
+	return (
+		<SelectPrimitive.Item
+			className={cn(
+				"relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 ",
+				"pl-2 pr-8 text-sm text-content-secondary outline-hidden focus:bg-surface-secondary ",
+				"focus:text-content-primary data-disabled:pointer-events-none data-disabled:opacity-50",
+				"focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
+				description &&
+					"flex-col items-start gap-0.5 wrap-anywhere text-content-primary",
+				className,
+			)}
+			aria-describedby={
+				cn(describedBy, description && descriptionId) || undefined
+			}
+			{...props}
+		>
+			<span className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center">
+				<SelectPrimitive.ItemIndicator className="size-icon-sm">
+					<CheckIcon className="size-icon-sm" />
+				</SelectPrimitive.ItemIndicator>
+			</span>
+			<SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+			{description && (
+				<span id={descriptionId} className="text-xs text-content-secondary">
+					{description}
+				</span>
+			)}
+		</SelectPrimitive.Item>
+	);
+};

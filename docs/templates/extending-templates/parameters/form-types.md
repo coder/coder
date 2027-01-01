@@ -66,7 +66,7 @@ The following examples show each [form type](#form-types) in use.
 
 ### Dropdowns
 
-Single-select parameters with options can use the `form_type="dropdown"` attribute for better organization.
+Single-select parameters with options can use the `form_type="dropdown"` attribute for better organization. The open dropdown shows each option’s `description` below its name when one is set.
 
 [Try dropdown lists on the Parameter Playground](https://playground.coder.app/parameters/kgNBpjnz7x)
 
