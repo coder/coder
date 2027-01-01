@@ -19,7 +19,8 @@
 //   - two rules share a source, a rule can never apply, or rules form a chain
 //     or a loop;
 //   - a route that worked on the base branch or on the live site no longer
-//     resolves, as a page or through a rule.
+//     resolves, as a page or through a rule. That includes the REST API
+//     endpoint pages the docs site generates from coderd/apidoc/swagger.json.
 //
 // The removed-route check compares against three sources: the base branch's
 // docs/manifest.json, the live page list for the target branch, and the base
@@ -35,7 +36,12 @@
 //
 // Usage:
 //
-//	docsredirectscheck [-manifest path] [-redirects path] [-base rev] [-branch name] [-offline]
+//	docsredirectscheck [-manifest path] [-redirects path] [-swagger path] [-base rev] [-branch name] [-offline]
+//	docsredirectscheck -print-api-routes [-swagger path]
+//
+// -print-api-routes prints the route of every REST API endpoint page instead,
+// in the format of the docs engine's api-routes script, so CI can compare the
+// two derivations.
 //
 // Exit status is 0 when the file is valid or absent, 1 when it has problems,
 // and 2 when the check itself could not run.
@@ -70,6 +76,9 @@ const (
 type options struct {
 	manifestPath  string
 	redirectsPath string
+	swaggerPath   string
+	// printAPIRoutes prints the REST API endpoint routes and checks nothing.
+	printAPIRoutes bool
 	// base is the git revision the change under review started from. Empty
 	// means derive it from the environment.
 	base string
@@ -142,6 +151,8 @@ func main() {
 	}
 	flag.StringVar(&o.manifestPath, "manifest", manifestRepoPath, "path to the docs manifest")
 	flag.StringVar(&o.redirectsPath, "redirects", redirectsRepoPath, "path to the redirects file")
+	flag.StringVar(&o.swaggerPath, "swagger", swaggerRepoPath, "path to the Swagger document the REST API endpoint pages are generated from")
+	flag.BoolVar(&o.printAPIRoutes, "print-api-routes", false, "print the route of every REST API endpoint page and check nothing")
 	flag.StringVar(&o.base, "base", "", "git revision the change started from, for the removed-route check (default: the pull request base in GitHub Actions)")
 	flag.StringVar(&o.branch, "branch", "", "branch the change targets, which selects the live page list (default: the pull request base or the pushed branch in GitHub Actions)")
 	flag.BoolVar(&o.offline, "offline", false, "skip the live page list, which needs network access")
@@ -153,6 +164,9 @@ func main() {
 }
 
 func run(ctx context.Context, o options) int {
+	if o.printAPIRoutes {
+		return printAPIRoutes(o)
+	}
 	manifestData, err := os.ReadFile(o.manifestPath)
 	if err != nil {
 		_, _ = fmt.Fprintf(o.stderr, "cannot read manifest %s: %v\n", o.manifestPath, err)
@@ -169,6 +183,22 @@ func run(ctx context.Context, o options) int {
 		rules []rule
 		code  int
 	)
+	swaggerData, err := os.ReadFile(o.swaggerPath)
+	var endpoints []endpoint
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		_, _ = fmt.Fprintf(o.stdout, "%s not found; REST API endpoint pages not checked\n", o.swaggerPath)
+	case err != nil:
+		_, _ = fmt.Fprintf(o.stderr, "cannot read %s: %v\n", o.swaggerPath, err)
+		return 2
+	default:
+		endpoints, err = apiEndpoints(swaggerData)
+		if err != nil {
+			_, _ = fmt.Fprintf(o.stderr, "%s: the docs site cannot generate the REST API endpoint pages: %v\n", o.swaggerPath, err)
+			code = 1
+		}
+		addEndpoints(live, endpoints)
+	}
 	redirectsData, err := os.ReadFile(o.redirectsPath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -190,7 +220,7 @@ func run(ctx context.Context, o options) int {
 		}
 	}
 
-	switch checkRemovedRoutes(ctx, o, docsFiles{manifest: manifestData, redirects: redirectsData}, live, rules) {
+	switch checkRemovedRoutes(ctx, o, docsFiles{manifest: manifestData, redirects: redirectsData}, live, endpoints, rules) {
 	case 2:
 		return 2
 	case 1:
@@ -250,14 +280,15 @@ func (d docsFiles) equal(other docsFiles) bool {
 // The live page list is not read when the change leaves the docs files as they
 // are on the base branch: the result would be the same as on the base branch,
 // so a coder.com outage does not block changes that do not touch the docs.
-func checkRemovedRoutes(ctx context.Context, o options, head docsFiles, live routeSet, rules []rule) int {
+func checkRemovedRoutes(ctx context.Context, o options, head docsFiles, live routeSet, headEndpoints []endpoint, rules []rule) int {
 	note := func(format string, args ...any) {
 		_, _ = fmt.Fprintf(o.stdout, "removed-route check: "+format+"\n", args...)
 	}
 	inv := inventory{}
 	var (
-		baseLive  routeSet
-		unchanged bool
+		baseLive      routeSet
+		baseEndpoints []endpoint
+		unchanged     bool
 	)
 
 	base := o.base
@@ -273,7 +304,7 @@ func checkRemovedRoutes(ctx context.Context, o options, head docsFiles, live rou
 		note("base branch not compared: revision %q is not available (shallow checkout?)", base)
 	default:
 		var baseFiles *docsFiles
-		baseLive, baseFiles = addBaseRoutes(o, base, inv, note)
+		baseLive, baseFiles, baseEndpoints = addBaseRoutes(o, base, inv, note)
 		unchanged = baseFiles != nil && head.equal(*baseFiles)
 	}
 
@@ -317,7 +348,9 @@ func checkRemovedRoutes(ctx context.Context, o options, head docsFiles, live rou
 		}
 	}
 
-	missing := missingRoutes(inv, newResolver(live, baseLive, rules))
+	r := newResolver(live, baseLive, rules)
+	r.moved = movedEndpoints(baseEndpoints, headEndpoints)
+	missing := missingRoutes(inv, r)
 	if len(missing) == 0 {
 		if len(inv) > 0 {
 			note("%d %s", len(inv), plural(len(inv), "route still resolves", "routes still resolve"))
@@ -342,22 +375,25 @@ func checkRemovedRoutes(ctx context.Context, o options, head docsFiles, live rou
 	return 1
 }
 
-// addBaseRoutes adds the base branch's manifest routes and redirect sources to
-// the inventory. It returns the base branch's live routes, or nil when the
-// base manifest could not be read, and the base branch's docs files, or nil
-// when either could not be read.
-func addBaseRoutes(o options, base string, inv inventory, note func(string, ...any)) (routeSet, *docsFiles) {
+// addBaseRoutes adds the base branch's manifest routes, REST API endpoint
+// pages and redirect sources to the inventory. It returns the base branch's
+// live routes, or nil when the base manifest could not be read, the base
+// branch's docs files, or nil when either could not be read, and the base
+// branch's REST API endpoint pages, or nil when they are not known.
+func addBaseRoutes(o options, base string, inv inventory, note func(string, ...any)) (routeSet, *docsFiles, []endpoint) {
 	manifestData, err := o.git.Show(base, manifestRepoPath)
 	if err != nil {
 		note("base manifest not compared: cannot read %s at %s: %v", manifestRepoPath, base, err)
-		return nil, nil
+		return nil, nil, nil
 	}
 	baseManifest, err := parseManifest(manifestData)
 	if err != nil {
 		note("base manifest not compared: %s at %s is not a valid manifest: %v", manifestRepoPath, base, err)
-		return nil, nil
+		return nil, nil, nil
 	}
 	baseLive := liveRoutes(baseManifest)
+	baseEndpoints := baseAPIEndpoints(o, base, note)
+	addEndpoints(baseLive, baseEndpoints)
 	for route, file := range baseLive {
 		origin := manifestRepoPath + " on the base branch"
 		if file != "" {
@@ -372,12 +408,72 @@ func addBaseRoutes(o options, base string, inv inventory, note func(string, ...a
 		// A missing redirects file at the base means no rules yet.
 	case err != nil:
 		note("base redirect sources not compared: cannot read %s at %s: %v", redirectsRepoPath, base, err)
-		return baseLive, nil
+		return baseLive, nil, baseEndpoints
 	default:
 		files.redirects = redirectsData
 		for _, route := range baseRuleSources(redirectsData) {
 			inv.add(route, "a rule in "+redirectsRepoPath+" on the base branch")
 		}
 	}
-	return baseLive, &files
+	return baseLive, &files, baseEndpoints
+}
+
+// baseAPIEndpoints returns the base branch's REST API endpoint pages, or nil
+// with a note when they cannot be read.
+func baseAPIEndpoints(o options, base string, note func(string, ...any)) []endpoint {
+	data, err := o.git.Show(base, swaggerRepoPath)
+	if err != nil {
+		note("base REST API endpoint pages not compared: cannot read %s at %s: %v", swaggerRepoPath, base, err)
+		return nil
+	}
+	endpoints, err := apiEndpoints(data)
+	if err != nil {
+		note("base REST API endpoint pages not compared: %s at %s: %v", swaggerRepoPath, base, err)
+		return nil
+	}
+	return endpoints
+}
+
+// addEndpoints adds REST API endpoint pages to the live routes.
+func addEndpoints(live routeSet, endpoints []endpoint) {
+	for _, e := range endpoints {
+		if !live.has(e.route) {
+			live[e.route] = "the " + e.operation() + " page from " + swaggerRepoPath
+		}
+	}
+}
+
+// movedEndpoints maps the base route of each operation whose page moved to its
+// head route.
+func movedEndpoints(base, head []endpoint) map[string]string {
+	headRoutes := make(map[string]string, len(head))
+	for _, e := range head {
+		headRoutes[e.operation()] = e.route
+	}
+	moved := map[string]string{}
+	for _, e := range base {
+		if route, ok := headRoutes[e.operation()]; ok && route != e.route {
+			moved[e.route] = route
+		}
+	}
+	return moved
+}
+
+// printAPIRoutes prints the route of every REST API endpoint page.
+func printAPIRoutes(o options) int {
+	data, err := os.ReadFile(o.swaggerPath)
+	if err != nil {
+		_, _ = fmt.Fprintf(o.stderr, "cannot read %s: %v\n", o.swaggerPath, err)
+		return 2
+	}
+	endpoints, err := apiEndpoints(data)
+	if err != nil {
+		_, _ = fmt.Fprintf(o.stderr, "%s: the docs site cannot generate the REST API endpoint pages: %v\n", o.swaggerPath, err)
+		return 1
+	}
+	if err := formatEndpoints(o.stdout, endpoints); err != nil {
+		_, _ = fmt.Fprintf(o.stderr, "cannot print the REST API endpoint routes: %v\n", err)
+		return 2
+	}
+	return 0
 }

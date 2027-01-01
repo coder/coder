@@ -915,7 +915,8 @@ lint/docs-manifest: _gen/bin/docsmanifestgen
 # that moved or were removed, is malformed, points at a page that is not in
 # docs/manifest.json, hides a live page, or has duplicate, chained, or looping
 # rules. Also fails when a route that worked on the base branch no longer
-# resolves. Passes when the file does not exist. -offline keeps the result
+# resolves, including the REST API endpoint pages the docs site generates from
+# coderd/apidoc/swagger.json. Passes when the file does not exist. -offline keeps the result
 # independent of what coder.com serves at the time; run the command without it
 # to also compare against the live site. See
 # scripts/docsredirectscheck/README.md.

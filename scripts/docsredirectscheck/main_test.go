@@ -797,6 +797,7 @@ const manifestBase = `{"routes": [
 type runEnv struct {
 	manifestPath  string
 	redirectsPath string
+	swaggerPath   string
 	stdout        bytes.Buffer
 	stderr        bytes.Buffer
 }
@@ -810,6 +811,7 @@ func newRunEnv(t *testing.T, manifest, redirects string) *runEnv {
 	e := &runEnv{
 		manifestPath:  filepath.Join(dir, "manifest.json"),
 		redirectsPath: filepath.Join(dir, "redirects.json"),
+		swaggerPath:   filepath.Join(dir, "swagger.json"),
 	}
 	if manifest != "" {
 		require.NoError(t, os.WriteFile(e.manifestPath, []byte(manifest), 0o600))
@@ -820,13 +822,21 @@ func newRunEnv(t *testing.T, manifest, redirects string) *runEnv {
 	return e
 }
 
+// writeSwagger writes the head Swagger document, which run reads only when it
+// exists.
+func (e *runEnv) writeSwagger(t *testing.T, swagger string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(e.swaggerPath, []byte(swagger), 0o600))
+}
+
 type runArgs struct {
-	base    string
-	branch  string
-	offline bool
-	git     gitReader
-	fetch   fetcher
-	env     map[string]string
+	base           string
+	branch         string
+	offline        bool
+	printAPIRoutes bool
+	git            gitReader
+	fetch          fetcher
+	env            map[string]string
 }
 
 func (e *runEnv) run(a runArgs) int {
@@ -837,17 +847,19 @@ func (e *runEnv) run(a runArgs) int {
 		a.fetch = failingFetcher{}
 	}
 	return run(context.Background(), options{
-		manifestPath:  e.manifestPath,
-		redirectsPath: e.redirectsPath,
-		base:          a.base,
-		branch:        a.branch,
-		offline:       a.offline,
-		git:           a.git,
-		fetch:         a.fetch,
-		wait:          noWait,
-		getenv:        func(k string) string { return a.env[k] },
-		stdout:        &e.stdout,
-		stderr:        &e.stderr,
+		manifestPath:   e.manifestPath,
+		redirectsPath:  e.redirectsPath,
+		swaggerPath:    e.swaggerPath,
+		printAPIRoutes: a.printAPIRoutes,
+		base:           a.base,
+		branch:         a.branch,
+		offline:        a.offline,
+		git:            a.git,
+		fetch:          a.fetch,
+		wait:           noWait,
+		getenv:         func(k string) string { return a.env[k] },
+		stdout:         &e.stdout,
+		stderr:         &e.stderr,
 	})
 }
 

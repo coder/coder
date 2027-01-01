@@ -1,0 +1,119 @@
+# Checks that scripts/docsredirectscheck names the REST API endpoint pages the
+# way the docs engine does. The check derives the routes itself, so make lint
+# can run it offline. This workflow compares its list with the engine's
+# apps/docs/scripts/api-routes.mjs at the commit docs/.engine-ref pins. See
+# "Agreement with the docs engine" in scripts/docsredirectscheck/README.md.
+#
+# The job holds no secrets and only reads the repository, so it runs for
+# pull requests from forks too.
+name: docs-api-routes
+
+on:
+  pull_request:
+    paths:
+      - "coderd/apidoc/swagger.json"
+      - "docs/.engine-ref"
+      - "scripts/docsredirectscheck/**"
+      - ".github/workflows/docs-api-routes.yaml"
+  push:
+    branches:
+      - main
+    paths:
+      - "coderd/apidoc/swagger.json"
+      - "docs/.engine-ref"
+      - "scripts/docsredirectscheck/**"
+      - ".github/workflows/docs-api-routes.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the pinned docs-engine commit
+        id: ref
+        run: |
+          set -euo pipefail
+          ref=$(tr -d '[:space:]' < docs/.engine-ref)
+          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::docs/.engine-ref must hold one full 40-hex commit SHA" >&2; exit 1; }
+          echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out docs-engine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: coder/docs-engine
+          ref: ${{ steps.ref.outputs.ref }}
+          path: engine
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A fork's commit can be fetched by SHA through a public repository, so
+      # only a commit on docs-engine main may run.
+      - name: Check the pin is on docs-engine main
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+        run: |
+          set -euo pipefail
+          git -C engine merge-base --is-ancestor "$REF" origin/main || { echo "::error::docs/.engine-ref must name a commit on coder/docs-engine main" >&2; exit 1; }
+
+      - name: Check the engine can list the routes
+        id: engine
+        run: |
+          set -euo pipefail
+          if [ -f engine/apps/docs/scripts/api-routes.mjs ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The docs-engine commit docs/.engine-ref pins has no apps/docs/scripts/api-routes.mjs, so the REST API endpoint routes are not compared. Move the pin to a commit that has it."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up mise tools
+        if: steps.engine.outputs.present == 'true'
+        uses: ./.github/actions/setup-mise
+        with:
+          install-args: "go node"
+
+      - name: Install pnpm
+        if: steps.engine.outputs.present == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: engine/package.json
+
+      - name: Build the engine's docs-build package
+        if: steps.engine.outputs.present == 'true'
+        working-directory: engine
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm turbo run build --filter=@coder/docs-build...
+
+      - name: Compare the REST API endpoint routes
+        if: steps.engine.outputs.present == 'true'
+        env:
+          SWAGGER: ${{ github.workspace }}/coderd/apidoc/swagger.json
+        run: |
+          set -euo pipefail
+          (cd engine/apps/docs && node scripts/api-routes.mjs "$SWAGGER") > "$RUNNER_TEMP/engine-routes.tsv"
+          go run ./scripts/docsredirectscheck -print-api-routes > "$RUNNER_TEMP/check-routes.tsv"
+          if ! diff -u "$RUNNER_TEMP/engine-routes.tsv" "$RUNNER_TEMP/check-routes.tsv"; then
+            echo "::error::scripts/docsredirectscheck names the REST API endpoint pages differently from the docs engine (lines with - are the engine's, + are the check's). Update scripts/docsredirectscheck/apiroutes.go to match."
+            exit 1
+          fi
+          echo "$(wc -l < "$RUNNER_TEMP/check-routes.tsv") REST API endpoint routes agree with the docs engine."
