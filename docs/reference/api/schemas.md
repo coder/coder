@@ -4037,9 +4037,9 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                 |
-|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `stream_silence_timeout`, `timeout`, `usage_limit` |
+| Value(s)                                                                                                                                                                                                                         |
+|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `stream_silence_timeout`, `template_access_lost`, `timeout`, `usage_limit` |
 
 ## codersdk.ChatFileDownloadURLResponse
 
@@ -16151,6 +16151,7 @@ Deprecated: Use `mapping` instead.|
 
 ```json
 {
+  "accept_template_change": true,
   "make_active": true,
   "message": "string",
   "mode": "checked_version",
@@ -16160,12 +16161,13 @@ Deprecated: Use `mapping` instead.|
 
 ### Properties
 
-| Name          | Type                                                                   | Required | Restrictions | Description                                                                                                                                                                |
-|---------------|------------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `make_active` | boolean                                                                | false    |              | Make active also makes the new version the template's active version.                                                                                                      |
-| `message`     | string                                                                 | false    |              | Message of the new version. The version has no message when it is empty. The draft's suggested message is not used in its place, so a caller that wants it has to send it. |
-| `mode`        | [codersdk.TemplateDraftPublishMode](#codersdktemplatedraftpublishmode) | false    |              | Mode defaults to checked_version.                                                                                                                                          |
-| `name`        | string                                                                 | false    |              | Name of the new version. A name is generated when it is empty.                                                                                                             |
+| Name                     | Type                                                                   | Required | Restrictions | Description                                                                                                                                                                                                                          |
+|--------------------------|------------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `accept_template_change` | boolean                                                                | false    |              | Accept template change publishes the draft although the template's active version changed after the draft was opened. Without it such a publish is refused, because the new version would leave out what the active version changed. |
+| `make_active`            | boolean                                                                | false    |              | Make active also makes the new version the template's active version.                                                                                                                                                                |
+| `message`                | string                                                                 | false    |              | Message of the new version. The version has no message when it is empty. The draft's suggested message is not used in its place, so a caller that wants it has to send it.                                                           |
+| `mode`                   | [codersdk.TemplateDraftPublishMode](#codersdktemplatedraftpublishmode) | false    |              | Mode defaults to checked_version.                                                                                                                                                                                                    |
+| `name`                   | string                                                                 | false    |              | Name of the new version. A name is generated when it is empty.                                                                                                                                                                       |
 
 #### Enumerated Values
 
@@ -17810,6 +17812,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "suggested_version_message": "string",
+  "template_changed": true,
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -17817,20 +17820,21 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 
 ### Properties
 
-| Name                        | Type                                                       | Required | Restrictions | Description                                                                                                                                                                                |
-|-----------------------------|------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `base_version_id`           | string                                                     | false    |              | The template version the draft was opened from.                                                                                                                                            |
-| `chat_id`                   | string                                                     | false    |              |                                                                                                                                                                                            |
-| `created_at`                | string                                                     | false    |              |                                                                                                                                                                                            |
-| `files_checked`             | boolean                                                    | false    |              | True when no change waits and the newest check of the accepted files passed. Only then can the draft be published.                                                                         |
-| `hand_edited`               | boolean                                                    | false    |              | True after the user changed files by hand, until the agent has read the files again.                                                                                                       |
-| `has_proposal`              | boolean                                                    | false    |              | True while a change waits for the user to accept or reject it.                                                                                                                             |
-| `last_check`                | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check that ran on the accepted files. It is not set when those files were not checked. For a published draft it is the check that was published.                                |
-| `proposal_check`            | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check that ran on the files of the waiting proposal. It is not set when no proposal waits or when its files were not checked. A proposal whose check failed cannot be accepted. |
-| `published_version_id`      | string                                                     | false    |              | Set once the draft is published. A published draft cannot change.                                                                                                                          |
-| `suggested_version_message` | string                                                     | false    |              | A version message built from the summaries of the accepted proposals.                                                                                                                      |
-| `template_id`               | string                                                     | false    |              |                                                                                                                                                                                            |
-| `updated_at`                | string                                                     | false    |              |                                                                                                                                                                                            |
+| Name                        | Type                                                       | Required | Restrictions | Description                                                                                                                                                                                                                        |
+|-----------------------------|------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `base_version_id`           | string                                                     | false    |              | The template version the draft was opened from.                                                                                                                                                                                    |
+| `chat_id`                   | string                                                     | false    |              |                                                                                                                                                                                                                                    |
+| `created_at`                | string                                                     | false    |              |                                                                                                                                                                                                                                    |
+| `files_checked`             | boolean                                                    | false    |              | True when no change waits and the newest check of the accepted files passed. Only then can the draft be published.                                                                                                                 |
+| `hand_edited`               | boolean                                                    | false    |              | True after the user changed files by hand, until the agent has read the files again.                                                                                                                                               |
+| `has_proposal`              | boolean                                                    | false    |              | True while a change waits for the user to accept or reject it.                                                                                                                                                                     |
+| `last_check`                | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check that ran on the accepted files. It is not set when those files were not checked. For a published draft it is the check that was published.                                                                        |
+| `proposal_check`            | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check that ran on the files of the waiting proposal. It is not set when no proposal waits or when its files were not checked. A proposal whose check failed cannot be accepted.                                         |
+| `published_version_id`      | string                                                     | false    |              | Set once the draft is published. A published draft cannot change.                                                                                                                                                                  |
+| `suggested_version_message` | string                                                     | false    |              | A version message built from the summaries of the accepted proposals.                                                                                                                                                              |
+| `template_changed`          | boolean                                                    | false    |              | True when the template's active version is no longer the version the draft was opened from. The draft does not hold what that version changed, and publishing it needs accept_template_change. Always false for a published draft. |
+| `template_id`               | string                                                     | false    |              |                                                                                                                                                                                                                                    |
+| `updated_at`                | string                                                     | false    |              |                                                                                                                                                                                                                                    |
 
 ## codersdk.TemplateDraftCheck
 

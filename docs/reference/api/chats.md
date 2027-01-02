@@ -363,13 +363,13 @@ Status Code **200**
 
 #### Enumerated Values
 
-| Property       | Value(s)                                                                                                                                                                                                                                                                         |
-|----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `client_type`  | `api`, `ui`                                                                                                                                                                                                                                                                      |
-| `kind`         | `acp_harness`, `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `instruction_file`, `mcp_config`, `mcp_server`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `skill`, `stream_silence_timeout`, `timeout`, `usage_limit` |
-| `status`       | `error`, `excluded`, `interrupting`, `invalid`, `ok`, `oversize`, `paused`, `requires_action`, `running`, `unreadable`, `waiting`                                                                                                                                                |
-| `plan_mode`    | `plan`                                                                                                                                                                                                                                                                           |
-| `title_source` | `fallback`, `generated`, `user`                                                                                                                                                                                                                                                  |
+| Property       | Value(s)                                                                                                                                                                                                                                                                                                 |
+|----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `client_type`  | `api`, `ui`                                                                                                                                                                                                                                                                                              |
+| `kind`         | `acp_harness`, `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `instruction_file`, `mcp_config`, `mcp_server`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `skill`, `stream_silence_timeout`, `template_access_lost`, `timeout`, `usage_limit` |
+| `status`       | `error`, `excluded`, `interrupting`, `invalid`, `ok`, `oversize`, `paused`, `requires_action`, `running`, `unreadable`, `waiting`                                                                                                                                                                        |
+| `plan_mode`    | `plan`                                                                                                                                                                                                                                                                                                   |
+| `title_source` | `fallback`, `generated`, `user`                                                                                                                                                                                                                                                                          |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -4834,7 +4834,7 @@ Status Code **101**
 
 | Property        | Value(s)                                                                                                                                                                                                                                                                                                                |
 |-----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `kind`          | `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `stream_silence_timeout`, `timeout`, `usage_limit`                                                                                                                |
+| `kind`          | `auth`, `config`, `content_filter`, `generic`, `hook_denied`, `hook_dispatch_failed`, `missing_key`, `overloaded`, `provider_disabled`, `rate_limit`, `stream_silence_timeout`, `template_access_lost`, `timeout`, `usage_limit`                                                                                        |
 | `skill_source`  | `org`, `personal`, `project`, `workspace`                                                                                                                                                                                                                                                                               |
 | `type`          | `action_required`, `context-file`, `error`, `file`, `file-reference`, `history_reset`, `hook-context`, `hook-notice`, `message`, `message_part`, `preview_reset`, `queue_update`, `reasoning`, `retry`, `skill`, `skill-invocation`, `source`, `status`, `text`, `tool-call`, `tool-result`, `workspace-file-reference` |
 | `role`          | `assistant`, `system`, `tool`, `user`                                                                                                                                                                                                                                                                                   |
@@ -4944,6 +4944,7 @@ Returns the draft of a template writing chat. Use it to see whether a change wai
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "suggested_version_message": "string",
+  "template_changed": true,
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5161,6 +5162,7 @@ Changes the accepted files of a draft by hand. The draft is marked as edited by 
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "suggested_version_message": "string",
+  "template_changed": true,
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5287,6 +5289,7 @@ Stores a change to the accepted files as the waiting proposal. The accepted file
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "suggested_version_message": "string",
+  "template_changed": true,
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5351,6 +5354,7 @@ Makes the waiting proposal the accepted files of the draft. The template itself 
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "suggested_version_message": "string",
+  "template_changed": true,
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5415,6 +5419,7 @@ Drops the waiting proposal. The accepted files of the draft stay as they are.
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "suggested_version_message": "string",
+  "template_changed": true,
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5448,6 +5453,7 @@ Makes the checked files of a draft a version of the template. It is refused unle
 
 ```json
 {
+  "accept_template_change": true,
   "make_active": true,
   "message": "string",
   "mode": "checked_version",

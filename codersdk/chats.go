@@ -2277,6 +2277,10 @@ const (
 	ChatErrorKindContentFilter        ChatErrorKind = "content_filter"
 	ChatErrorKindHookDispatchFailed   ChatErrorKind = "hook_dispatch_failed"
 	ChatErrorKindHookDenied           ChatErrorKind = "hook_denied"
+	// ChatErrorKindTemplateAccessLost ends a turn of a template writing
+	// chat whose owner may no longer update the template. No model or
+	// provider failed.
+	ChatErrorKindTemplateAccessLost ChatErrorKind = "template_access_lost"
 )
 
 // AllChatErrorKinds contains every ChatErrorKind value.
@@ -2295,6 +2299,7 @@ var AllChatErrorKinds = []ChatErrorKind{
 	ChatErrorKindContentFilter,
 	ChatErrorKindHookDispatchFailed,
 	ChatErrorKindHookDenied,
+	ChatErrorKindTemplateAccessLost,
 }
 
 // ChatError represents a terminal chat error in persisted chat state or the

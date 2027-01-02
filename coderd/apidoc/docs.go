@@ -25247,7 +25247,8 @@ const docTemplate = `{
                 "provider_disabled",
                 "content_filter",
                 "hook_dispatch_failed",
-                "hook_denied"
+                "hook_denied",
+                "template_access_lost"
             ],
             "x-enum-varnames": [
                 "ChatErrorKindGeneric",
@@ -25262,7 +25263,8 @@ const docTemplate = `{
                 "ChatErrorKindProviderDisabled",
                 "ChatErrorKindContentFilter",
                 "ChatErrorKindHookDispatchFailed",
-                "ChatErrorKindHookDenied"
+                "ChatErrorKindHookDenied",
+                "ChatErrorKindTemplateAccessLost"
             ]
         },
         "codersdk.ChatFileDownloadURLResponse": {
@@ -33909,6 +33911,10 @@ const docTemplate = `{
         "codersdk.PublishTemplateDraftRequest": {
             "type": "object",
             "properties": {
+                "accept_template_change": {
+                    "description": "AcceptTemplateChange publishes the draft although the template's\nactive version changed after the draft was opened. Without it such a\npublish is refused, because the new version would leave out what the\nactive version changed.",
+                    "type": "boolean"
+                },
                 "make_active": {
                     "description": "MakeActive also makes the new version the template's active version.",
                     "type": "boolean"
@@ -35579,6 +35585,10 @@ const docTemplate = `{
                 "suggested_version_message": {
                     "description": "A version message built from the summaries of the accepted\nproposals.",
                     "type": "string"
+                },
+                "template_changed": {
+                    "description": "True when the template's active version is no longer the version the\ndraft was opened from. The draft does not hold what that version\nchanged, and publishing it needs accept_template_change. Always false\nfor a published draft.",
+                    "type": "boolean"
                 },
                 "template_id": {
                     "type": "string",

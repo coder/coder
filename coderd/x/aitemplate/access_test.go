@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/x/aitemplate/scenario"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -58,6 +59,42 @@ func TestAccess(t *testing.T) {
 		// The chat is still the user's own, so its history stays readable.
 		_, err = user.Chats.GetChat(ctx, chat.ID)
 		require.NoError(t, err)
+	})
+
+	t.Run("ChatHidesTheTemplateFilesFromAUserWhoLostTheTemplateRole", func(t *testing.T) {
+		s := base.For(t)
+		s.Model.Reset()
+		user := s.TemplateAdmin()
+		template := s.Template(user, templateFiles())
+		s.Model.Next(
+			scenario.CallTool(chattool.ReadTemplateFilesToolName, `{}`),
+			editCall(t, "main.tf", "", mainTF+"# a comment\n"),
+			scenario.Reply("I added a comment."),
+		)
+		chat := s.StartSession(user, template.ID, "Add a comment")
+		s.AwaitTurnEnded(chat.ID)
+
+		read := s.ToolResults(user, chat.ID, chattool.ReadTemplateFilesToolName)
+		require.Len(t, read, 1)
+		require.Contains(t, string(read[0].Result), "main.tf")
+
+		s.RemoveRoles(user)
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		messages, err := user.Chats.GetChatMessages(ctx, chat.ID, nil)
+		require.NoError(t, err, "the chat is still the user's own")
+		var toolParts int
+		for _, message := range messages.Messages {
+			for _, part := range message.Content {
+				if part.ToolName == "" {
+					continue
+				}
+				toolParts++
+				require.Empty(t, part.Args, "%s call", part.ToolName)
+				require.Empty(t, part.Result, "%s result", part.ToolName)
+			}
+		}
+		require.Equal(t, 4, toolParts, "the conversation still shows that the tools ran")
 	})
 
 	t.Run("TemplateWritingChatCannotBeShared", func(t *testing.T) {
