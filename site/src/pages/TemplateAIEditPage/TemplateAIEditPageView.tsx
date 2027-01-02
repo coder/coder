@@ -52,8 +52,6 @@ type TemplateAIEditPageViewProps = {
 	notReady: NotReady | undefined;
 	/** The user may no longer update the template, so the draft is closed to them. */
 	accessLost: boolean;
-	/** The template's active version is no longer the one the draft started from. */
-	baseChanged: boolean;
 	/** The deployment takes no prompts. A session that is open stays open. */
 	isWritingTurnedOff: boolean;
 	/** Undefined until the first prompt opens the session. */
@@ -363,7 +361,6 @@ const NotReadyNotice: React.FC<NotReadyNoticeProps> = ({ notReady }) => {
 type DraftSectionProps = Pick<
 	TemplateAIEditPageViewProps,
 	| "templateLink"
-	| "baseChanged"
 	| "isBusy"
 	| "isStartingCheck"
 	| "isPublishing"
@@ -378,7 +375,6 @@ const DraftSection: React.FC<DraftSectionProps> = ({
 	draft,
 	check,
 	templateLink,
-	baseChanged,
 	isBusy,
 	isStartingCheck,
 	isPublishing,
@@ -393,7 +389,7 @@ const DraftSection: React.FC<DraftSectionProps> = ({
 
 	return (
 		<div className="flex flex-col gap-3">
-			{baseChanged && <TemplateChangedAlert />}
+			{draft.template_changed && <TemplateChangedAlert />}
 			<DraftPanel
 				draft={draft}
 				check={check}
@@ -410,7 +406,7 @@ const DraftSection: React.FC<DraftSectionProps> = ({
 			{isPublishOpen && (
 				<PublishDraftDialog
 					suggestedMessage={draft.suggested_version_message}
-					baseChanged={baseChanged}
+					templateChanged={draft.template_changed}
 					isPublishing={isPublishing}
 					error={publishError}
 					onClose={closePublish}

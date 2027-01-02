@@ -44,7 +44,6 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		isUnavailable: false,
 		notReady: undefined,
 		accessLost: false,
-		baseChanged: false,
 		isWritingTurnedOff: false,
 		draft: undefined,
 		transcript: [],
@@ -372,6 +371,8 @@ const mockCheckedDraft = {
 		"- Add a disk size parameter\n- Raise the default memory",
 } as const;
 
+const mockChangedDraft = { ...mockCheckedDraft, template_changed: true };
+
 export const ReadyToPublish: Story = {
 	args: { transcript: [mockPrompt], draft: mockCheckedDraft },
 };
@@ -409,16 +410,25 @@ export const PublishError: Story = {
 export const TemplateChanged: Story = {
 	args: {
 		transcript: [mockPrompt],
-		draft: mockCheckedDraft,
-		baseChanged: true,
+		draft: mockChangedDraft,
 	},
 };
 
-export const PublishDialogBaseChanged: Story = {
+export const PublishDialogTemplateChanged: Story = {
 	args: {
 		transcript: [mockPrompt],
-		draft: mockCheckedDraft,
-		baseChanged: true,
+		draft: mockChangedDraft,
+	},
+	play: openPublishDialog,
+};
+
+export const PublishRefusedTemplateChanged: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockChangedDraft,
+		publishError: mockApiError({
+			message: "The template changed since this draft started.",
+		}),
 	},
 	play: openPublishDialog,
 };

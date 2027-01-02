@@ -113,7 +113,6 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 			isUnavailable={readinessQuery.isLoadingError}
 			notReady={readNotReady(readinessQuery.data)}
 			accessLost={false}
-			baseChanged={false}
 			isWritingTurnedOff={false}
 			draft={undefined}
 			transcript={[]}
@@ -174,7 +173,6 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 		<TemplateAIEditPageView
 			templateName={template.display_name || template.name}
 			templateLink={templateLink}
-			baseChanged={state.draft?.template_changed ?? false}
 			isWritingTurnedOff={readinessQuery.data?.reason === "disabled"}
 			{...state}
 			{...actions}

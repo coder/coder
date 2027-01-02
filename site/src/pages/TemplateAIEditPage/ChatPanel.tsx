@@ -322,17 +322,13 @@ const ChatStopped: React.FC<ChatStoppedProps> = ({
 	chatError,
 	hasProposal,
 }) => {
-	const stop = describeStop(chatError);
+	const stop = describeStop({ chatError, hasProposal });
 	return (
 		<Alert severity="error">
 			<AlertTitle>{stop.title}</AlertTitle>
 			<AlertDescription>
 				<span className="block">{stop.reason}</span>
-				<span className="block">
-					{hasProposal
-						? "The change it made before it stopped is kept. It has not passed a check. You can accept or reject it, or send another prompt."
-						: "No change was lost. You can send another prompt."}
-				</span>
+				<span className="block">{stop.outcome}</span>
 			</AlertDescription>
 		</Alert>
 	);

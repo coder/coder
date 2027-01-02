@@ -37,10 +37,6 @@ export const templateSessionMessages = (chatId: string, revision: string) => ({
 	}),
 });
 
-/** Every read of the draft itself, whatever revision of the chat it was for. */
-export const templateDraftKey = (chatId: string) =>
-	[...templateSessionKey(chatId), "draft"] as const;
-
 /** What the draft query holds when the user may no longer update the template. */
 export const draftAccessLost = "access_lost";
 
@@ -53,7 +49,7 @@ export const draftAccessLost = "access_lost";
  * the page would show the draft again in between.
  */
 export const templateDraft = (chatId: string, revision: string) => ({
-	queryKey: [...templateDraftKey(chatId), revision] as const,
+	queryKey: [...templateSessionKey(chatId), "draft", revision] as const,
 	queryFn: async ({
 		signal,
 	}: {
@@ -68,6 +64,9 @@ export const templateDraft = (chatId: string, revision: string) => ({
 			throw error;
 		}
 	},
+	// Another user can make a different version active while this page sits
+	// idle, and the page warns about that from the draft.
+	refetchOnWindowFocus: true,
 });
 
 /** Every file of a draft, with the waiting proposal applied. */

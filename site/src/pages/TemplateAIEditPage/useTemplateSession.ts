@@ -12,7 +12,6 @@ import {
 	startTemplateDraftCheck,
 	templateDraft,
 	templateDraftFiles,
-	templateDraftKey,
 	templateDraftProposal,
 	templateSessionMessages,
 	templateWritingReadiness,
@@ -210,14 +209,7 @@ export const useSessionActions = (chatId: string, template: Template) => {
 			resetActionErrors();
 			checkMutation.mutate();
 		},
-		onOpenPublish: () => {
-			publishMutation.reset();
-			// Another user may have made a different version active since this
-			// page read the draft, which the dialog warns about.
-			void queryClient.invalidateQueries({
-				queryKey: templateDraftKey(chatId),
-			});
-		},
+		onOpenPublish: () => publishMutation.reset(),
 		onPublish: (request: PublishTemplateDraftRequest, published: () => void) =>
 			publishMutation.mutate(request, { onSuccess: published }),
 		onSend: (text: string, sent: () => void) => {
