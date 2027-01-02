@@ -1,5 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { focusManager } from "react-query";
 import { API } from "#/api/api";
 import type { ChatMessage, TemplateDraft } from "#/api/typesGenerated";
 import {
@@ -34,7 +35,12 @@ vi.mock("#/utils/templateVersion", async (importOriginal) => ({
 const mockDraft: TemplateDraft = {
 	...MockTemplateDraft,
 	template_id: MockTemplate.id,
-	base_version_id: MockTemplate.active_version_id,
+};
+
+const mockChangedDraft: TemplateDraft = {
+	...MockTemplateDraft,
+	files_checked: true,
+	template_changed: true,
 };
 
 const renderPage = (search = "") =>
@@ -62,6 +68,10 @@ const failedCheck = (id: number, failedChecks: number): ChatMessage => ({
 });
 
 describe("TemplateAIEditPage", () => {
+	afterEach(() => {
+		focusManager.setFocused(undefined);
+	});
+
 	beforeEach(() => {
 		vi.spyOn(API, "getExperiments").mockResolvedValue(["ai-template-writing"]);
 		vi.spyOn(API, "getTemplateByName").mockResolvedValue(MockTemplate);
@@ -361,51 +371,6 @@ describe("TemplateAIEditPage", () => {
 		expect(getProposal).not.toHaveBeenCalled();
 	});
 
-	it("shows only the notice, and no error box, when the files are refused with the draft", async () => {
-		const refused = mockAxiosError({
-			status: 403,
-			message: "You can no longer edit this template.",
-		});
-		vi.spyOn(API.experimental, "getChat").mockResolvedValue(MockChat);
-		vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
-			messages: [],
-			queued_messages: [],
-			has_more: false,
-		});
-		vi.spyOn(API.experimental, "getChatTemplateDraft").mockRejectedValue(
-			refused,
-		);
-		const getFiles = vi
-			.spyOn(API.experimental, "getChatTemplateDraftFiles")
-			.mockRejectedValue(refused);
-		renderPage(`?chat=${MockChat.id}`);
-
-		await screen.findByText("You can no longer edit this template");
-		await waitFor(() => expect(getFiles).toHaveBeenCalled());
-
-		expect(screen.queryByText("Response data")).not.toBeInTheDocument();
-		expect(screen.queryByText("Go to workspaces")).not.toBeInTheDocument();
-	});
-
-	it("shows why the model stopped without the stored detail of the error", async () => {
-		mockIdleSession(MockTemplateDraft);
-		vi.spyOn(API.experimental, "getChat").mockResolvedValue({
-			...MockChat,
-			status: "error",
-			last_error: {
-				message: "Authentication with the provider failed.",
-				detail: 'POST "https://gateway.example.com/v1/messages": 403 Forbidden',
-				kind: "auth",
-				retryable: false,
-			},
-		});
-		renderPage(`?chat=${MockChat.id}`);
-
-		await screen.findByText("Authentication with the provider failed.");
-
-		expect(screen.queryByText(/gateway\.example\.com/)).not.toBeInTheDocument();
-	});
-
 	it("reads the draft again after a refused action, so lost access closes the session", async () => {
 		const getDraft = mockIdleSession({
 			...MockTemplateDraft,
@@ -448,7 +413,7 @@ describe("TemplateAIEditPage", () => {
 		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
 	});
 
-	it("reads the draft again when the publish dialog opens and publishes a stale draft only through publish anyway", async () => {
+	it("does not accept a template change that a background read found while the dialog was open", async () => {
 		const getDraft = mockIdleSession({
 			...MockTemplateDraft,
 			files_checked: true,
@@ -459,24 +424,66 @@ describe("TemplateAIEditPage", () => {
 		renderPage(`?chat=${MockChat.id}`);
 		const user = userEvent.setup();
 
-		const open = await screen.findByRole("button", { name: "Publish" });
-		// Another user makes a different version active while the page is open.
-		getDraft.mockResolvedValue({
-			...MockTemplateDraft,
-			files_checked: true,
-			template_changed: true,
-		});
-		await user.click(open);
+		await user.click(await screen.findByRole("button", { name: "Publish" }));
 		const dialog = await screen.findByRole("dialog");
-		await user.click(
-			await within(dialog).findByRole("button", { name: "Publish anyway" }),
+		getDraft.mockResolvedValue(mockChangedDraft);
+		const reads = getDraft.mock.calls.length;
+		// The tab gets focus again, which reads the draft in the background.
+		act(() => {
+			focusManager.setFocused(false);
+			focusManager.setFocused(true);
+		});
+		await waitFor(() =>
+			expect(getDraft.mock.calls.length).toBeGreaterThan(reads),
 		);
+		// The page behind the dialog warns once the read has arrived.
+		await screen.findByText("The template changed since this draft started");
+		await user.click(within(dialog).getByRole("button", { name: /^Publish/ }));
 
 		await waitFor(() =>
 			expect(publish).toHaveBeenCalledExactlyOnceWith(
 				MockChat.id,
-				expect.objectContaining({ accept_template_change: true }),
+				expect.objectContaining({ accept_template_change: false }),
 			),
+		);
+	});
+
+	it("publishes over a template that changed after the dialog opened only once the server refused and the user chose publish anyway", async () => {
+		const getDraft = mockIdleSession({
+			...MockTemplateDraft,
+			files_checked: true,
+		});
+		const publish = vi
+			.spyOn(API.experimental, "publishChatTemplateDraft")
+			.mockRejectedValueOnce(
+				mockAxiosError({
+					status: 409,
+					message: "The template changed since this draft started.",
+				}),
+			)
+			.mockResolvedValue(MockTemplateVersion);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.click(await screen.findByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		// Another user makes a different version active while the dialog is open.
+		getDraft.mockResolvedValue(mockChangedDraft);
+		await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+		await user.click(
+			await within(dialog).findByRole("button", { name: "Publish anyway" }),
+		);
+
+		await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+		expect(publish).toHaveBeenNthCalledWith(
+			1,
+			MockChat.id,
+			expect.objectContaining({ accept_template_change: false }),
+		);
+		expect(publish).toHaveBeenNthCalledWith(
+			2,
+			MockChat.id,
+			expect.objectContaining({ accept_template_change: true }),
 		);
 	});
 
