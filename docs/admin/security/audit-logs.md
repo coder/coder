@@ -931,6 +931,7 @@ Actions: `create`, `write`
 <tr><td><code>source_example_id</code></td><td>No</td></tr>
 <tr><td><code>template_id</code></td><td>Yes</td></tr>
 <tr><td><code>updated_at</code></td><td>No</td></tr>
+<tr><td><code>written_with</code></td><td>Yes</td></tr>
 </tbody>
 </table>
 

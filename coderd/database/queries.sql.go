@@ -34332,7 +34332,7 @@ SET
 WHERE
 	chat_id = $3
 	AND closed_at IS NULL
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries, accepted_proposals
 `
 
 type CloseTemplateDraftParams struct {
@@ -34361,6 +34361,7 @@ func (q *sqlQuerier) CloseTemplateDraft(ctx context.Context, arg CloseTemplateDr
 		&i.ClosedAt,
 		&i.ProposalSummary,
 		pq.Array(&i.AcceptedSummaries),
+		&i.AcceptedProposals,
 	)
 	return i, err
 }
@@ -34369,13 +34370,13 @@ const getNewestTemplateDraftCheckJobID = `-- name: GetNewestTemplateDraftCheckJo
 SELECT
 	provisioner_jobs.id
 FROM
-	template_versions
+	template_draft_checks
 JOIN
-	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+	provisioner_jobs ON provisioner_jobs.id = template_draft_checks.job_id
 JOIN
-	chats ON chats.owner_id = template_versions.created_by
+	template_versions ON template_versions.job_id = provisioner_jobs.id
 WHERE
-	chats.id = $1 :: uuid
+	template_draft_checks.chat_id = $1 :: uuid
 	AND template_versions.template_id = $2 :: uuid
 	AND template_versions.hidden
 	AND provisioner_jobs.file_id = $3 :: uuid
@@ -34390,10 +34391,10 @@ type GetNewestTemplateDraftCheckJobIDParams struct {
 	FileID     uuid.UUID `db:"file_id" json:"file_id"`
 }
 
-// Returns the import job of the newest check that the owner of a chat ran
-// on the given files of a template. A check runs in a hidden version, and
-// its job holds the archive it ran on. Hidden versions can only be read by
-// the user who made them, so a check of another user is left out.
+// Returns the import job of the newest check that a draft ran on the given
+// files. A check runs in a hidden version, and its job holds the archive it
+// ran on. A check that another draft ran on the same files is left out, so
+// every draft has to pass its own check before it can be published.
 func (q *sqlQuerier) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error) {
 	row := q.db.QueryRowContext(ctx, getNewestTemplateDraftCheckJobID, arg.ChatID, arg.TemplateID, arg.FileID)
 	var id uuid.UUID
@@ -34403,7 +34404,7 @@ func (q *sqlQuerier) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg G
 
 const getTemplateDraftByChatID = `-- name: GetTemplateDraftByChatID :one
 SELECT
-	chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
+	chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries, accepted_proposals
 FROM
 	template_drafts
 WHERE
@@ -34428,8 +34429,133 @@ func (q *sqlQuerier) GetTemplateDraftByChatID(ctx context.Context, chatID uuid.U
 		&i.ClosedAt,
 		&i.ProposalSummary,
 		pq.Array(&i.AcceptedSummaries),
+		&i.AcceptedProposals,
 	)
 	return i, err
+}
+
+const getTemplateDraftCheckJobIDsCreatedAfter = `-- name: GetTemplateDraftCheckJobIDsCreatedAfter :many
+SELECT
+	job_id
+FROM
+	template_draft_checks
+WHERE
+	created_at > $1
+`
+
+func (q *sqlQuerier) GetTemplateDraftCheckJobIDsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.QueryContext(ctx, getTemplateDraftCheckJobIDsCreatedAfter, createdAfter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var job_id uuid.UUID
+		if err := rows.Scan(&job_id); err != nil {
+			return nil, err
+		}
+		items = append(items, job_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getTemplateWritingSessionsForTelemetry = `-- name: GetTemplateWritingSessionsForTelemetry :many
+SELECT
+	d.chat_id,
+	d.template_id,
+	d.created_at,
+	d.accepted_proposals,
+	d.published_version_id,
+	(
+		SELECT
+			COUNT(*)
+		FROM
+			chat_messages m
+		WHERE
+			m.chat_id = d.chat_id
+			AND m.role = 'user'
+	) :: bigint AS prompts,
+	COUNT(pj.id) FILTER (
+		WHERE
+			pj.completed_at IS NOT NULL
+			AND COALESCE(pj.error, '') = ''
+	) :: bigint AS checks_passed,
+	COUNT(pj.id) FILTER (
+		WHERE
+			COALESCE(pj.error, '') <> ''
+	) :: bigint AS checks_failed,
+	COALESCE(
+		ARRAY_AGG(DISTINCT COALESCE(NULLIF(pj.error_code, ''), 'unknown')) FILTER (
+			WHERE
+				COALESCE(pj.error, '') <> ''
+		),
+		'{}'
+	) :: text [] AS check_error_kinds
+FROM
+	template_drafts d
+	LEFT JOIN template_draft_checks c ON c.chat_id = d.chat_id
+	LEFT JOIN provisioner_jobs pj ON pj.id = c.job_id
+WHERE
+	-- A session is reported again each time its draft changes, so a long
+	-- session is not left with the counts of its first hour.
+	d.updated_at > $1
+GROUP BY
+	d.chat_id
+`
+
+type GetTemplateWritingSessionsForTelemetryRow struct {
+	ChatID             uuid.UUID     `db:"chat_id" json:"chat_id"`
+	TemplateID         uuid.UUID     `db:"template_id" json:"template_id"`
+	CreatedAt          time.Time     `db:"created_at" json:"created_at"`
+	AcceptedProposals  int32         `db:"accepted_proposals" json:"accepted_proposals"`
+	PublishedVersionID uuid.NullUUID `db:"published_version_id" json:"published_version_id"`
+	Prompts            int64         `db:"prompts" json:"prompts"`
+	ChecksPassed       int64         `db:"checks_passed" json:"checks_passed"`
+	ChecksFailed       int64         `db:"checks_failed" json:"checks_failed"`
+	CheckErrorKinds    []string      `db:"check_error_kinds" json:"check_error_kinds"`
+}
+
+// One row per template writing session, with counts only. Error text is
+// left out because it can quote the template. The error code of a failed
+// check says what kind of failure it was.
+func (q *sqlQuerier) GetTemplateWritingSessionsForTelemetry(ctx context.Context, updatedAfter time.Time) ([]GetTemplateWritingSessionsForTelemetryRow, error) {
+	rows, err := q.db.QueryContext(ctx, getTemplateWritingSessionsForTelemetry, updatedAfter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetTemplateWritingSessionsForTelemetryRow
+	for rows.Next() {
+		var i GetTemplateWritingSessionsForTelemetryRow
+		if err := rows.Scan(
+			&i.ChatID,
+			&i.TemplateID,
+			&i.CreatedAt,
+			&i.AcceptedProposals,
+			&i.PublishedVersionID,
+			&i.Prompts,
+			&i.ChecksPassed,
+			&i.ChecksFailed,
+			pq.Array(&i.CheckErrorKinds),
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertTemplateDraft = `-- name: InsertTemplateDraft :one
@@ -34444,7 +34570,7 @@ INSERT INTO
 	)
 VALUES
 	($1, $2, $3, $4, $5, $5)
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries, accepted_proposals
 `
 
 type InsertTemplateDraftParams struct {
@@ -34479,8 +34605,27 @@ func (q *sqlQuerier) InsertTemplateDraft(ctx context.Context, arg InsertTemplate
 		&i.ClosedAt,
 		&i.ProposalSummary,
 		pq.Array(&i.AcceptedSummaries),
+		&i.AcceptedProposals,
 	)
 	return i, err
+}
+
+const insertTemplateDraftCheck = `-- name: InsertTemplateDraftCheck :exec
+INSERT INTO
+	template_draft_checks (job_id, chat_id, created_at)
+VALUES
+	($1, $2, $3)
+`
+
+type InsertTemplateDraftCheckParams struct {
+	JobID     uuid.UUID `db:"job_id" json:"job_id"`
+	ChatID    uuid.UUID `db:"chat_id" json:"chat_id"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+func (q *sqlQuerier) InsertTemplateDraftCheck(ctx context.Context, arg InsertTemplateDraftCheckParams) error {
+	_, err := q.db.ExecContext(ctx, insertTemplateDraftCheck, arg.JobID, arg.ChatID, arg.CreatedAt)
+	return err
 }
 
 const resolveTemplateDraftProposal = `-- name: ResolveTemplateDraftProposal :one
@@ -34497,12 +34642,16 @@ SET
 		ELSE accepted_summaries
 	END,
 	proposal_summary = '',
+	accepted_proposals = accepted_proposals + CASE
+		WHEN $1 :: boolean THEN 1
+		ELSE 0
+	END,
 	updated_at = $2
 WHERE
 	chat_id = $3
 	AND proposal_file_id IS NOT NULL
 	AND closed_at IS NULL
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries, accepted_proposals
 `
 
 type ResolveTemplateDraftProposalParams struct {
@@ -34532,6 +34681,7 @@ func (q *sqlQuerier) ResolveTemplateDraftProposal(ctx context.Context, arg Resol
 		&i.ClosedAt,
 		&i.ProposalSummary,
 		pq.Array(&i.AcceptedSummaries),
+		&i.AcceptedProposals,
 	)
 	return i, err
 }
@@ -34548,7 +34698,7 @@ WHERE
 	AND accepted_file_id = $4 :: uuid
 	AND proposal_file_id IS NULL
 	AND closed_at IS NULL
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries, accepted_proposals
 `
 
 type SetTemplateDraftAcceptedFilesParams struct {
@@ -34584,6 +34734,7 @@ func (q *sqlQuerier) SetTemplateDraftAcceptedFiles(ctx context.Context, arg SetT
 		&i.ClosedAt,
 		&i.ProposalSummary,
 		pq.Array(&i.AcceptedSummaries),
+		&i.AcceptedProposals,
 	)
 	return i, err
 }
@@ -34628,7 +34779,7 @@ WHERE
 	chat_id = $4
 	AND proposal_file_id IS NOT DISTINCT FROM $5 :: uuid
 	AND closed_at IS NULL
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries, accepted_proposals
 `
 
 type SetTemplateDraftProposalParams struct {
@@ -34666,6 +34817,7 @@ func (q *sqlQuerier) SetTemplateDraftProposal(ctx context.Context, arg SetTempla
 		&i.ClosedAt,
 		&i.ProposalSummary,
 		pq.Array(&i.AcceptedSummaries),
+		&i.AcceptedProposals,
 	)
 	return i, err
 }
@@ -35566,7 +35718,7 @@ FROM
 			-- Scope an archive to a single template and ignore already archived template versions
 			(
 				SELECT
-					id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden
+					id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, written_with
 				FROM
 					template_versions
 				WHERE
@@ -35667,7 +35819,7 @@ func (q *sqlQuerier) ArchiveUnusedTemplateVersions(ctx context.Context, arg Arch
 
 const getPreviousTemplateVersion = `-- name: GetPreviousTemplateVersion :one
 SELECT
-	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, created_by_avatar_url, created_by_username, created_by_name
+	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, written_with, created_by_avatar_url, created_by_username, created_by_name
 FROM
 	template_version_with_user AS template_versions
 WHERE
@@ -35712,6 +35864,7 @@ func (q *sqlQuerier) GetPreviousTemplateVersion(ctx context.Context, arg GetPrev
 		&i.ScriptOrderDataSourceCount,
 		&i.ScriptOrderRuleCount,
 		&i.Hidden,
+		&i.WrittenWith,
 		&i.CreatedByAvatarURL,
 		&i.CreatedByUsername,
 		&i.CreatedByName,
@@ -35752,7 +35905,7 @@ func (q *sqlQuerier) GetScriptOrderTelemetrySummary(ctx context.Context) (GetScr
 
 const getTemplateVersionByID = `-- name: GetTemplateVersionByID :one
 SELECT
-	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, created_by_avatar_url, created_by_username, created_by_name
+	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, written_with, created_by_avatar_url, created_by_username, created_by_name
 FROM
 	template_version_with_user AS template_versions
 WHERE
@@ -35780,6 +35933,7 @@ func (q *sqlQuerier) GetTemplateVersionByID(ctx context.Context, id uuid.UUID) (
 		&i.ScriptOrderDataSourceCount,
 		&i.ScriptOrderRuleCount,
 		&i.Hidden,
+		&i.WrittenWith,
 		&i.CreatedByAvatarURL,
 		&i.CreatedByUsername,
 		&i.CreatedByName,
@@ -35789,7 +35943,7 @@ func (q *sqlQuerier) GetTemplateVersionByID(ctx context.Context, id uuid.UUID) (
 
 const getTemplateVersionByJobID = `-- name: GetTemplateVersionByJobID :one
 SELECT
-	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, created_by_avatar_url, created_by_username, created_by_name
+	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, written_with, created_by_avatar_url, created_by_username, created_by_name
 FROM
 	template_version_with_user AS template_versions
 WHERE
@@ -35817,6 +35971,7 @@ func (q *sqlQuerier) GetTemplateVersionByJobID(ctx context.Context, jobID uuid.U
 		&i.ScriptOrderDataSourceCount,
 		&i.ScriptOrderRuleCount,
 		&i.Hidden,
+		&i.WrittenWith,
 		&i.CreatedByAvatarURL,
 		&i.CreatedByUsername,
 		&i.CreatedByName,
@@ -35826,7 +35981,7 @@ func (q *sqlQuerier) GetTemplateVersionByJobID(ctx context.Context, jobID uuid.U
 
 const getTemplateVersionByTemplateIDAndName = `-- name: GetTemplateVersionByTemplateIDAndName :one
 SELECT
-	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, created_by_avatar_url, created_by_username, created_by_name
+	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, written_with, created_by_avatar_url, created_by_username, created_by_name
 FROM
 	template_version_with_user AS template_versions
 WHERE
@@ -35860,6 +36015,7 @@ func (q *sqlQuerier) GetTemplateVersionByTemplateIDAndName(ctx context.Context, 
 		&i.ScriptOrderDataSourceCount,
 		&i.ScriptOrderRuleCount,
 		&i.Hidden,
+		&i.WrittenWith,
 		&i.CreatedByAvatarURL,
 		&i.CreatedByUsername,
 		&i.CreatedByName,
@@ -35869,7 +36025,7 @@ func (q *sqlQuerier) GetTemplateVersionByTemplateIDAndName(ctx context.Context, 
 
 const getTemplateVersionsByIDs = `-- name: GetTemplateVersionsByIDs :many
 SELECT
-	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, created_by_avatar_url, created_by_username, created_by_name
+	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, written_with, created_by_avatar_url, created_by_username, created_by_name
 FROM
 	template_version_with_user AS template_versions
 WHERE
@@ -35903,6 +36059,7 @@ func (q *sqlQuerier) GetTemplateVersionsByIDs(ctx context.Context, ids []uuid.UU
 			&i.ScriptOrderDataSourceCount,
 			&i.ScriptOrderRuleCount,
 			&i.Hidden,
+			&i.WrittenWith,
 			&i.CreatedByAvatarURL,
 			&i.CreatedByUsername,
 			&i.CreatedByName,
@@ -35922,7 +36079,7 @@ func (q *sqlQuerier) GetTemplateVersionsByIDs(ctx context.Context, ids []uuid.UU
 
 const getTemplateVersionsByTemplateID = `-- name: GetTemplateVersionsByTemplateID :many
 SELECT
-	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, created_by_avatar_url, created_by_username, created_by_name
+	id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, written_with, created_by_avatar_url, created_by_username, created_by_name
 FROM
 	template_version_with_user AS template_versions
 WHERE
@@ -36004,6 +36161,7 @@ func (q *sqlQuerier) GetTemplateVersionsByTemplateID(ctx context.Context, arg Ge
 			&i.ScriptOrderDataSourceCount,
 			&i.ScriptOrderRuleCount,
 			&i.Hidden,
+			&i.WrittenWith,
 			&i.CreatedByAvatarURL,
 			&i.CreatedByUsername,
 			&i.CreatedByName,
@@ -36022,7 +36180,7 @@ func (q *sqlQuerier) GetTemplateVersionsByTemplateID(ctx context.Context, arg Ge
 }
 
 const getTemplateVersionsCreatedAfter = `-- name: GetTemplateVersionsCreatedAfter :many
-SELECT id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, created_by_avatar_url, created_by_username, created_by_name FROM template_version_with_user AS template_versions WHERE created_at > $1
+SELECT id, template_id, organization_id, created_at, updated_at, name, readme, job_id, created_by, external_auth_providers, message, archived, source_example_id, has_external_agent, script_order_data_source_count, script_order_rule_count, hidden, written_with, created_by_avatar_url, created_by_username, created_by_name FROM template_version_with_user AS template_versions WHERE created_at > $1 AND NOT hidden
 `
 
 func (q *sqlQuerier) GetTemplateVersionsCreatedAfter(ctx context.Context, createdAt time.Time) ([]TemplateVersion, error) {
@@ -36052,6 +36210,7 @@ func (q *sqlQuerier) GetTemplateVersionsCreatedAfter(ctx context.Context, create
 			&i.ScriptOrderDataSourceCount,
 			&i.ScriptOrderRuleCount,
 			&i.Hidden,
+			&i.WrittenWith,
 			&i.CreatedByAvatarURL,
 			&i.CreatedByUsername,
 			&i.CreatedByName,
@@ -36142,6 +36301,7 @@ SET
 	hidden = false,
 	name = $1,
 	message = $2,
+	created_at = $3,
 	updated_at = $3
 WHERE
 	id = $4
@@ -36157,7 +36317,9 @@ type PublishHiddenTemplateVersionParams struct {
 }
 
 // Turns the hidden version of a passed check into a normal version. No row
-// is returned when the version is not hidden.
+// is returned when the version is not hidden. The version is created for
+// its users at this moment, so it sorts after versions that others added
+// while the check waited to be published.
 func (q *sqlQuerier) PublishHiddenTemplateVersion(ctx context.Context, arg PublishHiddenTemplateVersionParams) (uuid.UUID, error) {
 	row := q.db.QueryRowContext(ctx, publishHiddenTemplateVersion,
 		arg.Name,
@@ -36168,6 +36330,27 @@ func (q *sqlQuerier) PublishHiddenTemplateVersion(ctx context.Context, arg Publi
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const setTemplateVersionWrittenWith = `-- name: SetTemplateVersionWrittenWith :exec
+UPDATE
+	template_versions
+SET
+	written_with = $1
+WHERE
+	id = $2
+`
+
+type SetTemplateVersionWrittenWithParams struct {
+	WrittenWith string    `db:"written_with" json:"written_with"`
+	ID          uuid.UUID `db:"id" json:"id"`
+}
+
+// Marks what wrote a version. It is a separate statement so that inserting
+// a version stays the same for every caller.
+func (q *sqlQuerier) SetTemplateVersionWrittenWith(ctx context.Context, arg SetTemplateVersionWrittenWithParams) error {
+	_, err := q.db.ExecContext(ctx, setTemplateVersionWrittenWith, arg.WrittenWith, arg.ID)
+	return err
 }
 
 const unarchiveTemplateVersion = `-- name: UnarchiveTemplateVersion :exec

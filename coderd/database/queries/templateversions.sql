@@ -49,7 +49,7 @@ WHERE
 	job_id = $1;
 
 -- name: GetTemplateVersionsCreatedAfter :many
-SELECT * FROM template_version_with_user AS template_versions WHERE created_at > $1;
+SELECT * FROM template_version_with_user AS template_versions WHERE created_at > $1 AND NOT hidden;
 
 -- name: GetTemplateVersionByTemplateIDAndName :one
 SELECT
@@ -104,15 +104,28 @@ SET
 WHERE
 	id = @id;
 
+-- name: SetTemplateVersionWrittenWith :exec
+-- Marks what wrote a version. It is a separate statement so that inserting
+-- a version stays the same for every caller.
+UPDATE
+	template_versions
+SET
+	written_with = @written_with
+WHERE
+	id = @id;
+
 -- name: PublishHiddenTemplateVersion :one
 -- Turns the hidden version of a passed check into a normal version. No row
--- is returned when the version is not hidden.
+-- is returned when the version is not hidden. The version is created for
+-- its users at this moment, so it sorts after versions that others added
+-- while the check waited to be published.
 UPDATE
 	template_versions
 SET
 	hidden = false,
 	name = @name,
 	message = @message,
+	created_at = @updated_at,
 	updated_at = @updated_at
 WHERE
 	id = @id

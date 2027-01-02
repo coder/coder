@@ -68,6 +68,10 @@ var (
 	// ErrProposalCheckFailed means the newest check of the waiting proposal
 	// failed, so the proposal cannot be accepted.
 	ErrProposalCheckFailed = xerrors.New("the last check of the waiting proposal failed")
+	// ErrTemplateChanged means the template's active version is no longer
+	// the one the draft was opened from, and the publish did not say to go
+	// ahead anyway.
+	ErrTemplateChanged = xerrors.New("the template changed since this draft was opened")
 )
 
 // FileChange sets the content of one file, or deletes the file when Content
@@ -382,11 +386,19 @@ func (d *Drafts) StartCheck(ctx context.Context, chatID, actorID uuid.UUID) (Che
 		if err != nil {
 			return err
 		}
+		now := dbtime.Now()
+		if err := tx.InsertTemplateDraftCheck(ctx, database.InsertTemplateDraftCheckParams{
+			JobID:     job.ID,
+			ChatID:    chatID,
+			CreatedAt: now,
+		}); err != nil {
+			return xerrors.Errorf("record check: %w", err)
+		}
 		return tx.SetTemplateDraftCheck(ctx, database.SetTemplateDraftCheckParams{
 			ChatID:           chatID,
 			CheckJobID:       job.ID,
 			CheckFingerprint: Fingerprint(files),
-			UpdatedAt:        dbtime.Now(),
+			UpdatedAt:        now,
 		})
 	}, nil)
 	if err != nil {
@@ -513,9 +525,8 @@ func (d *Drafts) ProposalCheck(ctx context.Context, draft database.TemplateDraft
 	return d.newestCheckOfFiles(ctx, draft, draft.ProposalFileID.UUID)
 }
 
-// newestCheckOfFiles returns the newest check the session's owner ran on
-// one stored archive of the draft's template. It returns nil when the
-// archive has not been checked.
+// newestCheckOfFiles returns the newest check the draft ran on one stored
+// archive. It returns nil when the draft has not checked the archive.
 func (d *Drafts) newestCheckOfFiles(ctx context.Context, draft database.TemplateDraft, archiveID uuid.UUID) (*Check, error) {
 	jobID, err := d.DB.GetNewestTemplateDraftCheckJobID(ctx, database.GetNewestTemplateDraftCheckJobIDParams{
 		ChatID:     draft.ChatID,

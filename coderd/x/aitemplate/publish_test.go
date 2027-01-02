@@ -164,6 +164,68 @@ func TestPublish(t *testing.T) {
 		require.Equal(t, version.ID, current.ActiveVersionID)
 	})
 
+	t.Run("ChangedTemplateIsRefusedUntilTheCallerAcceptsIt", func(t *testing.T) {
+		t.Parallel()
+		s := base.For(t)
+		template := s.Template(admin, templateFiles())
+		chat := acceptCheckedChange(t, s, admin, template.ID)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		draft, err := admin.Client.TemplateDraft(ctx, chat.ID)
+		require.NoError(t, err)
+		require.False(t, draft.TemplateChanged)
+
+		// A colleague pushes a version and makes it active while the draft
+		// is open.
+		files := templateFiles()
+		files["NOTES.md"] = "a colleague's change\n"
+		pushed := s.ImportVersion(admin, template.ID, files)
+		s.Await(s.VersionJobIs(pushed.ID, codersdk.ProvisionerJobSucceeded))
+		require.NoError(t, admin.Client.UpdateActiveTemplateVersion(ctx, template.ID, codersdk.UpdateActiveTemplateVersion{
+			ID: pushed.ID,
+		}))
+
+		draft, err = admin.Client.TemplateDraft(ctx, chat.ID)
+		require.NoError(t, err)
+		require.True(t, draft.TemplateChanged)
+		require.True(t, draft.FilesChecked, "the check still counts")
+
+		_, err = admin.Client.PublishTemplateDraft(ctx, chat.ID, codersdk.PublishTemplateDraftRequest{})
+		requireStatus(t, err, http.StatusConflict)
+		require.ErrorContains(t, err, "The template changed since this draft started.")
+		require.Len(t, visibleVersions(t, admin, template.ID), 2, "nothing was published")
+
+		version, err := admin.Client.PublishTemplateDraft(ctx, chat.ID, codersdk.PublishTemplateDraftRequest{
+			AcceptTemplateChange: true,
+		})
+		require.NoError(t, err)
+		require.True(t, version.CreatedAt.After(pushed.CreatedAt),
+			"the version is listed after the one that was pushed while its check waited")
+
+		current, err := admin.Client.Template(ctx, template.ID)
+		require.NoError(t, err)
+		require.Equal(t, pushed.ID, current.ActiveVersionID)
+	})
+
+	t.Run("VersionThatWasNotMadeActiveDoesNotCountAsAChange", func(t *testing.T) {
+		t.Parallel()
+		s := base.For(t)
+		template := s.Template(admin, templateFiles())
+		chat := acceptCheckedChange(t, s, admin, template.ID)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		files := templateFiles()
+		files["NOTES.md"] = "a colleague's change\n"
+		pushed := s.ImportVersion(admin, template.ID, files)
+		s.Await(s.VersionJobIs(pushed.ID, codersdk.ProvisionerJobSucceeded))
+
+		draft, err := admin.Client.TemplateDraft(ctx, chat.ID)
+		require.NoError(t, err)
+		require.False(t, draft.TemplateChanged)
+		_, err = admin.Client.PublishTemplateDraft(ctx, chat.ID, codersdk.PublishTemplateDraftRequest{})
+		require.NoError(t, err)
+	})
+
 	t.Run("NewVersionModeRunsASecondImport", func(t *testing.T) {
 		t.Parallel()
 		s := base.For(t)
@@ -437,6 +499,45 @@ func TestPublish_RefusedWhileTheNewestCheckFailedOrStillRuns(t *testing.T) {
 	_, err = admin.Client.PublishTemplateDraft(ctx, chat.ID, codersdk.PublishTemplateDraftRequest{})
 	require.NoError(t, err)
 	require.Len(t, visibleVersions(t, admin, template.ID), 2)
+}
+
+func TestPublish_NeedsACheckFromTheSameSession(t *testing.T) {
+	t.Parallel()
+
+	s := scenario.New(t)
+	admin := s.TemplateAdmin()
+	template := s.Template(admin, templateFiles())
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+	// Both sessions of one user hold the same files. Only the first one
+	// checks them.
+	checked := s.OpenSession(admin, template.ID)
+	unchecked := s.OpenSession(admin, template.ID)
+	for _, chat := range []codersdk.Chat{checked, unchecked} {
+		_, err := admin.Client.EditTemplateDraftFiles(ctx, chat.ID, codersdk.EditTemplateDraftFilesRequest{
+			Changes: changes("README.md", readme),
+		})
+		require.NoError(t, err)
+	}
+	runPassingCheck(t, s, admin, checked.ID)
+
+	draft, err := admin.Client.TemplateDraft(ctx, unchecked.ID)
+	require.NoError(t, err)
+	require.False(t, draft.FilesChecked)
+	require.Nil(t, draft.LastCheck)
+	_, err = admin.Client.PublishTemplateDraft(ctx, unchecked.ID, codersdk.PublishTemplateDraftRequest{})
+	requireStatus(t, err, http.StatusConflict)
+
+	draft, err = admin.Client.TemplateDraft(ctx, checked.ID)
+	require.NoError(t, err)
+	require.True(t, draft.FilesChecked)
+
+	runPassingCheck(t, s, admin, unchecked.ID)
+	_, err = admin.Client.PublishTemplateDraft(ctx, unchecked.ID, codersdk.PublishTemplateDraftRequest{})
+	require.NoError(t, err)
+	_, err = admin.Client.PublishTemplateDraft(ctx, checked.ID, codersdk.PublishTemplateDraftRequest{})
+	require.NoError(t, err)
+	require.Len(t, visibleVersions(t, admin, template.ID), 3)
 }
 
 func TestDraft_DoesNotShowTheFailedCheckOfARejectedProposal(t *testing.T) {

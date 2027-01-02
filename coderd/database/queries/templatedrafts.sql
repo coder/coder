@@ -53,6 +53,10 @@ SET
 		ELSE accepted_summaries
 	END,
 	proposal_summary = '',
+	accepted_proposals = accepted_proposals + CASE
+		WHEN @accept :: boolean THEN 1
+		ELSE 0
+	END,
 	updated_at = @updated_at
 WHERE
 	chat_id = @chat_id
@@ -110,21 +114,81 @@ WHERE
 	AND closed_at IS NULL
 RETURNING *;
 
+-- name: InsertTemplateDraftCheck :exec
+INSERT INTO
+	template_draft_checks (job_id, chat_id, created_at)
+VALUES
+	(@job_id, @chat_id, @created_at);
+
+-- name: GetTemplateWritingSessionsForTelemetry :many
+-- One row per template writing session, with counts only. Error text is
+-- left out because it can quote the template. The error code of a failed
+-- check says what kind of failure it was.
+SELECT
+	d.chat_id,
+	d.template_id,
+	d.created_at,
+	d.accepted_proposals,
+	d.published_version_id,
+	(
+		SELECT
+			COUNT(*)
+		FROM
+			chat_messages m
+		WHERE
+			m.chat_id = d.chat_id
+			AND m.role = 'user'
+	) :: bigint AS prompts,
+	COUNT(pj.id) FILTER (
+		WHERE
+			pj.completed_at IS NOT NULL
+			AND COALESCE(pj.error, '') = ''
+	) :: bigint AS checks_passed,
+	COUNT(pj.id) FILTER (
+		WHERE
+			COALESCE(pj.error, '') <> ''
+	) :: bigint AS checks_failed,
+	COALESCE(
+		ARRAY_AGG(DISTINCT COALESCE(NULLIF(pj.error_code, ''), 'unknown')) FILTER (
+			WHERE
+				COALESCE(pj.error, '') <> ''
+		),
+		'{}'
+	) :: text [] AS check_error_kinds
+FROM
+	template_drafts d
+	LEFT JOIN template_draft_checks c ON c.chat_id = d.chat_id
+	LEFT JOIN provisioner_jobs pj ON pj.id = c.job_id
+WHERE
+	-- A session is reported again each time its draft changes, so a long
+	-- session is not left with the counts of its first hour.
+	d.updated_at > @updated_after
+GROUP BY
+	d.chat_id;
+
+-- name: GetTemplateDraftCheckJobIDsCreatedAfter :many
+SELECT
+	job_id
+FROM
+	template_draft_checks
+WHERE
+	created_at > @created_after;
+
 -- name: GetNewestTemplateDraftCheckJobID :one
--- Returns the import job of the newest check that the owner of a chat ran
--- on the given files of a template. A check runs in a hidden version, and
--- its job holds the archive it ran on. Hidden versions can only be read by
--- the user who made them, so a check of another user is left out.
+-- Returns the import job of the newest check that a draft ran on the given
+-- files. A check runs in a hidden version, and its job holds the archive it
+-- ran on. A check that another draft ran on the same files is left out, so
+-- every draft has to pass its own check before it can be published.
 SELECT
 	provisioner_jobs.id
 FROM
-	template_versions
+	template_draft_checks
 JOIN
-	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+	provisioner_jobs ON provisioner_jobs.id = template_draft_checks.job_id
 JOIN
-	chats ON chats.owner_id = template_versions.created_by
+	template_versions ON template_versions.job_id = provisioner_jobs.id
 WHERE
-	chats.id = @chat_id :: uuid
+	template_draft_checks.chat_id = @chat_id :: uuid
 	AND template_versions.template_id = @template_id :: uuid
 	AND template_versions.hidden
 	AND provisioner_jobs.file_id = @file_id :: uuid

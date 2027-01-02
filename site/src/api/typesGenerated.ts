@@ -10207,6 +10207,13 @@ export interface PublishTemplateDraftRequest {
 	 * Mode defaults to checked_version.
 	 */
 	readonly mode?: TemplateDraftPublishMode;
+	/**
+	 * AcceptTemplateChange publishes the draft although the template's
+	 * active version changed after the draft was opened. Without it such a
+	 * publish is refused, because the new version would leave out what the
+	 * active version changed.
+	 */
+	readonly accept_template_change?: boolean;
 }
 
 // From healthsdk/healthsdk.go
@@ -11850,6 +11857,13 @@ export interface TemplateDraft {
 	 */
 	readonly hand_edited: boolean;
 	/**
+	 * True when the template's active version is no longer the version the
+	 * draft was opened from. The draft does not hold what that version
+	 * changed, and publishing it needs accept_template_change. Always false
+	 * for a published draft.
+	 */
+	readonly template_changed: boolean;
+	/**
 	 * A version message built from the summaries of the accepted
 	 * proposals.
 	 */
@@ -12071,9 +12085,6 @@ export interface TemplateUser extends User {
 }
 
 // From codersdk/templateversions.go
-/**
- * TemplateVersion represents a single version of a template.
- */
 export interface TemplateVersion {
 	readonly id: string;
 	readonly template_id?: string;
@@ -12089,6 +12100,11 @@ export interface TemplateVersion {
 	readonly warnings?: readonly TemplateVersionWarning[];
 	readonly matched_provisioners?: MatchedProvisioners;
 	readonly has_external_agent: boolean;
+	/**
+	 * WrittenWith names what wrote the version when a person did not write
+	 * all of it. It is empty for a version written by hand.
+	 */
+	readonly written_with?: TemplateVersionWriter;
 }
 
 // From codersdk/templateversions.go
@@ -12161,6 +12177,11 @@ export type TemplateVersionWarning = "UNSUPPORTED_WORKSPACES";
 export const TemplateVersionWarnings: TemplateVersionWarning[] = [
 	"UNSUPPORTED_WORKSPACES",
 ];
+
+// From codersdk/templateversions.go
+export type TemplateVersionWriter = "coder_agents";
+
+export const TemplateVersionWriters: TemplateVersionWriter[] = ["coder_agents"];
 
 // From codersdk/templates.go
 /**

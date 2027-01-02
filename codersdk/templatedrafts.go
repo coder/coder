@@ -33,6 +33,11 @@ type TemplateDraft struct {
 	// True after the user changed files by hand, until the agent has read
 	// the files again.
 	HandEdited bool `json:"hand_edited"`
+	// True when the template's active version is no longer the version the
+	// draft was opened from. The draft does not hold what that version
+	// changed, and publishing it needs accept_template_change. Always false
+	// for a published draft.
+	TemplateChanged bool `json:"template_changed"`
 	// A version message built from the summaries of the accepted
 	// proposals.
 	SuggestedVersionMessage string `json:"suggested_version_message"`
@@ -205,6 +210,11 @@ type PublishTemplateDraftRequest struct {
 	MakeActive bool `json:"make_active,omitempty"`
 	// Mode defaults to checked_version.
 	Mode TemplateDraftPublishMode `json:"mode,omitempty" enums:"checked_version,new_version"`
+	// AcceptTemplateChange publishes the draft although the template's
+	// active version changed after the draft was opened. Without it such a
+	// publish is refused, because the new version would leave out what the
+	// active version changed.
+	AcceptTemplateChange bool `json:"accept_template_change,omitempty"`
 }
 
 type TemplateWritingNotReadyReason string

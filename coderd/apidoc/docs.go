@@ -33909,6 +33909,10 @@ const docTemplate = `{
         "codersdk.PublishTemplateDraftRequest": {
             "type": "object",
             "properties": {
+                "accept_template_change": {
+                    "description": "AcceptTemplateChange publishes the draft although the template's\nactive version changed after the draft was opened. Without it such a\npublish is refused, because the new version would leave out what the\nactive version changed.",
+                    "type": "boolean"
+                },
                 "make_active": {
                     "description": "MakeActive also makes the new version the template's active version.",
                     "type": "boolean"
@@ -35580,6 +35584,10 @@ const docTemplate = `{
                     "description": "A version message built from the summaries of the accepted\nproposals.",
                     "type": "string"
                 },
+                "template_changed": {
+                    "description": "True when the template's active version is no longer the version the\ndraft was opened from. The draft does not hold what that version\nchanged, and publishing it needs accept_template_change. Always false\nfor a published draft.",
+                    "type": "boolean"
+                },
                 "template_id": {
                     "type": "string",
                     "format": "uuid"
@@ -36067,6 +36075,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/codersdk.TemplateVersionWarning"
                     }
+                },
+                "written_with": {
+                    "description": "WrittenWith names what wrote the version when a person did not write\nall of it. It is empty for a version written by hand.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.TemplateVersionWriter"
+                        }
+                    ]
                 }
             }
         },
@@ -36230,6 +36246,15 @@ const docTemplate = `{
             ],
             "x-enum-varnames": [
                 "TemplateVersionWarningUnsupportedWorkspaces"
+            ]
+        },
+        "codersdk.TemplateVersionWriter": {
+            "type": "string",
+            "enum": [
+                "coder_agents"
+            ],
+            "x-enum-varnames": [
+                "TemplateVersionWriterCoderAgents"
             ]
         },
         "codersdk.TemplateWritingNotReadyReason": {

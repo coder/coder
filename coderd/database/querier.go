@@ -891,10 +891,10 @@ type sqlcQuerier interface {
 	GetMCPServerUserToken(ctx context.Context, arg GetMCPServerUserTokenParams) (MCPServerUserToken, error)
 	GetMCPServerUserTokenByID(ctx context.Context, id uuid.UUID) (MCPServerUserToken, error)
 	GetMCPServerUserTokensByUserID(ctx context.Context, userID uuid.UUID) ([]MCPServerUserToken, error)
-	// Returns the import job of the newest check that the owner of a chat ran
-	// on the given files of a template. A check runs in a hidden version, and
-	// its job holds the archive it ran on. Hidden versions can only be read by
-	// the user who made them, so a check of another user is left out.
+	// Returns the import job of the newest check that a draft ran on the given
+	// files. A check runs in a hidden version, and its job holds the archive it
+	// ran on. A check that another draft ran on the same files is left out, so
+	// every draft has to pass its own check before it can be published.
 	GetNewestTemplateDraftCheckJobID(ctx context.Context, arg GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error)
 	// Must be called from within a transaction. The row lock is released
 	// when the transaction ends.
@@ -1077,6 +1077,7 @@ type sqlcQuerier interface {
 	GetTemplateByID(ctx context.Context, id uuid.UUID) (Template, error)
 	GetTemplateByOrganizationAndName(ctx context.Context, arg GetTemplateByOrganizationAndNameParams) (Template, error)
 	GetTemplateDraftByChatID(ctx context.Context, chatID uuid.UUID) (TemplateDraft, error)
+	GetTemplateDraftCheckJobIDsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]uuid.UUID, error)
 	// GetTemplateInsights aggregates workspace usage, including apps.
 	// Session apps are reported individually; excess unregistered apps fold into
 	// overflow. Registered apps and accounting rows do not count toward the limit.
@@ -1121,6 +1122,10 @@ type sqlcQuerier interface {
 	GetTemplateVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]TemplateVersion, error)
 	GetTemplateVersionsByTemplateID(ctx context.Context, arg GetTemplateVersionsByTemplateIDParams) ([]TemplateVersion, error)
 	GetTemplateVersionsCreatedAfter(ctx context.Context, createdAt time.Time) ([]TemplateVersion, error)
+	// One row per template writing session, with counts only. Error text is
+	// left out because it can quote the template. The error code of a failed
+	// check says what kind of failure it was.
+	GetTemplateWritingSessionsForTelemetry(ctx context.Context, updatedAfter time.Time) ([]GetTemplateWritingSessionsForTelemetryRow, error)
 	GetTemplates(ctx context.Context) ([]Template, error)
 	GetTemplatesWithFilter(ctx context.Context, arg GetTemplatesWithFilterParams) ([]Template, error)
 	// Computes hb_agent_runtime_v1 usage event payloads. Deliberately includes
@@ -1538,6 +1543,7 @@ type sqlcQuerier interface {
 	InsertTelemetryLock(ctx context.Context, arg InsertTelemetryLockParams) error
 	InsertTemplate(ctx context.Context, arg InsertTemplateParams) error
 	InsertTemplateDraft(ctx context.Context, arg InsertTemplateDraftParams) (TemplateDraft, error)
+	InsertTemplateDraftCheck(ctx context.Context, arg InsertTemplateDraftCheckParams) error
 	InsertTemplateVersion(ctx context.Context, arg InsertTemplateVersionParams) error
 	InsertTemplateVersionParameter(ctx context.Context, arg InsertTemplateVersionParameterParams) (TemplateVersionParameter, error)
 	InsertTemplateVersionTerraformValuesByJobID(ctx context.Context, arg InsertTemplateVersionTerraformValuesByJobIDParams) error
@@ -1744,7 +1750,9 @@ type sqlcQuerier interface {
 	// take the same position.
 	PinChatProject(ctx context.Context, arg PinChatProjectParams) error
 	// Turns the hidden version of a passed check into a normal version. No row
-	// is returned when the version is not hidden.
+	// is returned when the version is not hidden. The version is created for
+	// its users at this moment, so it sorts after versions that others added
+	// while the check waited to be published.
 	PublishHiddenTemplateVersion(ctx context.Context, arg PublishHiddenTemplateVersionParams) (uuid.UUID, error)
 	ReduceWorkspaceAgentShareLevelToAuthenticatedByTemplate(ctx context.Context, templateID uuid.UUID) error
 	RegisterWorkspaceProxy(ctx context.Context, arg RegisterWorkspaceProxyParams) (WorkspaceProxy, error)
@@ -1814,6 +1822,9 @@ type sqlcQuerier interface {
 	// read, which is NULL when the caller expects none to wait. No row is
 	// returned when another writer changed it first.
 	SetTemplateDraftProposal(ctx context.Context, arg SetTemplateDraftProposalParams) (TemplateDraft, error)
+	// Marks what wrote a version. It is a separate statement so that inserting
+	// a version stays the same for every caller.
+	SetTemplateVersionWrittenWith(ctx context.Context, arg SetTemplateVersionWrittenWithParams) error
 	// Bounds how long the current transaction may sit idle between statements.
 	// After idle_timeout_ms of idleness the server ends the session, which
 	// rolls back the transaction and releases its locks. The setting only
