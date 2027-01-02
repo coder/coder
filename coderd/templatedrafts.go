@@ -245,7 +245,7 @@ func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err er
 	case errors.Is(err, aitemplate.ErrTemplateChanged):
 		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
 			Message: templateChangedMessage,
-			Detail:  "Another version became active after this draft was opened, and the draft does not hold its changes. Send accept_template_change to publish anyway.",
+			Detail:  "Another version became active after this draft was opened, and the draft does not hold its changes. Confirm that you accept this to publish anyway.",
 		})
 	case errors.Is(err, aitemplate.ErrVersionNameTaken):
 		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
