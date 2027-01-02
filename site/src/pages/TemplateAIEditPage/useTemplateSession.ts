@@ -12,11 +12,11 @@ import {
 	startTemplateDraftCheck,
 	templateDraft,
 	templateDraftFiles,
+	templateDraftKey,
 	templateDraftProposal,
 	templateSessionMessages,
 	templateWritingReadiness,
 } from "#/api/queries/templateDrafts";
-import { templateByNameKey } from "#/api/queries/templates";
 import type {
 	Chat,
 	PublishTemplateDraftRequest,
@@ -62,7 +62,7 @@ const readChatError = (current: Chat | undefined): ChatFailure | undefined => {
 	const error = current.last_error;
 	return {
 		message: error?.message || "Unknown error",
-		detail: error?.detail,
+		kind: error?.kind,
 	};
 };
 
@@ -145,7 +145,9 @@ export const useSessionState = (chatId: string) => {
 		chatQuery.error,
 		messagesQuery.error,
 		draftQuery.error,
-		filesQuery.error,
+		// The files are refused for the same reason the draft is, and the page
+		// already says that reason in its own notice.
+		accessLost ? undefined : filesQuery.error,
 	);
 
 	return {
@@ -211,9 +213,9 @@ export const useSessionActions = (chatId: string, template: Template) => {
 		onOpenPublish: () => {
 			publishMutation.reset();
 			// Another user may have made a different version active since this
-			// page read the template, which the dialog warns about.
+			// page read the draft, which the dialog warns about.
 			void queryClient.invalidateQueries({
-				queryKey: templateByNameKey(template.organization_name, template.name),
+				queryKey: templateDraftKey(chatId),
 			});
 		},
 		onPublish: (request: PublishTemplateDraftRequest, published: () => void) =>

@@ -214,7 +214,17 @@ export const ChatError: Story = {
 		transcript: [mockPrompt],
 		chatError: {
 			message: "Authentication with Anthropic failed.",
-			detail: "Check the API key and permissions.",
+			kind: "auth",
+		},
+	},
+};
+
+export const ChatStoppedWhenAccessWasLost: Story = {
+	args: {
+		transcript: [mockPrompt],
+		chatError: {
+			message: "You can no longer edit this template.",
+			kind: "template_access_lost",
 		},
 	},
 };
@@ -232,6 +242,16 @@ export const AccessLost: Story = {
 	args: {
 		transcript: [mockPrompt],
 		accessLost: true,
+	},
+};
+
+export const AccessLostAfterRefusedAction: Story = {
+	args: {
+		transcript: [mockPrompt],
+		accessLost: true,
+		actionError: mockApiError({
+			message: "You can no longer edit this template.",
+		}),
 	},
 };
 
@@ -384,6 +404,14 @@ export const PublishError: Story = {
 		}),
 	},
 	play: openPublishDialog,
+};
+
+export const TemplateChanged: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		baseChanged: true,
+	},
 };
 
 export const PublishDialogBaseChanged: Story = {

@@ -14,6 +14,7 @@ import {
 	MockTemplateDraftFiles,
 	MockTemplateDraftProposal,
 } from "#/testHelpers/chatEntities";
+import { mockApiError } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
@@ -235,6 +236,7 @@ describe("TemplateAIEditPageView", () => {
 					name: "",
 					message: "Add a disk size parameter",
 					make_active: false,
+					accept_template_change: false,
 				},
 				expect.any(Function),
 			),
@@ -270,6 +272,7 @@ describe("TemplateAIEditPageView", () => {
 					name: "bigger-disk",
 					message: "Raise the disk size",
 					make_active: true,
+					accept_template_change: false,
 				},
 				expect.any(Function),
 			),
@@ -348,6 +351,50 @@ describe("TemplateAIEditPageView", () => {
 		expect(props.onAccept).toHaveBeenCalledOnce();
 	});
 
+	it("names the lost access, not the model, when the turn stopped for it", () => {
+		renderView({
+			chatError: {
+				message: "You can no longer edit this template.",
+				kind: "template_access_lost",
+			},
+		});
+
+		expect(
+			screen.getByText("The last request was stopped"),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText("The model stopped before it finished"),
+		).not.toBeInTheDocument();
+	});
+
+	it("shows no error box for a refused action once access is lost", () => {
+		renderView({
+			accessLost: true,
+			actionError: mockApiError({
+				message: "You can no longer edit this template.",
+			}),
+		});
+
+		expect(
+			screen.getByText("You can no longer edit this template"),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText("You can no longer edit this template."),
+		).not.toBeInTheDocument();
+	});
+
+	it("warns on the page that the template changed, before the publish dialog opens", () => {
+		renderView({
+			draft: { ...MockTemplateDraft, files_checked: true },
+			baseChanged: true,
+		});
+
+		expect(
+			screen.getByText("The template changed since this draft started"),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
 	it("publishes a draft whose base changed only through the publish anyway button", async () => {
 		const props = renderView({
 			draft: { ...MockTemplateDraft, files_checked: true },
@@ -366,6 +413,10 @@ describe("TemplateAIEditPageView", () => {
 		);
 
 		await waitFor(() => expect(props.onPublish).toHaveBeenCalledOnce());
+		expect(props.onPublish).toHaveBeenCalledWith(
+			expect.objectContaining({ accept_template_change: true }),
+			expect.any(Function),
+		);
 	});
 
 	it("takes no prompt while template writing is turned off", async () => {

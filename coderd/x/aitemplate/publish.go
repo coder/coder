@@ -54,6 +54,11 @@ type State struct {
 	// there was one. For a published draft it is the check that was
 	// published.
 	LastCheck *Check
+	// TemplateChanged is true when the template's active version is no
+	// longer the one the draft was opened from. Publishing the draft would
+	// leave out what that version changed. It is false for a published
+	// draft.
+	TemplateChanged bool
 }
 
 // State reads whether the draft's accepted files have passed a check.
@@ -75,14 +80,18 @@ func (d *Drafts) State(ctx context.Context, draft database.TemplateDraft) (State
 		}
 		return State{LastCheck: &check, FilesChecked: check.Status == codersdk.TemplateDraftCheckPassed}, nil
 	}
+	template, err := d.DB.GetTemplateByID(ctx, draft.TemplateID)
+	if err != nil {
+		return State{}, xerrors.Errorf("get template: %w", err)
+	}
+	state := State{TemplateChanged: template.ActiveVersionID != draft.BaseVersionID}
 	check, err := d.newestCheckOfFiles(ctx, draft, draft.AcceptedFileID)
 	if err != nil || check == nil {
-		return State{}, err
+		return state, err
 	}
-	return State{
-		LastCheck:    check,
-		FilesChecked: check.Status == codersdk.TemplateDraftCheckPassed && !draft.ProposalFileID.Valid,
-	}, nil
+	state.LastCheck = check
+	state.FilesChecked = check.Status == codersdk.TemplateDraftCheckPassed && !draft.ProposalFileID.Valid
+	return state, nil
 }
 
 // HandEdit applies changes the user made directly to the accepted files. It
@@ -155,11 +164,15 @@ type PublishOptions struct {
 	Message    string
 	MakeActive bool
 	Mode       PublishMode
+	// AcceptTemplateChange publishes a draft although the template's active
+	// version changed after the draft was opened.
+	AcceptTemplateChange bool
 }
 
 // Publish turns the draft's accepted files into a template version and
 // closes the draft. It fails with ErrFilesNotChecked unless the newest check
-// of the accepted files passed.
+// of the accepted files passed, and with ErrTemplateChanged when the
+// template's active version changed and the caller did not accept that.
 func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts PublishOptions) (database.TemplateVersion, error) {
 	version, err := d.publishDraft(ctx, chatID, actorID, opts)
 	if err != nil {
@@ -190,6 +203,9 @@ func (d *Drafts) publishDraft(ctx context.Context, chatID, actorID uuid.UUID, op
 	}
 	if !state.FilesChecked {
 		return database.TemplateVersion{}, ErrFilesNotChecked
+	}
+	if state.TemplateChanged && !opts.AcceptTemplateChange {
+		return database.TemplateVersion{}, ErrTemplateChanged
 	}
 	template, err := d.DB.GetTemplateByID(ctx, draft.TemplateID)
 	if err != nil {

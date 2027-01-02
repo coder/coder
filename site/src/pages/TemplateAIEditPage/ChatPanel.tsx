@@ -12,6 +12,7 @@ import { Textarea } from "#/components/Textarea/Textarea";
 import {
 	type ChatFailure,
 	type CheckProgress,
+	describeStop,
 	MAX_FAILED_CHECKS,
 	type TranscriptEntry,
 } from "./templateSession";
@@ -320,20 +321,22 @@ type ChatStoppedProps = {
 const ChatStopped: React.FC<ChatStoppedProps> = ({
 	chatError,
 	hasProposal,
-}) => (
-	<Alert severity="error">
-		<AlertTitle>The model stopped before it finished</AlertTitle>
-		<AlertDescription>
-			<span className="block">{chatError.message}</span>
-			{chatError.detail && <span className="block">{chatError.detail}</span>}
-			<span className="block">
-				{hasProposal
-					? "The change it made before it stopped is kept. It has not passed a check. You can accept or reject it, or send another prompt."
-					: "No change was lost. You can send another prompt."}
-			</span>
-		</AlertDescription>
-	</Alert>
-);
+}) => {
+	const stop = describeStop(chatError);
+	return (
+		<Alert severity="error">
+			<AlertTitle>{stop.title}</AlertTitle>
+			<AlertDescription>
+				<span className="block">{stop.reason}</span>
+				<span className="block">
+					{hasProposal
+						? "The change it made before it stopped is kept. It has not passed a check. You can accept or reject it, or send another prompt."
+						: "No change was lost. You can send another prompt."}
+				</span>
+			</AlertDescription>
+		</Alert>
+	);
+};
 
 const SessionStatus: React.FC<SessionStatusProps> = ({
 	isBusy,

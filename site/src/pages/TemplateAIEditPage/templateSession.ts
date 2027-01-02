@@ -246,5 +246,27 @@ export const describeNotReady = ({
 	}
 };
 
-/** Why a chat stopped, in the server's words for the user. */
-export type ChatFailure = Pick<ChatError, "message" | "detail">;
+/**
+ * Why a chat stopped, in the server's words for the user. The stored detail
+ * is left out: it holds diagnostics such as the address of the model gateway.
+ */
+export type ChatFailure = Pick<ChatError, "message" | "kind">;
+
+type StopMessage = {
+	title: string;
+	reason: string;
+};
+
+/** What to tell the user about a chat that stopped with an error. */
+export const describeStop = ({ message, kind }: ChatFailure): StopMessage => {
+	// The session shows this only to a user who can edit the template, so the
+	// permission that was removed has been given back.
+	if (kind === "template_access_lost") {
+		return {
+			title: "The last request was stopped",
+			reason:
+				"Your permission to change this template was removed while the model worked. You can edit the template again now.",
+		};
+	}
+	return { title: "The model stopped before it finished", reason: message };
+};

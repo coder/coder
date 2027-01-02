@@ -15,6 +15,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/aitemplate"
+	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
@@ -83,7 +84,16 @@ func (p *Server) loadTemplateSession(
 		// The owner's permissions are read again for every step, so this
 		// also stops a turn that is already running, before the provider is
 		// called again. Trying again cannot help.
-		return templateSession{}, errors.Join(errTerminalGeneration, ErrTemplateAccessLost)
+		// The error carries its own message and kind. Without them the chat
+		// would store the text of this wrapped error and call the stop an
+		// unexpected failure.
+		return templateSession{}, errors.Join(errTerminalGeneration, chaterror.WithClassification(
+			ErrTemplateAccessLost,
+			chaterror.ClassifiedError{
+				Message: "You can no longer edit this template.",
+				Kind:    codersdk.ChatErrorKindTemplateAccessLost,
+			},
+		))
 	}
 	if err != nil {
 		return templateSession{}, xerrors.Errorf("load template draft: %w", err)

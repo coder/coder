@@ -3342,6 +3342,7 @@ export type ChatErrorKind =
 	| "provider_disabled"
 	| "rate_limit"
 	| "stream_silence_timeout"
+	| "template_access_lost"
 	| "timeout"
 	| "usage_limit";
 
@@ -3357,6 +3358,7 @@ export const ChatErrorKinds: ChatErrorKind[] = [
 	"provider_disabled",
 	"rate_limit",
 	"stream_silence_timeout",
+	"template_access_lost",
 	"timeout",
 	"usage_limit",
 ];
@@ -10207,6 +10209,13 @@ export interface PublishTemplateDraftRequest {
 	 * Mode defaults to checked_version.
 	 */
 	readonly mode?: TemplateDraftPublishMode;
+	/**
+	 * AcceptTemplateChange publishes the draft although the template's
+	 * active version changed after the draft was opened. Without it such a
+	 * publish is refused, because the new version would leave out what the
+	 * active version changed.
+	 */
+	readonly accept_template_change?: boolean;
 }
 
 // From healthsdk/healthsdk.go
@@ -11849,6 +11858,13 @@ export interface TemplateDraft {
 	 * the files again.
 	 */
 	readonly hand_edited: boolean;
+	/**
+	 * True when the template's active version is no longer the version the
+	 * draft was opened from. The draft does not hold what that version
+	 * changed, and publishing it needs accept_template_change. Always false
+	 * for a published draft.
+	 */
+	readonly template_changed: boolean;
 	/**
 	 * A version message built from the summaries of the accepted
 	 * proposals.

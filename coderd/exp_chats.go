@@ -2053,8 +2053,23 @@ func (api *API) getChatMessages(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	filesHidden, err := api.templateFilesHidden(ctx, chatID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching template draft.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	sdkMessages := slice.List(messages, db2sdk.ChatMessage)
+	if filesHidden {
+		for i := range sdkMessages {
+			hideTemplateFiles(sdkMessages[i].Content)
+		}
+	}
+
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatMessagesResponse{
-		Messages:        slice.List(messages, db2sdk.ChatMessage),
+		Messages:        sdkMessages,
 		QueuedMessages:  db2sdk.ChatQueuedMessages(queuedMessages),
 		HasMore:         hasMore,
 		TurnStartID:     turnStartID,
@@ -4215,9 +4230,24 @@ func (api *API) streamChat(rw http.ResponseWriter, r *http.Request) {
 
 	encoder := json.NewEncoder(wsNetConn)
 
+	isTemplateWriting, err := api.isTemplateWritingChat(ctx, chatID)
+	if err != nil {
+		logger.Warn(ctx, "failed to read the chat's template draft", slog.Error(err))
+		return
+	}
+
 	sendChatStreamBatch := func(batch []codersdk.ChatStreamEvent) error {
 		if len(batch) == 0 {
 			return nil
+		}
+		if isTemplateWriting {
+			// The owner can lose the template while the stream is open, so
+			// this is read again for each batch. A failed read hides the
+			// files.
+			filesHidden, err := api.templateFilesHidden(ctx, chatID)
+			if err != nil || filesHidden {
+				hideTemplateFilesInEvents(batch)
+			}
 		}
 		return encoder.Encode(batch)
 	}

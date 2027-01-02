@@ -58,6 +58,13 @@ func TestSessionEnd(t *testing.T) {
 		held.Release()
 
 		s.Await(s.ChatFailedWith(user, chat.ID, accessLostChatError))
+		failed, err := user.Chats.GetChat(testutil.Context(t, testutil.WaitLong), chat.ID)
+		require.NoError(t, err)
+		require.NotNil(t, failed.LastError)
+		require.Equal(t, codersdk.ChatErrorKindTemplateAccessLost, failed.LastError.Kind)
+		require.Equal(t, accessLostMessage, failed.LastError.Message)
+		require.Empty(t, failed.LastError.Detail, "no internal wording is stored")
+		require.False(t, failed.LastError.Retryable)
 		// The owner's permissions are read once for each step, so the check
 		// that was already running finishes. Its result is stored in the
 		// chat and is not sent to the provider.
@@ -65,7 +72,7 @@ func TestSessionEnd(t *testing.T) {
 		require.Len(t, s.ToolResults(user, chat.ID, chattool.CheckTemplateToolName), 1)
 
 		ctx := testutil.Context(t, testutil.WaitLong)
-		_, err := user.Client.AcceptTemplateDraftProposal(ctx, chat.ID)
+		_, err = user.Client.AcceptTemplateDraftProposal(ctx, chat.ID)
 		requireAccessLost(t, err)
 		require.Len(t, visibleVersions(t, s.Owner, template.ID), 1)
 	})
