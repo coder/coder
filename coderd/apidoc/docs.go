@@ -25247,7 +25247,8 @@ const docTemplate = `{
                 "provider_disabled",
                 "content_filter",
                 "hook_dispatch_failed",
-                "hook_denied"
+                "hook_denied",
+                "template_access_lost"
             ],
             "x-enum-varnames": [
                 "ChatErrorKindGeneric",
@@ -25262,7 +25263,8 @@ const docTemplate = `{
                 "ChatErrorKindProviderDisabled",
                 "ChatErrorKindContentFilter",
                 "ChatErrorKindHookDispatchFailed",
-                "ChatErrorKindHookDenied"
+                "ChatErrorKindHookDenied",
+                "ChatErrorKindTemplateAccessLost"
             ]
         },
         "codersdk.ChatFileDownloadURLResponse": {

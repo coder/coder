@@ -3342,6 +3342,7 @@ export type ChatErrorKind =
 	| "provider_disabled"
 	| "rate_limit"
 	| "stream_silence_timeout"
+	| "template_access_lost"
 	| "timeout"
 	| "usage_limit";
 
@@ -3357,6 +3358,7 @@ export const ChatErrorKinds: ChatErrorKind[] = [
 	"provider_disabled",
 	"rate_limit",
 	"stream_silence_timeout",
+	"template_access_lost",
 	"timeout",
 	"usage_limit",
 ];
