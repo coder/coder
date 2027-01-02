@@ -613,6 +613,30 @@ coderd_proxyhealth_health_check_results{proxy_id=""} 0
 # HELP coderd_template_workspace_build_duration_seconds Duration from workspace build creation to agent ready, by template.
 # TYPE coderd_template_workspace_build_duration_seconds histogram
 coderd_template_workspace_build_duration_seconds{template_name="",organization_name="",transition="",status="",is_prebuild=""} 0
+# HELP coderd_template_writing_check_duration_seconds Time the agent waited for a draft check, queue time included, by result.
+# TYPE coderd_template_writing_check_duration_seconds histogram
+coderd_template_writing_check_duration_seconds{result=""} 0
+# HELP coderd_template_writing_checks_started_total Draft checks started, by who started them.
+# TYPE coderd_template_writing_checks_started_total counter
+coderd_template_writing_checks_started_total{source=""} 0
+# HELP coderd_template_writing_prompts_stopped_total Prompts that ended because the limit of failed checks was reached.
+# TYPE coderd_template_writing_prompts_stopped_total counter
+coderd_template_writing_prompts_stopped_total 0
+# HELP coderd_template_writing_publish_refusals_total Publish calls that were refused, by reason.
+# TYPE coderd_template_writing_publish_refusals_total counter
+coderd_template_writing_publish_refusals_total{reason=""} 0
+# HELP coderd_template_writing_publishes_total Drafts published as a template version.
+# TYPE coderd_template_writing_publishes_total counter
+coderd_template_writing_publishes_total{mode="",made_active="",written_with_agent=""} 0
+# HELP coderd_template_writing_readiness_answers_total Answers to whether a session can start on a template, by the first missing piece or ready.
+# TYPE coderd_template_writing_readiness_answers_total counter
+coderd_template_writing_readiness_answers_total{reason=""} 0
+# HELP coderd_template_writing_sessions_opened_total Template writing sessions opened.
+# TYPE coderd_template_writing_sessions_opened_total counter
+coderd_template_writing_sessions_opened_total 0
+# HELP coderd_template_writing_tool_refusals_total Tool calls of the agent that were refused, by tool and reason.
+# TYPE coderd_template_writing_tool_refusals_total counter
+coderd_template_writing_tool_refusals_total{tool="",reason=""} 0
 # HELP coderd_usage_events_expired Number of unpublished usage events aged 30 to 60 days. Events older than 60 days are not counted.
 # TYPE coderd_usage_events_expired gauge
 coderd_usage_events_expired 0

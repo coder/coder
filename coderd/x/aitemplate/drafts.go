@@ -99,6 +99,8 @@ type Drafts struct {
 	DB     database.Store
 	Pubsub pubsub.Pubsub
 	Logger slog.Logger
+	// Metrics may be nil.
+	Metrics *Metrics
 }
 
 // Open creates the draft of a chat from the template's active version. It

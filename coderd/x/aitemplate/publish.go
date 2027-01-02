@@ -174,6 +174,16 @@ type PublishOptions struct {
 // of the accepted files passed, and with ErrTemplateChanged when the
 // template's active version changed and the caller did not accept that.
 func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts PublishOptions) (database.TemplateVersion, error) {
+	version, err := d.publishDraft(ctx, chatID, actorID, opts)
+	if err != nil {
+		d.Metrics.publishRefused(err)
+		return database.TemplateVersion{}, err
+	}
+	d.Metrics.published(opts, version.WrittenWith == WrittenWithCoderAgents)
+	return version, nil
+}
+
+func (d *Drafts) publishDraft(ctx context.Context, chatID, actorID uuid.UUID, opts PublishOptions) (database.TemplateVersion, error) {
 	draft, err := d.Get(ctx, chatID)
 	if err != nil {
 		return database.TemplateVersion{}, err

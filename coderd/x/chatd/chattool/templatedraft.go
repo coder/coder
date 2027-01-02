@@ -96,6 +96,22 @@ func (o TemplateDraftToolsOptions) ownerID() (uuid.UUID, error) {
 	return id, nil
 }
 
+// metrics returns nil when the tools were built without a draft store, which
+// records nothing.
+func (o TemplateDraftToolsOptions) metrics() *aitemplate.Metrics {
+	if o.Drafts == nil {
+		return nil
+	}
+	return o.Drafts.Metrics
+}
+
+// refused answers a tool call that the draft store did not allow or could
+// not finish, and counts it.
+func (o TemplateDraftToolsOptions) refused(tool string, err error) fantasy.ToolResponse {
+	o.metrics().ToolRefused(tool, aitemplate.RefusalReason(err))
+	return fantasy.NewTextErrorResponse(err.Error())
+}
+
 const (
 	templateProposalWaiting = "waiting for the user to accept or reject"
 	templateNoProposal      = "none waits, the files are what the user has accepted"
@@ -113,14 +129,14 @@ func readTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			ctx = dbauthz.As(ctx, opts.Owner)
 			draft, err := opts.Drafts.Get(ctx, opts.ChatID)
 			if err != nil {
-				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
+				return opts.refused(ReadTemplateFilesToolName, xerrors.Errorf("read template files: %w", err)), nil
 			}
 			files, err := opts.Drafts.Files(ctx, opts.ChatID, aitemplate.FileStateCurrent)
 			if err != nil {
-				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
+				return opts.refused(ReadTemplateFilesToolName, xerrors.Errorf("read template files: %w", err)), nil
 			}
 			if err := opts.Drafts.MarkFilesRead(ctx, opts.ChatID); err != nil {
-				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
+				return opts.refused(ReadTemplateFilesToolName, xerrors.Errorf("read template files: %w", err)), nil
 			}
 			// The model is not part of an accept or a reject, so the
 			// files alone do not tell it whether its change still waits.
@@ -165,7 +181,7 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			}
 			files, err := opts.Drafts.Files(ctx, opts.ChatID, aitemplate.FileStateCurrent)
 			if err != nil {
-				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
+				return opts.refused(EditTemplateFilesToolName, xerrors.Errorf("read template files: %w", err)), nil
 			}
 			changes, err := templateFileChanges(files, args.Edits)
 			if err != nil {
@@ -173,7 +189,7 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			}
 			draft, err := opts.Drafts.Edit(ctx, opts.ChatID, ownerID, changes, args.Summary)
 			if err != nil {
-				return fantasy.NewTextErrorResponse(xerrors.Errorf("edit template files: %w", err).Error()), nil
+				return opts.refused(EditTemplateFilesToolName, xerrors.Errorf("edit template files: %w", err)), nil
 			}
 			changed := make([]string, 0, len(changes))
 			for _, change := range changes {
@@ -248,17 +264,22 @@ func checkTemplateTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
 			if opts.FailedChecks >= MaxFailedTemplateChecks {
+				opts.metrics().ToolRefused(CheckTemplateToolName, aitemplate.RefusalCheckLimit)
 				return fantasy.NewTextErrorResponse("The check limit for this prompt is reached. No check was started."), nil
 			}
 
 			check, err := opts.Drafts.StartCheck(ctx, opts.ChatID, ownerID)
 			if err != nil {
-				return fantasy.NewTextErrorResponse(xerrors.Errorf("start check: %w", err).Error()), nil
+				return opts.refused(CheckTemplateToolName, xerrors.Errorf("start check: %w", err)), nil
 			}
+			opts.metrics().CheckStarted(aitemplate.CheckSourceAgent)
+			started := opts.Clock.Now()
 			check, err = waitForTemplateCheck(ctx, opts, check)
 			if err != nil {
-				return fantasy.NewTextErrorResponse(xerrors.Errorf("wait for check: %w", err).Error()), nil
+				return opts.refused(CheckTemplateToolName, xerrors.Errorf("wait for check: %w", err)), nil
 			}
+
+			opts.metrics().CheckWaited(check.Status, opts.Clock.Since(started))
 
 			result := TemplateCheckResult{
 				Status:       check.Status,
@@ -274,9 +295,10 @@ func checkTemplateTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 				// The draft goes back to the last accepted files, so
 				// files that never passed a check do not stay in it.
 				if _, err := opts.Drafts.Reject(ctx, opts.ChatID); err != nil && !xerrors.Is(err, aitemplate.ErrNoProposal) {
-					return fantasy.NewTextErrorResponse(xerrors.Errorf("put the draft back: %w", err).Error()), nil
+					return opts.refused(CheckTemplateToolName, xerrors.Errorf("put the draft back: %w", err)), nil
 				}
 				result.Stopped = true
+				opts.metrics().PromptStopped()
 				result.Message = "Three checks failed for this prompt. The draft was put back at the last accepted files."
 			}
 			return marshalToolResponse(result), nil

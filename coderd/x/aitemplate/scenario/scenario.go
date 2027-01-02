@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
@@ -26,6 +28,7 @@ import (
 	"github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
@@ -164,6 +167,34 @@ func (s *Scenario) RemoveRoles(u *User) {
 	_, err := s.Owner.Client.UpdateUserRoles(ctx, u.ID.String(), codersdk.UpdateRoles{Roles: []string{}})
 	require.NoError(s.t, err)
 	s.Recorder.Record(recordTest, "%s lost every site-wide role", u.Username)
+}
+
+// Counter returns the value of one of the server's Prometheus counters. A
+// counter that was never incremented does not exist yet and reads as zero.
+func (s *Scenario) Counter(name string, labels prometheus.Labels) int {
+	s.t.Helper()
+	metric := s.metric(name, labels)
+	if metric == nil {
+		return 0
+	}
+	return int(metric.GetCounter().GetValue())
+}
+
+// HistogramCount returns how many values one of the server's Prometheus
+// histograms has observed.
+func (s *Scenario) HistogramCount(name string, labels prometheus.Labels) int {
+	s.t.Helper()
+	metric := s.metric(name, labels)
+	if metric == nil {
+		return 0
+	}
+	// #nosec G115 -- A test observes a handful of values.
+	return int(metric.GetHistogram().GetSampleCount())
+}
+
+func (s *Scenario) metric(name string, labels prometheus.Labels) *dto.Metric {
+	s.t.Helper()
+	return promhelp.MetricValue(s.t, s.API.PrometheusRegistry, name, labels)
 }
 
 // TelemetryReport is one usage report as the telemetry server receives it.
