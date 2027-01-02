@@ -15,6 +15,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/aitemplate"
+	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
@@ -41,6 +42,10 @@ type templateSession struct {
 // ErrTemplateWritingDisabled ends a turn of a template writing chat when the
 // deployment has turned template writing off.
 var ErrTemplateWritingDisabled = xerrors.New("AI template writing is turned off on this deployment")
+
+// ErrTemplateAccessLost ends a turn of a template writing chat when its
+// owner may no longer update the template.
+var ErrTemplateAccessLost = xerrors.New("You can no longer edit this template")
 
 // ErrTemplateWritingExperimentOff ends a turn of a template writing chat
 // while the experiment is off.
@@ -73,6 +78,21 @@ func (p *Server) loadTemplateSession(
 	draft, err := drafts.Get(dbauthz.As(ctx, owner), chat.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return templateSession{}, nil
+	}
+	if dbauthz.IsNotAuthorizedError(err) {
+		// The owner's permissions are read again for every step, so this
+		// also stops a turn that is already running, before the provider is
+		// called again. Trying again cannot help.
+		// The error carries its own message and kind. Without them the chat
+		// would store the text of this wrapped error and call the stop an
+		// unexpected failure.
+		return templateSession{}, errors.Join(errTerminalGeneration, chaterror.WithClassification(
+			ErrTemplateAccessLost,
+			chaterror.ClassifiedError{
+				Message: "You can no longer edit this template.",
+				Kind:    codersdk.ChatErrorKindTemplateAccessLost,
+			},
+		))
 	}
 	if err != nil {
 		return templateSession{}, xerrors.Errorf("load template draft: %w", err)
