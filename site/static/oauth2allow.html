@@ -71,15 +71,16 @@ links */}}
     </script>
     <style>
       :root {
-        --surface-primary: hsl(240 10% 4%);
+        --surface-primary: hsl(230 38% 3%);
         --surface-secondary: hsl(240 6% 10%);
         --surface-invert-primary: hsl(240 6% 90%);
         --surface-invert-secondary: hsl(240 5% 65%);
-        --content-primary: hsl(0 0% 100%);
-        --content-secondary: hsl(240 5% 65%);
+        --content-primary: hsl(220 60% 98%);
+        --content-secondary: hsl(219 32% 77%);
         --content-invert: hsl(240 10% 4%);
         --content-link: hsl(213 94% 68%);
         --border-default: hsl(240 4% 16%);
+        --border-secondary: hsl(240 5% 26%);
         color-scheme: dark;
       }
 
@@ -93,6 +94,7 @@ links */}}
         --content-invert: hsl(0 0% 98%);
         --content-link: hsl(221 83% 53%);
         --border-default: hsl(240 6% 90%);
+        --border-secondary: hsl(240 5% 65%);
         color-scheme: light;
       }
 
@@ -131,12 +133,11 @@ links */}}
         display: flex;
         justify-content: center;
         gap: 12px;
-        margin-bottom: 8px;
+        margin-bottom: 48px;
       }
 
       .coder-svg {
-        height: 48px;
-        aspect-ratio: 1;
+        height: 32px;
         color: var(--content-primary);
       }
 
@@ -170,22 +171,21 @@ links */}}
       }
 
       h1 {
-        font-size: 24px;
-        line-height: 32px;
-        font-weight: 600;
-        margin-bottom: 4px;
+        font-size: 26px;
+        line-height: 30px;
+        font-weight: 700;
+        margin-bottom: 8px;
       }
 
       p,
       li {
         color: var(--content-secondary);
-        font-size: 14px;
-        line-height: 24px;
+        font-size: 16px;
+        line-height: 1.4;
       }
 
       .user-name {
-        color: var(--content-primary);
-        font-weight: 600;
+        font-weight: 700;
       }
 
       #scope-list {
@@ -213,8 +213,10 @@ links */}}
 
       .button-group {
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
+        /* Only Allow shrinks on narrow screens, so Cancel keeps room for its
+           label. */
+        grid-template-columns: 1fr 108px;
+        gap: 12px;
         margin-top: 24px;
       }
 
@@ -224,16 +226,16 @@ links */}}
         align-items: center;
         justify-content: center;
         width: 100%;
-        height: 40px;
+        height: 60px;
         padding: 8px 12px;
-        border-radius: 6px;
-        border: 1px solid var(--border-default);
+        border-radius: 10px;
+        border: 1px solid var(--border-secondary);
         background-color: transparent;
         color: var(--content-primary);
         font-family: inherit;
-        font-size: 14px;
+        font-size: 17px;
         font-weight: 500;
-        line-height: 24px;
+        line-height: 22px;
         text-decoration: none;
         white-space: nowrap;
         cursor: pointer;
@@ -255,7 +257,6 @@ links */}}
         border-color: transparent;
         background-color: var(--surface-invert-primary);
         color: var(--content-invert);
-        font-weight: 600;
       }
 
       .button-group .primary-button:hover {
@@ -310,11 +311,11 @@ links */}}
       </p>
       {{- end }}
       <div class="button-group" id="button-group">
-        <a id="cancel-link" href="{{ .CancelURI }}">Cancel</a>
         <form id="allow-form" method="POST" style="display: inline;">
           <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}" />
           <button type="submit" class="primary-button">Allow</button>
         </form>
+        <a id="cancel-link" href="{{ .CancelURI }}">Cancel</a>
       </div>
     </div>
     <script>
