@@ -112,6 +112,7 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 			}
 			isUnavailable={readinessQuery.isLoadingError}
 			notReady={readNotReady(readinessQuery.data)}
+			accessLost={false}
 			isWritingTurnedOff={false}
 			draft={undefined}
 			transcript={[]}

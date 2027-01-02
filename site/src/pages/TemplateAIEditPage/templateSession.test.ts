@@ -7,6 +7,7 @@ import { MockChatMessage } from "#/testHelpers/chatEntities";
 import {
 	buildTranscript,
 	describeNotReady,
+	describeStop,
 	readCheckProgress,
 } from "./templateSession";
 
@@ -173,4 +174,55 @@ describe("describeNotReady", () => {
 
 		expect(new Set(titles).size).toBe(TemplateWritingNotReadyReasons.length);
 	});
+});
+
+describe("describeStop", () => {
+	const mockProviderTimeout = {
+		message: "The provider is not responding.",
+		kind: "timeout",
+	} as const;
+	const mockAccessLostStop = {
+		message: "You can no longer edit this template.",
+		kind: "template_access_lost",
+	} as const;
+
+	it("gives the server's message for a stop the model or provider caused", () => {
+		expect(
+			describeStop({ chatError: mockProviderTimeout, hasProposal: false }),
+		).toEqual({
+			title: "The model stopped before it finished",
+			reason: "The provider is not responding.",
+			outcome: "No change was lost. You can send another prompt.",
+		});
+	});
+
+	it("says a waiting change is kept and can still be decided on", () => {
+		expect(
+			describeStop({ chatError: mockProviderTimeout, hasProposal: true })
+				.outcome,
+		).toBe(
+			"The change it made before it stopped is kept. It has not passed a check. You can accept or reject it, or send another prompt.",
+		);
+	});
+
+	it.each([
+		{ hasProposal: false, outcome: "No change was lost." },
+		{
+			hasProposal: true,
+			outcome:
+				"The change it made before it stopped is kept. It has not passed a check.",
+		},
+	])(
+		"does not blame the model or offer another prompt for a stop caused by lost access (waiting change: $hasProposal)",
+		({ hasProposal, outcome }) => {
+			expect(
+				describeStop({ chatError: mockAccessLostStop, hasProposal }),
+			).toEqual({
+				title: "Your last prompt was stopped",
+				reason:
+					"Your permission to change this template was removed while the model worked.",
+				outcome,
+			});
+		},
+	);
 });

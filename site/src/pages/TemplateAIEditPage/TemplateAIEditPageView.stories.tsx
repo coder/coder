@@ -43,6 +43,7 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		loadError: undefined,
 		isUnavailable: false,
 		notReady: undefined,
+		accessLost: false,
 		isWritingTurnedOff: false,
 		draft: undefined,
 		transcript: [],
@@ -210,7 +211,46 @@ export const StoppedAfterFailedChecks: Story = {
 export const ChatError: Story = {
 	args: {
 		transcript: [mockPrompt],
-		chatError: "The model provider returned an error.",
+		chatError: {
+			message: "Authentication with Anthropic failed.",
+			kind: "auth",
+		},
+	},
+};
+
+export const ChatStoppedWhenAccessWasLost: Story = {
+	args: {
+		transcript: [mockPrompt],
+		chatError: {
+			message: "You can no longer edit this template.",
+			kind: "template_access_lost",
+		},
+	},
+};
+
+export const ChatErrorWithProposal: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: { ...MockTemplateDraft, has_proposal: true },
+		proposal: MockTemplateDraftProposal,
+		chatError: { message: "The model provider is not responding." },
+	},
+};
+
+export const AccessLost: Story = {
+	args: {
+		transcript: [mockPrompt],
+		accessLost: true,
+	},
+};
+
+export const AccessLostAfterRefusedAction: Story = {
+	args: {
+		transcript: [mockPrompt],
+		accessLost: true,
+		actionError: mockApiError({
+			message: "You can no longer edit this template.",
+		}),
 	},
 };
 
@@ -331,6 +371,8 @@ const mockCheckedDraft = {
 		"- Add a disk size parameter\n- Raise the default memory",
 } as const;
 
+const mockChangedDraft = { ...mockCheckedDraft, template_changed: true };
+
 export const ReadyToPublish: Story = {
 	args: { transcript: [mockPrompt], draft: mockCheckedDraft },
 };
@@ -360,6 +402,32 @@ export const PublishError: Story = {
 		publishError: mockApiError({
 			message: "A version with this name already exists.",
 			validations: [{ field: "name", detail: "This name is taken." }],
+		}),
+	},
+	play: openPublishDialog,
+};
+
+export const TemplateChanged: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockChangedDraft,
+	},
+};
+
+export const PublishDialogTemplateChanged: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockChangedDraft,
+	},
+	play: openPublishDialog,
+};
+
+export const PublishRefusedTemplateChanged: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockChangedDraft,
+		publishError: mockApiError({
+			message: "The template changed since this draft started.",
 		}),
 	},
 	play: openPublishDialog,

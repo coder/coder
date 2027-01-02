@@ -1,5 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { focusManager } from "react-query";
 import { API } from "#/api/api";
 import type { ChatMessage, TemplateDraft } from "#/api/typesGenerated";
 import {
@@ -13,6 +14,7 @@ import {
 	MockTemplate,
 	MockTemplateVersion,
 	mockApiError,
+	mockAxiosError,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import type * as TemplateVersionUtils from "#/utils/templateVersion";
@@ -33,7 +35,12 @@ vi.mock("#/utils/templateVersion", async (importOriginal) => ({
 const mockDraft: TemplateDraft = {
 	...MockTemplateDraft,
 	template_id: MockTemplate.id,
-	base_version_id: MockTemplate.active_version_id,
+};
+
+const mockChangedDraft: TemplateDraft = {
+	...MockTemplateDraft,
+	files_checked: true,
+	template_changed: true,
 };
 
 const renderPage = (search = "") =>
@@ -61,6 +68,10 @@ const failedCheck = (id: number, failedChecks: number): ChatMessage => ({
 });
 
 describe("TemplateAIEditPage", () => {
+	afterEach(() => {
+		focusManager.setFocused(undefined);
+	});
+
 	beforeEach(() => {
 		vi.spyOn(API, "getExperiments").mockResolvedValue(["ai-template-writing"]);
 		vi.spyOn(API, "getTemplateByName").mockResolvedValue(MockTemplate);
@@ -274,6 +285,7 @@ describe("TemplateAIEditPage", () => {
 				name: "",
 				message: "",
 				make_active: false,
+				accept_template_change: false,
 			}),
 		);
 		await waitFor(() =>
@@ -330,6 +342,149 @@ describe("TemplateAIEditPage", () => {
 		expect(
 			within(dialog).queryByText("The template already has this version."),
 		).not.toBeInTheDocument();
+	});
+
+	it("stops reading the draft once the server says the template can no longer be edited", async () => {
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(MockChat);
+		vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
+			messages: [],
+			queued_messages: [],
+			has_more: false,
+		});
+		const getDraft = vi
+			.spyOn(API.experimental, "getChatTemplateDraft")
+			.mockRejectedValue(
+				mockAxiosError({
+					status: 403,
+					message: "You can no longer edit this template.",
+				}),
+			);
+		const getProposal = vi.spyOn(
+			API.experimental,
+			"getChatTemplateDraftProposal",
+		);
+		renderPage(`?chat=${MockChat.id}`);
+
+		await screen.findByText("You can no longer edit this template");
+
+		expect(getDraft).toHaveBeenCalledOnce();
+		expect(getProposal).not.toHaveBeenCalled();
+	});
+
+	it("reads the draft again after a refused action, so lost access closes the session", async () => {
+		const getDraft = mockIdleSession({
+			...MockTemplateDraft,
+			files_checked: false,
+		});
+		const refused = mockAxiosError({
+			status: 403,
+			message: "You can no longer edit this template.",
+		});
+		vi.spyOn(API.experimental, "startChatTemplateDraftCheck").mockRejectedValue(
+			refused,
+		);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		const check = await screen.findByRole("button", { name: "Check files" });
+		getDraft.mockRejectedValue(refused);
+		await user.click(check);
+
+		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
+	});
+
+	it("reads the draft again after a refused prompt, so lost access closes the session", async () => {
+		const getDraft = mockIdleSession(MockTemplateDraft);
+		const refused = mockAxiosError({
+			status: 403,
+			message: "You can no longer edit this template.",
+		});
+		vi.spyOn(API.experimental, "createChatMessage").mockRejectedValue(refused);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.type(
+			await screen.findByRole("textbox", { name: "Describe the change" }),
+			"add a disk size parameter",
+		);
+		getDraft.mockRejectedValue(refused);
+		await user.click(screen.getByRole("button", { name: "Send" }));
+
+		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
+	});
+
+	it("does not accept a template change that a background read found while the dialog was open", async () => {
+		const getDraft = mockIdleSession({
+			...MockTemplateDraft,
+			files_checked: true,
+		});
+		const publish = vi
+			.spyOn(API.experimental, "publishChatTemplateDraft")
+			.mockResolvedValue(MockTemplateVersion);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.click(await screen.findByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		getDraft.mockResolvedValue(mockChangedDraft);
+		const reads = getDraft.mock.calls.length;
+		// The tab gets focus again, which reads the draft in the background.
+		act(() => {
+			focusManager.setFocused(false);
+			focusManager.setFocused(true);
+		});
+		await waitFor(() =>
+			expect(getDraft.mock.calls.length).toBeGreaterThan(reads),
+		);
+		// The page behind the dialog warns once the read has arrived.
+		await screen.findByText("The template changed since this draft started");
+		await user.click(within(dialog).getByRole("button", { name: /^Publish/ }));
+
+		await waitFor(() =>
+			expect(publish).toHaveBeenCalledExactlyOnceWith(
+				MockChat.id,
+				expect.objectContaining({ accept_template_change: false }),
+			),
+		);
+	});
+
+	it("publishes over a template that changed after the dialog opened only once the server refused and the user chose publish anyway", async () => {
+		const getDraft = mockIdleSession({
+			...MockTemplateDraft,
+			files_checked: true,
+		});
+		const publish = vi
+			.spyOn(API.experimental, "publishChatTemplateDraft")
+			.mockRejectedValueOnce(
+				mockAxiosError({
+					status: 409,
+					message: "The template changed since this draft started.",
+				}),
+			)
+			.mockResolvedValue(MockTemplateVersion);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.click(await screen.findByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		// Another user makes a different version active while the dialog is open.
+		getDraft.mockResolvedValue(mockChangedDraft);
+		await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+		await user.click(
+			await within(dialog).findByRole("button", { name: "Publish anyway" }),
+		);
+
+		await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+		expect(publish).toHaveBeenNthCalledWith(
+			1,
+			MockChat.id,
+			expect.objectContaining({ accept_template_change: false }),
+		);
+		expect(publish).toHaveBeenNthCalledWith(
+			2,
+			MockChat.id,
+			expect.objectContaining({ accept_template_change: true }),
+		);
 	});
 
 	it("takes no prompt in an old session while template writing is turned off, and still checks the draft", async () => {

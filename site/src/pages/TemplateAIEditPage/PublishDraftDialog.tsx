@@ -1,5 +1,5 @@
 import { useFormik } from "formik";
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { PublishTemplateDraftRequest } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
@@ -9,10 +9,13 @@ import { FormField } from "#/components/FormField/FormField";
 import { Label } from "#/components/Label/Label";
 import { Textarea } from "#/components/Textarea/Textarea";
 import { getFormHelpers } from "#/utils/formUtils";
+import { TemplateChangedAlert } from "./TemplateChangedAlert";
 
 type PublishDraftDialogProps = {
 	/** Built by the server from the summaries of the accepted changes. */
 	suggestedMessage: string;
+	/** The template's active version is no longer the one the draft started from. */
+	templateChanged: boolean;
 	isPublishing: boolean;
 	error: unknown;
 	onClose: () => void;
@@ -27,12 +30,27 @@ type PublishDraftDialogProps = {
  */
 export const PublishDraftDialog: React.FC<PublishDraftDialogProps> = ({
 	suggestedMessage,
+	templateChanged,
 	isPublishing,
 	error,
 	onClose,
 	returnFocusTo,
 	onConfirm,
 }) => {
+	// The dialog decides whether to warn at two moments only: when it opens,
+	// and when the server refuses a publish. The draft is also read again in
+	// the background, and such a read must not turn the button into "Publish
+	// anyway" just as the user clicks it. A refused publish reads the draft
+	// again before its error arrives here, so the warning then shows together
+	// with that error, and it stays while the next attempt runs.
+	const [shown, setShown] = useState({ warnsOfChange: templateChanged, error });
+	if (error && error !== shown.error) {
+		setShown({
+			warnsOfChange: shown.warnsOfChange || templateChanged,
+			error,
+		});
+	}
+	const { warnsOfChange } = shown;
 	const form = useFormik({
 		initialValues: {
 			name: "",
@@ -44,6 +62,7 @@ export const PublishDraftDialog: React.FC<PublishDraftDialogProps> = ({
 				name: values.name.trim(),
 				message: values.message,
 				make_active: values.make_active,
+				accept_template_change: warnsOfChange,
 			}),
 	});
 	const getFieldHelpers = getFormHelpers(form, error);
@@ -64,7 +83,7 @@ export const PublishDraftDialog: React.FC<PublishDraftDialogProps> = ({
 			open
 			type="success"
 			title="Publish template version"
-			confirmText="Publish"
+			confirmText={warnsOfChange ? "Publish anyway" : "Publish"}
 			confirmLoading={isPublishing}
 			hideCancel={false}
 			onClose={handleClose}
@@ -79,6 +98,7 @@ export const PublishDraftDialog: React.FC<PublishDraftDialogProps> = ({
 						The checked files of this draft become a new version of the
 						template.
 					</p>
+					{warnsOfChange && <TemplateChangedAlert />}
 					{Boolean(error) && <ErrorAlert error={error} />}
 					<FormFields>
 						<FormField

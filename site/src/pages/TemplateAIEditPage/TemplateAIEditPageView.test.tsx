@@ -40,6 +40,7 @@ const renderView = (overrides: Partial<Props> = {}) => {
 		loadError: undefined,
 		isUnavailable: false,
 		notReady: undefined,
+		accessLost: false,
 		isWritingTurnedOff: false,
 		draft: undefined,
 		transcript: [],
@@ -233,6 +234,7 @@ describe("TemplateAIEditPageView", () => {
 					name: "",
 					message: "Add a disk size parameter",
 					make_active: false,
+					accept_template_change: false,
 				},
 				expect.any(Function),
 			),
@@ -268,6 +270,7 @@ describe("TemplateAIEditPageView", () => {
 					name: "bigger-disk",
 					message: "Raise the disk size",
 					make_active: true,
+					accept_template_change: false,
 				},
 				expect.any(Function),
 			),
@@ -331,6 +334,47 @@ describe("TemplateAIEditPageView", () => {
 		await user.keyboard("{Escape}");
 
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
+	});
+
+	it("still lets the user decide on a proposal after the model stopped with an error", async () => {
+		const props = renderView({
+			draft: { ...MockTemplateDraft, has_proposal: true },
+			proposal: MockTemplateDraftProposal,
+			chatError: { message: "The model provider is not responding." },
+		});
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Accept change" }));
+
+		expect(props.onAccept).toHaveBeenCalledOnce();
+	});
+
+	it("publishes a draft whose template changed only through the publish anyway button", async () => {
+		const props = renderView({
+			draft: {
+				...MockTemplateDraft,
+				files_checked: true,
+				template_changed: true,
+			},
+		});
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(
+			within(dialog).queryByRole("button", { name: "Publish" }),
+		).not.toBeInTheDocument();
+		expect(props.onPublish).not.toHaveBeenCalled();
+		await user.click(
+			within(dialog).getByRole("button", { name: "Publish anyway" }),
+		);
+
+		await waitFor(() =>
+			expect(props.onPublish).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ accept_template_change: true }),
+				expect.any(Function),
+			),
+		);
 	});
 
 	it("takes no prompt while template writing is turned off", async () => {

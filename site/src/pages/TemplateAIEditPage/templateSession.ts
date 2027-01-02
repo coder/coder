@@ -1,4 +1,5 @@
 import {
+	type ChatError,
 	type ChatMessage,
 	type ChatStatus,
 	type ChatToolResultPart,
@@ -243,4 +244,52 @@ export const describeNotReady = ({
 					"Template writing uses Coder Agents. Ask an administrator for access.",
 			};
 	}
+};
+
+/**
+ * Why a chat stopped: the server's message for the user and the kind of
+ * error. The stored detail is left out, because it holds diagnostics such as
+ * the address of the model gateway.
+ */
+export type ChatFailure = Pick<ChatError, "message" | "kind">;
+
+type StopMessage = {
+	title: string;
+	reason: string;
+	/** What became of the model's work, and what the user can do next. */
+	outcome: string;
+};
+
+type StoppedChat = {
+	chatError: ChatFailure;
+	/** A change the model made before it stopped still waits for a decision. */
+	hasProposal: boolean;
+};
+
+/** What to tell the user about a chat that stopped with an error. */
+export const describeStop = ({
+	chatError: { message, kind },
+	hasProposal,
+}: StoppedChat): StopMessage => {
+	const kept = hasProposal
+		? "The change it made before it stopped is kept. It has not passed a check."
+		: "No change was lost.";
+	// This stop offers no next prompt: the page may show it before it learns
+	// that the user still has no access.
+	if (kind === "template_access_lost") {
+		return {
+			title: "Your last prompt was stopped",
+			reason:
+				"Your permission to change this template was removed while the model worked.",
+			outcome: kept,
+		};
+	}
+	const next = hasProposal
+		? "You can accept or reject it, or send another prompt."
+		: "You can send another prompt.";
+	return {
+		title: "The model stopped before it finished",
+		reason: message,
+		outcome: `${kept} ${next}`,
+	};
 };
