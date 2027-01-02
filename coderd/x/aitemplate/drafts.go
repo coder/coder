@@ -68,6 +68,10 @@ var (
 	// ErrProposalCheckFailed means the newest check of the waiting proposal
 	// failed, so the proposal cannot be accepted.
 	ErrProposalCheckFailed = xerrors.New("the last check of the waiting proposal failed")
+	// ErrTemplateChanged means the template's active version is no longer
+	// the one the draft was opened from, and the publish did not say to go
+	// ahead anyway.
+	ErrTemplateChanged = xerrors.New("the template changed since this draft was opened")
 )
 
 // FileChange sets the content of one file, or deletes the file when Content

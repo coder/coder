@@ -164,6 +164,68 @@ func TestPublish(t *testing.T) {
 		require.Equal(t, version.ID, current.ActiveVersionID)
 	})
 
+	t.Run("ChangedTemplateIsRefusedUntilTheCallerAcceptsIt", func(t *testing.T) {
+		t.Parallel()
+		s := base.For(t)
+		template := s.Template(admin, templateFiles())
+		chat := acceptCheckedChange(t, s, admin, template.ID)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		draft, err := admin.Client.TemplateDraft(ctx, chat.ID)
+		require.NoError(t, err)
+		require.False(t, draft.TemplateChanged)
+
+		// A colleague pushes a version and makes it active while the draft
+		// is open.
+		files := templateFiles()
+		files["NOTES.md"] = "a colleague's change\n"
+		pushed := s.ImportVersion(admin, template.ID, files)
+		s.Await(s.VersionJobIs(pushed.ID, codersdk.ProvisionerJobSucceeded))
+		require.NoError(t, admin.Client.UpdateActiveTemplateVersion(ctx, template.ID, codersdk.UpdateActiveTemplateVersion{
+			ID: pushed.ID,
+		}))
+
+		draft, err = admin.Client.TemplateDraft(ctx, chat.ID)
+		require.NoError(t, err)
+		require.True(t, draft.TemplateChanged)
+		require.True(t, draft.FilesChecked, "the check still counts")
+
+		_, err = admin.Client.PublishTemplateDraft(ctx, chat.ID, codersdk.PublishTemplateDraftRequest{})
+		requireStatus(t, err, http.StatusConflict)
+		require.ErrorContains(t, err, "The template changed since this draft started.")
+		require.Len(t, visibleVersions(t, admin, template.ID), 2, "nothing was published")
+
+		version, err := admin.Client.PublishTemplateDraft(ctx, chat.ID, codersdk.PublishTemplateDraftRequest{
+			AcceptTemplateChange: true,
+		})
+		require.NoError(t, err)
+		require.True(t, version.CreatedAt.After(pushed.CreatedAt),
+			"the version is listed after the one that was pushed while its check waited")
+
+		current, err := admin.Client.Template(ctx, template.ID)
+		require.NoError(t, err)
+		require.Equal(t, pushed.ID, current.ActiveVersionID)
+	})
+
+	t.Run("VersionThatWasNotMadeActiveDoesNotCountAsAChange", func(t *testing.T) {
+		t.Parallel()
+		s := base.For(t)
+		template := s.Template(admin, templateFiles())
+		chat := acceptCheckedChange(t, s, admin, template.ID)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		files := templateFiles()
+		files["NOTES.md"] = "a colleague's change\n"
+		pushed := s.ImportVersion(admin, template.ID, files)
+		s.Await(s.VersionJobIs(pushed.ID, codersdk.ProvisionerJobSucceeded))
+
+		draft, err := admin.Client.TemplateDraft(ctx, chat.ID)
+		require.NoError(t, err)
+		require.False(t, draft.TemplateChanged)
+		_, err = admin.Client.PublishTemplateDraft(ctx, chat.ID, codersdk.PublishTemplateDraftRequest{})
+		require.NoError(t, err)
+	})
+
 	t.Run("NewVersionModeRunsASecondImport", func(t *testing.T) {
 		t.Parallel()
 		s := base.For(t)

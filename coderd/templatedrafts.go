@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -20,6 +21,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/x/aitemplate"
 	"github.com/coder/coder/v2/coderd/x/chatd"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -29,6 +31,8 @@ const (
 )
 
 const templateAccessLostMessage = "You can no longer edit this template."
+
+const templateChangedMessage = "The template changed since this draft started."
 
 // isTemplateWritingChat reports whether the chat has a template draft. The
 // caller must already be allowed to read the chat. A draft that the caller
@@ -43,6 +47,57 @@ func (api *API) isTemplateWritingChat(ctx context.Context, chatID uuid.UUID) (bo
 		return false, nil
 	default:
 		return false, err
+	}
+}
+
+// templateFilesHidden reports whether the chat has a template draft that
+// the caller may not read. The chat stays readable to its owner after they
+// lose the template, and its tool calls hold the template's files.
+func (api *API) templateFilesHidden(ctx context.Context, chatID uuid.UUID) (bool, error) {
+	_, err := api.Database.GetTemplateDraftByChatID(ctx, chatID)
+	switch {
+	case err == nil, errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case httpapi.IsUnauthorizedError(err):
+		return true, nil
+	default:
+		return false, err
+	}
+}
+
+// hideTemplateFiles removes the arguments and results of the template
+// tools from the parts. The parts stay, so a client can still show that
+// the tools ran.
+func hideTemplateFiles(parts []codersdk.ChatMessagePart) {
+	for i := range parts {
+		switch parts[i].ToolName {
+		case chattool.ReadTemplateFilesToolName, chattool.EditTemplateFilesToolName, chattool.CheckTemplateToolName:
+			parts[i].Args = nil
+			parts[i].ArgsDelta = ""
+			parts[i].Result = nil
+			parts[i].ResultDelta = ""
+		}
+	}
+}
+
+// hideTemplateFilesInEvents replaces the events that hold template files.
+// The chat daemon can hand the same message to more than one stream, so a
+// message is copied before it is changed.
+func hideTemplateFilesInEvents(events []codersdk.ChatStreamEvent) {
+	for i := range events {
+		if events[i].Message != nil {
+			message := *events[i].Message
+			message.Content = slices.Clone(message.Content)
+			hideTemplateFiles(message.Content)
+			events[i].Message = &message
+		}
+		if events[i].MessagePart != nil {
+			part := *events[i].MessagePart
+			parts := []codersdk.ChatMessagePart{part.Part}
+			hideTemplateFiles(parts)
+			part.Part = parts[0]
+			events[i].MessagePart = &part
+		}
 	}
 }
 
@@ -186,6 +241,11 @@ func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err er
 		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
 			Message: "The files need a check that passes before they can be published.",
 		})
+	case errors.Is(err, aitemplate.ErrTemplateChanged):
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: templateChangedMessage,
+			Detail:  "Another version became active after this draft was opened, and the draft does not hold its changes. Send accept_template_change to publish anyway.",
+		})
 	case errors.Is(err, aitemplate.ErrVersionNameTaken):
 		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
 			Message: "This template already has a version with that name.",
@@ -227,6 +287,7 @@ func (api *API) writeTemplateDraft(ctx context.Context, rw http.ResponseWriter, 
 		BaseVersionID:           draft.BaseVersionID,
 		HasProposal:             draft.ProposalFileID.Valid,
 		FilesChecked:            state.FilesChecked,
+		TemplateChanged:         state.TemplateChanged,
 		HandEdited:              draft.HandEdited,
 		SuggestedVersionMessage: aitemplate.VersionMessage(draft.AcceptedSummaries),
 		CreatedAt:               draft.CreatedAt,
@@ -524,10 +585,11 @@ func (api *API) postTemplateDraftPublish(rw http.ResponseWriter, r *http.Request
 	}
 
 	version, err := api.templateDrafts().Publish(ctx, chat.ID, httpmw.APIKey(r).UserID, aitemplate.PublishOptions{
-		Name:       req.Name,
-		Message:    req.Message,
-		MakeActive: req.MakeActive,
-		Mode:       mode,
+		Name:                 req.Name,
+		Message:              req.Message,
+		MakeActive:           req.MakeActive,
+		Mode:                 mode,
+		AcceptTemplateChange: req.AcceptTemplateChange,
 	})
 	if err != nil {
 		writeTemplateDraftError(ctx, rw, err)
