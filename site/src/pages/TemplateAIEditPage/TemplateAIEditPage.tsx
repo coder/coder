@@ -166,10 +166,6 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 }) => {
 	const state = useSessionState(chatId);
 	const actions = useSessionActions(chatId, template);
-	// The draft was opened from the version that was active then.
-	const baseChanged =
-		state.draft !== undefined &&
-		state.draft.base_version_id !== template.active_version_id;
 	// A session that is open stays open when the feature is turned off, so
 	// the user can still check and publish it. It only takes no prompts.
 	const readinessQuery = useQuery(templateWritingReadiness(template.id));
@@ -178,7 +174,7 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 		<TemplateAIEditPageView
 			templateName={template.display_name || template.name}
 			templateLink={templateLink}
-			baseChanged={baseChanged}
+			baseChanged={state.draft?.template_changed ?? false}
 			isWritingTurnedOff={readinessQuery.data?.reason === "disabled"}
 			{...state}
 			{...actions}

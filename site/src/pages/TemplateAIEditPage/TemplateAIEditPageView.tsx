@@ -32,6 +32,7 @@ import {
 	type SessionFile,
 	summarizeCheck,
 } from "./sessionFiles";
+import { TemplateChangedAlert } from "./TemplateChangedAlert";
 import {
 	type ChatFailure,
 	type CheckProgress,
@@ -97,7 +98,10 @@ type TemplateAIEditPageViewProps = {
 export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = (
 	props,
 ) => {
-	const { loadError, actionError } = props;
+	const { loadError } = props;
+	// An action is refused once access is lost, and the notice of the closed
+	// session already says why.
+	const actionError = props.accessLost ? undefined : props.actionError;
 	const check = summarizeCheck(shownCheck(props), props.checkProgress);
 
 	return (
@@ -388,7 +392,8 @@ const DraftSection: React.FC<DraftSectionProps> = ({
 	const closePublish = () => setIsPublishOpen(false);
 
 	return (
-		<>
+		<div className="flex flex-col gap-3">
+			{baseChanged && <TemplateChangedAlert />}
 			<DraftPanel
 				draft={draft}
 				check={check}
@@ -413,7 +418,7 @@ const DraftSection: React.FC<DraftSectionProps> = ({
 					onConfirm={(request) => onPublish(request, closePublish)}
 				/>
 			)}
-		</>
+		</div>
 	);
 };
 

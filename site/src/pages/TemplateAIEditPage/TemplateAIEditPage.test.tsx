@@ -275,6 +275,7 @@ describe("TemplateAIEditPage", () => {
 				name: "",
 				message: "",
 				make_active: false,
+				accept_template_change: false,
 			}),
 		);
 		await waitFor(() =>
@@ -360,6 +361,51 @@ describe("TemplateAIEditPage", () => {
 		expect(getProposal).not.toHaveBeenCalled();
 	});
 
+	it("shows only the notice, and no error box, when the files are refused with the draft", async () => {
+		const refused = mockAxiosError({
+			status: 403,
+			message: "You can no longer edit this template.",
+		});
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(MockChat);
+		vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
+			messages: [],
+			queued_messages: [],
+			has_more: false,
+		});
+		vi.spyOn(API.experimental, "getChatTemplateDraft").mockRejectedValue(
+			refused,
+		);
+		const getFiles = vi
+			.spyOn(API.experimental, "getChatTemplateDraftFiles")
+			.mockRejectedValue(refused);
+		renderPage(`?chat=${MockChat.id}`);
+
+		await screen.findByText("You can no longer edit this template");
+		await waitFor(() => expect(getFiles).toHaveBeenCalled());
+
+		expect(screen.queryByText("Response data")).not.toBeInTheDocument();
+		expect(screen.queryByText("Go to workspaces")).not.toBeInTheDocument();
+	});
+
+	it("shows why the model stopped without the stored detail of the error", async () => {
+		mockIdleSession(MockTemplateDraft);
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue({
+			...MockChat,
+			status: "error",
+			last_error: {
+				message: "Authentication with the provider failed.",
+				detail: 'POST "https://gateway.example.com/v1/messages": 403 Forbidden',
+				kind: "auth",
+				retryable: false,
+			},
+		});
+		renderPage(`?chat=${MockChat.id}`);
+
+		await screen.findByText("Authentication with the provider failed.");
+
+		expect(screen.queryByText(/gateway\.example\.com/)).not.toBeInTheDocument();
+	});
+
 	it("reads the draft again after a refused action, so lost access closes the session", async () => {
 		const getDraft = mockIdleSession({
 			...MockTemplateDraft,
@@ -402,9 +448,11 @@ describe("TemplateAIEditPage", () => {
 		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
 	});
 
-	it("reads the template again when the publish dialog opens and publishes a stale draft only through publish anyway", async () => {
-		mockIdleSession({ ...MockTemplateDraft, files_checked: true });
-		const getTemplate = vi.spyOn(API, "getTemplateByName");
+	it("reads the draft again when the publish dialog opens and publishes a stale draft only through publish anyway", async () => {
+		const getDraft = mockIdleSession({
+			...MockTemplateDraft,
+			files_checked: true,
+		});
 		const publish = vi
 			.spyOn(API.experimental, "publishChatTemplateDraft")
 			.mockResolvedValue(MockTemplateVersion);
@@ -413,9 +461,10 @@ describe("TemplateAIEditPage", () => {
 
 		const open = await screen.findByRole("button", { name: "Publish" });
 		// Another user makes a different version active while the page is open.
-		getTemplate.mockResolvedValue({
-			...MockTemplate,
-			active_version_id: "a-newer-version",
+		getDraft.mockResolvedValue({
+			...MockTemplateDraft,
+			files_checked: true,
+			template_changed: true,
 		});
 		await user.click(open);
 		const dialog = await screen.findByRole("dialog");
@@ -423,7 +472,12 @@ describe("TemplateAIEditPage", () => {
 			await within(dialog).findByRole("button", { name: "Publish anyway" }),
 		);
 
-		await waitFor(() => expect(publish).toHaveBeenCalledOnce());
+		await waitFor(() =>
+			expect(publish).toHaveBeenCalledExactlyOnceWith(
+				MockChat.id,
+				expect.objectContaining({ accept_template_change: true }),
+			),
+		);
 	});
 
 	it("takes no prompt in an old session while template writing is turned off, and still checks the draft", async () => {

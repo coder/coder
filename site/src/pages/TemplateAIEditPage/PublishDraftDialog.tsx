@@ -1,7 +1,6 @@
 import { useFormik } from "formik";
 import { useId } from "react";
 import type { PublishTemplateDraftRequest } from "#/api/typesGenerated";
-import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
@@ -10,6 +9,7 @@ import { FormField } from "#/components/FormField/FormField";
 import { Label } from "#/components/Label/Label";
 import { Textarea } from "#/components/Textarea/Textarea";
 import { getFormHelpers } from "#/utils/formUtils";
+import { TemplateChangedAlert } from "./TemplateChangedAlert";
 
 type PublishDraftDialogProps = {
 	/** Built by the server from the summaries of the accepted changes. */
@@ -48,6 +48,9 @@ export const PublishDraftDialog: React.FC<PublishDraftDialogProps> = ({
 				name: values.name.trim(),
 				message: values.message,
 				make_active: values.make_active,
+				// The server refuses to publish a draft whose template changed
+				// unless the user saw the warning and chose to go on.
+				accept_template_change: baseChanged,
 			}),
 	});
 	const getFieldHelpers = getFormHelpers(form, error);
@@ -83,17 +86,7 @@ export const PublishDraftDialog: React.FC<PublishDraftDialogProps> = ({
 						The checked files of this draft become a new version of the
 						template.
 					</p>
-					{baseChanged && (
-						<Alert severity="warning">
-							<AlertTitle>
-								The template changed since this draft started
-							</AlertTitle>
-							<AlertDescription>
-								Another version became active after you opened this session.
-								This draft does not include its changes.
-							</AlertDescription>
-						</Alert>
-					)}
+					{baseChanged && <TemplateChangedAlert />}
 					{Boolean(error) && <ErrorAlert error={error} />}
 					<FormFields>
 						<FormField
