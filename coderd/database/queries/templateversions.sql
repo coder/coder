@@ -116,13 +116,16 @@ WHERE
 
 -- name: PublishHiddenTemplateVersion :one
 -- Turns the hidden version of a passed check into a normal version. No row
--- is returned when the version is not hidden.
+-- is returned when the version is not hidden. The version is created for
+-- its users at this moment, so it sorts after versions that others added
+-- while the check waited to be published.
 UPDATE
 	template_versions
 SET
 	hidden = false,
 	name = @name,
 	message = @message,
+	created_at = @updated_at,
 	updated_at = @updated_at
 WHERE
 	id = @id

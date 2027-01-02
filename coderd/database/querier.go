@@ -1750,7 +1750,9 @@ type sqlcQuerier interface {
 	// take the same position.
 	PinChatProject(ctx context.Context, arg PinChatProjectParams) error
 	// Turns the hidden version of a passed check into a normal version. No row
-	// is returned when the version is not hidden.
+	// is returned when the version is not hidden. The version is created for
+	// its users at this moment, so it sorts after versions that others added
+	// while the check waited to be published.
 	PublishHiddenTemplateVersion(ctx context.Context, arg PublishHiddenTemplateVersionParams) (uuid.UUID, error)
 	ReduceWorkspaceAgentShareLevelToAuthenticatedByTemplate(ctx context.Context, templateID uuid.UUID) error
 	RegisterWorkspaceProxy(ctx context.Context, arg RegisterWorkspaceProxyParams) (WorkspaceProxy, error)
